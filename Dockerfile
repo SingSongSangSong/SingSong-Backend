@@ -1,23 +1,12 @@
-# Use the official Golang image as a build stage
-FROM golang:1.24
-
-# Set the Current Working Directory inside the container
-WORKDIR /app
-
-# Copy go.mod and go.sum files to the container
+FROM golang:1.24 AS build
+WORKDIR /src
 COPY go.mod go.sum ./
-
-# Download all dependencies. Dependencies will be cached if the go.mod and go.sum files are not changed
 RUN go mod download
-
-# Copy the rest of the source code into the container
 COPY . .
+RUN CGO_ENABLED=0 go build -ldflags="-s -w" -o /server .
 
-# Set environment variable to test mode
-ENV SERVER_MODE=test
-
-# Expose port 8080 to the outside world
+FROM gcr.io/distroless/static-debian12
+COPY --from=build /server /server
 EXPOSE 8080
-
-# Command to run the Go application
-CMD ["go", "run", "main.go"]
+# `docker run IMAGE chart` / k8s args: ["chart"] 로 차트 잡을 돌린다.
+ENTRYPOINT ["/server"]

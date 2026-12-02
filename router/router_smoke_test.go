@@ -191,3 +191,15 @@ func TestSmokeSeededNilFirebase(t *testing.T) {
 	runSmoke(t, db, rdb, true, nil)
 	time.Sleep(500 * time.Millisecond)
 }
+
+// 인증 없이 DB·Redis 연결을 확인한다. 응답은 {"data":..} 래퍼 없이 {"status":"ok"}.
+func TestSmokeHealth(t *testing.T) {
+	db, rdb := pkg.NewTestPG(t), pkg.NewTestRedis(t)
+	r := router.SetupRouter(db, rdb, nil, nil, nil, nil)
+	t.Run("GET /health", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, httptest.NewRequest("GET", "/health", nil))
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		require.JSONEq(t, `{"status":"ok"}`, rec.Body.String())
+	})
+}

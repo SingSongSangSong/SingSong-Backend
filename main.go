@@ -22,6 +22,7 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+	_ "time/tzdata" // distroless에는 zoneinfo가 없다
 )
 
 // main.go 상단 어딘가에 선언 (main 밖)
