@@ -104,6 +104,10 @@ func RelatedSong(db *sql.DB, idxConnection *pinecone.IndexConnection) gin.Handle
 			pkg.BaseResponse(c, http.StatusBadRequest, "error - invalid songInfoId", nil)
 			return
 		}
+		if idxConnection == nil {
+			pkg.BaseResponse(c, http.StatusOK, "ok", relatedSongResponse{[]relatedSong{}, 1})
+			return
+		}
 		filterStruct := &structpb.Struct{
 			Fields: map[string]*structpb.Value{
 				"song_id": structpb.NewStructValue(&structpb.Struct{

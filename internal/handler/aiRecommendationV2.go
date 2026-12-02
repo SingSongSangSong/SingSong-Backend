@@ -79,6 +79,12 @@ func GetRecommendationV2(db *sql.DB, redisClient *redis.Client, milvus *client.C
 			return
 		}
 
+		// 벡터 DB가 꺼져 있으면 빈 추천을 돌려준다
+		if milvus == nil {
+			pkg.BaseResponse(c, http.StatusOK, "ok", UserProfileResponse{Songs: []SongResponse{}})
+			return
+		}
+
 		historySongsForMilvus := getRefreshHistoryForMilvus(c, redisClient, memberIdInt)
 		vectorQuerySize := pageSize + len(historySongsForMilvus)
 

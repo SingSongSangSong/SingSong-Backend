@@ -8,6 +8,26 @@ import (
 	"github.com/volatiletech/null/v8"
 )
 
+// englishTagToColumn: v1 태그(영어)를 Pinecone 없이 song_info 태그 컬럼으로 대체할 때 쓴다. v1 태그와 v4 태그는 1:1이 아니라 의미가 가까운 컬럼으로 근사했다.
+var englishTagToColumn = map[string]string{
+	"Dance Actively": "dance",
+	"I want to Rest": "ballads",
+	"when i Break up with someone who i care a lot": "breakup",
+	"Between Exciting and Calm mood":                "rnb",
+	"rainday i am sad":                              "rainy",
+	"Christmas for both children and adult":         "carol",
+	"Bass songs that are easy":                      "low",
+	"really hard Soprano":                           "high",
+	"early stage of crush":                          "ssum",
+	"reminiscence of the past":                      "classics",
+	"Duet":                                          "duet",
+	"celebrate the wedding":                         "wedding",
+	"army":                                          "military",
+	"ending songs":                                  "finale",
+	"for old people or senior":                      "office",
+	"PopStar":                                       "pop",
+}
+
 // querySongsByTag returns songs flagged by column (a whitelisted song_info boolean column, see MapTagToColumnV4),
 // ordered by tj_score + keep_count + comment_count.
 func querySongsByTag(ctx context.Context, db *sql.DB, memberId int64, column string, limit, offset int) ([]refreshResponse, error) {

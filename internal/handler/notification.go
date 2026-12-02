@@ -109,6 +109,11 @@ func SendNotification(db *sql.DB, firebaseApp *firebase.App, notificationMessage
 		return
 	}
 
+	// firebase 초기화에 실패해 nil이면 푸시만 건너뛴다. 고루틴에서 패닉하면 서버가 죽는다.
+	if firebaseApp == nil {
+		log.Printf("firebase app is nil - skip push")
+		return
+	}
 	ctx := context.Background()
 	client, err := firebaseApp.Messaging(ctx)
 	if err != nil {
@@ -586,6 +591,10 @@ func TestNotification(db *sql.DB, firebaseApp *firebase.App) gin.HandlerFunc {
 			return
 		}
 
+		if firebaseApp == nil {
+			pkg.BaseResponse(c, http.StatusServiceUnavailable, "error - firebase not configured", nil)
+			return
+		}
 		ctx := context.Background()
 		client, err := firebaseApp.Messaging(ctx)
 		if err != nil {

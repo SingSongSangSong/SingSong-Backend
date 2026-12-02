@@ -45,17 +45,17 @@ var smokeReqs = []smokeReq{
 	{method: "GET", path: "/api/v1/version/", list: true},
 	{method: "POST", path: "/api/v1/version/check", body: `{"platform":"ios"}`},
 	{method: "GET", path: "/api/v4/tags", list: true},
-	{method: "POST", path: "/api/v1/recommend/home", body: `{"tags":["비도오고 그래서..","두근두근 듀엣송"]}`, list: true,
-		skip: "nil pinecone이 고루틴 안에서 패닉해 테스트 프로세스가 죽는다(recover 불가). pinecone 제거 태스크 후 skip 해제"},
+	// "잠깐! 쉬어가실게요~"는 ballads 컬럼으로 대체된다(시드에 ballads 25곡). 응답은 요청 태그 순서.
+	{method: "POST", path: "/api/v1/recommend/home", body: `{"tags":["잠깐! 쉬어가실게요~","두근두근 듀엣송"]}`, list: true, check: requireHomeFallback},
 	{method: "POST", path: "/api/v1/recommend/refresh", body: `{"tag":"비도오고 그래서.."}`, list: true},
 	{method: "POST", path: "/api/v2/recommend/refresh", body: `{"tag":"발라드송","page":1}`},
 	{method: "GET", path: "/api/v2/recommend/recommendation/1"},
-	{method: "POST", path: "/api/v2/recommend/recommendation/functionCallingWithTypes", body: `{"userInput":"신나는 노래"}`},
+	{method: "POST", path: "/api/v2/recommend/recommendation/functionCallingWithTypes", body: `{"userInput":"신나는 노래"}`, list: true},
 	{method: "GET", path: "/api/v2/recommend/recommendation/searchLog"},
 	{method: "GET", path: "/api/v1/songs/1"},
 	{method: "GET", path: "/api/v1/songs/1/reviews"},
 	{needsRows: true, method: "PUT", path: "/api/v1/songs/1/reviews", body: `{"songReviewOptionId":1}`},
-	{method: "GET", path: "/api/v1/songs/1/related"},
+	{method: "GET", path: "/api/v1/songs/1/related", check: requireEmptySongs},
 	{method: "GET", path: "/api/v1/songs/new", list: true},
 	{method: "GET", path: "/api/v1/song-review-options", list: true},
 	{method: "GET", path: "/api/v2/search/" + kw + "?page=1&size=10", list: true},
@@ -99,6 +99,21 @@ var smokeReqs = []smokeReq{
 	{needsRows: true, method: "DELETE", path: "/api/v1/posts/1"},
 }
 
+// 벡터 DB 없이 태그 컬럼으로 채운 홈 응답: 첫 태그는 20곡, 나머지 시드에 없는 태그는 빈 배열(null 아님).
+func requireHomeFallback(t *testing.T, data []byte) {
+	var d []struct{ Songs []json.RawMessage }
+	require.NoError(t, json.Unmarshal(data, &d))
+	require.Len(t, d, 2)
+	require.NotNil(t, d[1].Songs)
+	if len(d[0].Songs) > 0 { // Seeded
+		require.Len(t, d[0].Songs, 20)
+	}
+}
+
+func requireEmptySongs(t *testing.T, data []byte) {
+	require.JSONEq(t, `{"songs":[],"nextPage":1}`, string(data))
+}
+
 // 시각 필드가 +09:00으로 직렬화되는지(time.Local이 KST인지) 확인한다.
 func requireSeoulTime(t *testing.T, data []byte) {
 	var d struct{ CreatedAt string }
@@ -114,11 +129,7 @@ func memberToken(t *testing.T, memberId int64) string {
 	return s
 }
 
-func runSmoke(t *testing.T, db *sql.DB, rdb *redis.Client, seeded bool) {
-	// firebase를 nil로 두면 알림 고루틴(좋아요/댓글)이 nil 역참조로 테스트 프로세스 전체를 죽인다(recover 불가).
-	// 그래서 인증 없는 빈 앱을 넘긴다. Messaging()은 에러를 반환하고 핸들러는 로그만 남긴다.
-	fbApp, err := firebase.NewApp(context.Background(), nil, option.WithoutAuthentication())
-	require.NoError(t, err)
+func runSmoke(t *testing.T, db *sql.DB, rdb *redis.Client, seeded bool, fbApp *firebase.App) {
 	r := router.SetupRouter(db, rdb, nil, nil, fbApp, nil)
 	token := memberToken(t, 1)
 	for _, q := range smokeReqs {
@@ -153,14 +164,30 @@ func runSmoke(t *testing.T, db *sql.DB, rdb *redis.Client, seeded bool) {
 	}
 }
 
+// 인증 없는 빈 firebase 앱: Messaging()은 에러를 반환하고 핸들러는 로그만 남긴다.
+func anonFirebase(t *testing.T) *firebase.App {
+	app, err := firebase.NewApp(context.Background(), nil, option.WithoutAuthentication())
+	require.NoError(t, err)
+	return app
+}
+
 func TestSmokeEmptyDB(t *testing.T) {
 	db, rdb := pkg.NewTestPG(t), pkg.NewTestRedis(t)
 	seedBase(t, db)
-	runSmoke(t, db, rdb, false)
+	runSmoke(t, db, rdb, false, anonFirebase(t))
 }
 
 func TestSmokeSeeded(t *testing.T) {
 	db, rdb := pkg.NewTestPG(t), pkg.NewTestRedis(t)
 	seedAll(t, db)
-	runSmoke(t, db, rdb, true)
+	runSmoke(t, db, rdb, true, anonFirebase(t))
+}
+
+// firebase 초기화가 실패해 nil인 운영 상황. 푸시 고루틴이 패닉하면 프로세스가 죽으므로(recover 불가)
+// 고루틴이 돌 시간을 준 뒤 테스트가 살아 있는지로 확인한다.
+func TestSmokeSeededNilFirebase(t *testing.T) {
+	db, rdb := pkg.NewTestPG(t), pkg.NewTestRedis(t)
+	seedAll(t, db)
+	runSmoke(t, db, rdb, true, nil)
+	time.Sleep(500 * time.Millisecond)
 }

@@ -42,6 +42,11 @@ var (
 	GrpcAddr = conf.GrpcConfigInstance.Addr
 )
 
+const aiPreparingMessage = "AI 추천은 준비 중이에요"
+
+// aiServerDisabled: GRPC_ADDR이 비어 있으면 AI 서버를 쓰지 않는 배포다.
+func aiServerDisabled() bool { return GrpcAddr == "" }
+
 // GetRecommendation godoc
 // @Summary      AI가 골랐송
 // @Description  사용자의 프로필을 기반으로 추천된 노래를 반환합니다. 페이지당 20개의 노래를 반환합니다.
@@ -72,6 +77,12 @@ func GetRecommendation(db *sql.DB, redisClient *redis.Client) gin.HandlerFunc {
 		if !ok {
 			pkg.SendToSentryWithStack(c, fmt.Errorf("memberId found in context is invalid type"))
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - invalid memberId type", nil)
+			return
+		}
+
+		// AI 서버가 꺼져 있으면 빈 추천을 돌려준다
+		if aiServerDisabled() {
+			pkg.BaseResponse(c, http.StatusOK, "ok", UserProfileResponse{Songs: []SongResponse{}})
 			return
 		}
 

@@ -85,13 +85,24 @@ func RefreshRecommendation(db *sql.DB, redisClient *redis.Client, idxConnection 
 
 		historySongs := getRefreshHistory(c, redisClient, memberId, englishTag)
 		vectorQuerySize := pageSize + len(historySongs)
-		values, err := queryVectorByTag(c, englishTag, idxConnection, vectorQuerySize)
-		if err != nil {
-			pkg.SendToSentryWithStack(c, err)
-			pkg.BaseResponse(c, http.StatusInternalServerError, "error - failed to query", nil)
-			return
+		var querySongs []refreshResponse
+		if idxConnection == nil {
+			// 벡터 DB가 꺼져 있으면 태그 컬럼 인기순으로 대신한다
+			querySongs, err = querySongsByTag(c.Request.Context(), db, memberId, englishTagToColumn[englishTag], vectorQuerySize, 0)
+			if err != nil {
+				pkg.SendToSentryWithStack(c, err)
+				pkg.BaseResponse(c, http.StatusInternalServerError, "error - failed to query", nil)
+				return
+			}
+		} else {
+			values, err := queryVectorByTag(c, englishTag, idxConnection, vectorQuerySize)
+			if err != nil {
+				pkg.SendToSentryWithStack(c, err)
+				pkg.BaseResponse(c, http.StatusInternalServerError, "error - failed to query", nil)
+				return
+			}
+			querySongs = extractSongInfo(vectorQuerySize, values)
 		}
-		querySongs := extractSongInfo(vectorQuerySize, values)
 
 		// 이전에 조회한 노래 빼고 상위 pageSize개 선택
 		refreshedSongs := getTopSongsWithoutHistory(historySongs, querySongs)
@@ -101,6 +112,11 @@ func RefreshRecommendation(db *sql.DB, redisClient *redis.Client, idxConnection 
 			refreshedSongs = fillSongsAgain(refreshedSongs, querySongs)
 			// 기록 비우기
 			historySongs = []int64{}
+		}
+
+		if len(refreshedSongs) == 0 {
+			pkg.BaseResponse(c, http.StatusOK, "ok", refreshedSongs)
+			return
 		}
 
 		// KeepLists에서 member_id에 해당하는 KeepList 가져오기

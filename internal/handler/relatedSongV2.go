@@ -76,6 +76,11 @@ func RelatedSongV2(db *sql.DB, milvusClient *client.Client) gin.HandlerFunc {
 			return
 		}
 
+		if milvusClient == nil {
+			pkg.BaseResponse(c, http.StatusOK, "ok", relatedSongResponse{[]relatedSong{}, 1})
+			return
+		}
+
 		// 다음과 같이 Get함수를 사용하여 song_info_id를 가져오는 방법은 사용하지 않습니다.
 		// 그 이유는 TopK, Offset, Limit등 다양한 설정이 불가하기 때문입니다.
 		//// 1. song_info_id 값을 담는 ColumnString 생성

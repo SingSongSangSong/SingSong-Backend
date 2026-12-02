@@ -66,6 +66,12 @@ func LangchainAgentRecommedation(db *sql.DB) gin.HandlerFunc {
 			return
 		}
 
+		// AI 서버가 꺼져 있으면 빈 추천을 돌려준다
+		if aiServerDisabled() {
+			pkg.BaseResponse(c, http.StatusOK, "ok", LangchainAgentResponse{Songs: []songsLangchainAgentesponse{}})
+			return
+		}
+
 		// gRPC 서버에 연결
 		conn, err := grpc.Dial(GrpcAddr+":50051", grpc.WithInsecure())
 		if err != nil {
