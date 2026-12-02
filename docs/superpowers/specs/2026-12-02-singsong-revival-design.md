@@ -8,7 +8,7 @@
 
 **목표**
 - 백엔드(Go)가 PostgreSQL 위에서 돌고, ArgoCD 앱으로 `dev-avp` 네임스페이스에 배포된다.
-- TJ 곡 데이터를 다시 수집하고, 곡 태그 16종과 대중성 점수를 LLM(Claude Code 세션)으로 다시 만든다.
+- TJ 곡 데이터를 다시 수집하고, 곡 태그 20종과 대중성 점수를 LLM(Claude Code 세션)으로 다시 만든다.
 - 먼저 안드로이드(갤럭시) 앱만 다시 연다.
 - 스토어 앱이 쓰는 API(경로·응답 형식)는 그대로 유지한다.
 - 도메인은 `sunzip.org` 아래로 옮긴다.
@@ -65,6 +65,7 @@
 - **DB 연결**: `conf.SetupConfig`를 PostgreSQL 드라이버(pgx stdlib)로 바꾼다. `otelsql` 래핑은 유지한다. 환경변수 이름(`DB_HOST` 등)은 그대로 둔다.
 - **스키마**:
   - 지금의 `schema.sql`은 MySQL의 ALTER 이력이 누적된 파일이다. 이를 PostgreSQL용 **최종 상태 DDL 하나**로 다시 쓴다.
+  - `schema.sql`은 실제 운영 DB보다 뒤처져 있다(예: `song_info`의 `band`, `hiphop`, `jpop`, `musical`, `melon_likes` 컬럼이 없다). 컬럼의 기준은 생성된 모델(`internal/db/mysql/*.go`)이고, `schema.sql`은 기본값·유니크·FK·인덱스를 참고하는 용도다.
   - `AUTO_INCREMENT`는 `bigint generated always as identity`로 바꾼다.
   - `ON UPDATE CURRENT_TIMESTAMP`는 트리거로 대체하거나 앱에서 갱신한다. sqlboiler가 `updated_at`을 자동으로 채우는지 확인한 뒤 고른다.
   - FULLTEXT 인덱스 4개는 `pg_trgm` GIN 인덱스로 바꾼다.
@@ -78,6 +79,7 @@
   - sqlmock 테스트의 기대 쿼리도 함께 고친다.
 - **AI 의존 API 막기**:
   - `idxConnection`이나 `milvusClient`가 nil일 때, 해당 핸들러는 지금과 같은 응답 형식에 빈 목록을 담아 200으로 돌려준다.
+  - 예외(내 판단): 홈 화면이 쓰는 `v1/recommend/home`과 `v1/recommend/refresh`는 태그별 추천이라 SQL로 대체할 수 있다. 빈 목록 대신 `v2/recommend/refresh`와 같은 SQL로 태그별 상위 곡을 돌려준다. 홈 화면이 비지 않게 하기 위해서다.
   - gRPC 서버를 부르는 핸들러(`functionCallingWithTypes` 등)는 `GRPC_ADDR`가 비어 있으면 같은 방식으로 빈 결과를 돌려준다.
   - 앱 1.5.8이 호출하는 경로를 우선으로 막고, 나머지도 패닉하지 않게만 만든다.
 - **차트 핸들러** (빌더 판단): 지금은 Redis 키가 없으면 500을 낸다. 키가 없으면 빈 목록으로 200을 돌려주게 바꾸고, 차트 Job은 다음 시간대 키까지 미리 만든다.
@@ -129,8 +131,8 @@
 - **TJ 인기차트 수집** (사용자 결정): TJ 인기차트(가요 월간 등)의 곡번호와 순위를 주기적으로 수집해 `song_info.tj_score`에 순위 기반 점수로 넣는다. 차트에서 빠진 곡의 점수를 어떻게 낮출지는 구현하는 사람이 정한다.
 - **태깅과 대중성 점수** (사용자 결정: API 파이프라인 없이 Claude Code 세션에서 한다):
   - 크롤러에 두 가지 모드를 둔다. `export-untagged`는 태그가 없는 곡을 파일(곡 ID, 제목, 가수)로 내보내고, `import-tags`는 결과 파일(JSONL)을 읽어 DB에 반영한다.
-  - 결과 한 줄에는 곡 ID, 태그 16개 불리언, 대중성 점수(0~1)가 들어간다. `import-tags`는 형식이 틀린 줄을 건너뛰고 몇 줄이 빠졌는지 출력한다.
-  - 태그 이름은 `classics, finale, high, low, rnb, breakup, ballads, dance, duet, ssum, carol, rainy, pop, office, wedding, military`이다. 각각의 의미는 `v4/tags` 핸들러와 앱의 태그 화면 문구를 기준으로 태깅 지침 문서(크롤러 레포의 `TAGGING.md`)에 적어 두고, 세션마다 같은 지침을 쓴다.
+  - 결과 한 줄에는 곡 ID, 태그 20개 불리언, 대중성 점수(0~1)가 들어간다. `import-tags`는 형식이 틀린 줄을 건너뛰고 몇 줄이 빠졌는지 출력한다.
+  - 태그 이름은 `band, hiphop, jpop, musical, classics, finale, high, low, dance, ballads, breakup, rnb, duet, ssum, pop, rainy, carol, office, wedding, military`이다(`internal/handler/listTagsV4.go`의 `tagColumnMappingsV4`와 같다). 각각의 의미는 `v4/tags` 핸들러와 앱의 태그 화면 문구를 기준으로 태깅 지침 문서(크롤러 레포의 `TAGGING.md`)에 적어 두고, 세션마다 같은 지침을 쓴다.
   - 대중성 점수는 새 컬럼 `song_info.popularity`(FLOAT, 기본 0)에 넣는다. 태그를 매긴 시점은 `tagged_at`에 남겨, 다시 내보낼 때 이미 매긴 곡은 빠지게 한다.
   - 처음 전체 태깅은 Claude Code 세션에서 여러 묶음으로 나눠 진행한다. 이후 신곡은 쌓이면 같은 절차로 수동 태깅한다. 태그가 없는 곡은 검색에는 나오고 태그 목록에는 나오지 않는다.
 - **배포**:
@@ -166,7 +168,7 @@
 - 검색: 대표 질의(완성형 곡명, 초성 "ㅅㄹㅎ", 가수명, 띄어쓰기 변형)로 기대한 곡이 상위에 나온다.
 - 배포 뒤 `https://singsong.sunzip.org/api/v1/version`(또는 헬스 경로)이 응답하고, 파드 2개가 Ready이며, 차트 CronJob이 Redis 키를 만든다.
 - 크롤러: 신곡 수집을 두 번 돌려도 중복이 생기지 않는다. `export-untagged`를 다시 돌리면 이미 태그가 있는 곡은 빠진다.
-- 태깅 뒤 태그 16종 각각에 곡이 있고, 태그 목록 상위에 잘 알려진 곡이 온다.
+- 태깅 뒤 태그 20종 각각에 곡이 있고, 태그 목록 상위에 잘 알려진 곡이 온다.
 - 행동 데이터가 없는 상태에서도 차트 API가 20곡을 돌려준다.
 
 ## 구현하는 사람에게 맡기는 것
