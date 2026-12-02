@@ -3,6 +3,7 @@ package main
 import (
 	"SingSong-Server/conf"
 	_ "SingSong-Server/docs"
+	"SingSong-Server/internal/handler"
 	"SingSong-Server/router"
 	"context"
 	"database/sql"
@@ -73,6 +74,15 @@ func main() {
 
 	boil.SetDB(db)
 	boil.DebugMode = conf.Env == conf.LocalMode
+
+	// k8s CronJob: `server chart` — 차트를 한 번 계산해 Redis에 쓰고 종료한다.
+	if len(os.Args) > 1 && os.Args[1] == "chart" {
+		if err := handler.BuildChart(ctx, db, rdb, time.Now()); err != nil {
+			log.Printf("chart job failed: %+v", err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
 
 	// GIN 로그를 OTel 로그로 redirect
 	//gin.DefaultWriter = io.MultiWriter(&otelLogWriter{logger: logger}, os.Stdout, boil.DebugWriter)

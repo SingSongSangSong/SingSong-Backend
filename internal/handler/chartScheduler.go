@@ -1,364 +1,296 @@
 package handler
 
-//
-//import (
-//	"context"
-//	"database/sql"
-//	"encoding/json"
-//	"fmt"
-//	"github.com/pkg/errors"
-//	"github.com/redis/go-redis/v9"
-//	"github.com/volatiletech/null/v8"
-//	"log"
-//	"sort"
-//	"strings"
-//	"time"
-//)
-//
-//type SongStruct struct {
-//	SongInfoID      int         `json:"song_info_id"`
-//	TotalScore      float64     `json:"total_score"`
-//	SongName        string      `json:"song_name"`
-//	ArtistName      string      `json:"artist_name"`
-//	SongNumber      int         `json:"song_number"`
-//	IsMR            bool        `json:"is_mr"`
-//	IsLive          bool        `json:"is_live"`
-//	Album           null.String `json:"album,omitempty"`
-//	Gender          null.String `json:"gender"`
-//	AgeGroup        string      `json:"age_group"`
-//	MelonSongID     null.String `json:"melon_song_id,omitempty"`
-//	LyricsVideoLink null.String `json:"lyrics_video_link,omitempty"`
-//	TJYoutubeLink   null.String `json:"tj_youtube_link,omitempty"`
-//	Ranking         int         `json:"ranking"`
-//	RankingChange   int         `json:"ranking_change"`
-//	New             bool        `json:"new"`
-//}
-//
-//func ScheduleNextChart(db *sql.DB, rdb *redis.Client) {
-//	log.Println("chart cronjob start!")
-//	history, err := queryHistory(db)
-//	if err != nil {
-//		log.Printf(err.Error())
-//		return
-//	}
-//
-//	// 상호작용 데이터를 성별/연령대/노래에 따라 분류
-//	maleData := map[string][]SongStruct{"ALL": {}, "10": {}, "20": {}, "30": {}, "40+": {}}
-//	femaleData := map[string][]SongStruct{"ALL": {}, "10": {}, "20": {}, "30": {}, "40+": {}}
-//	mixedData := map[string][]SongStruct{"ALL": {}, "10": {}, "20": {}, "30": {}, "40+": {}}
-//
-//	for _, row := range history {
-//		mixedData["ALL"] = updateData(mixedData["ALL"], row, "MIXED", "ALL")
-//		if row.AgeGroup != "ALL" {
-//			mixedData[row.AgeGroup] = updateData(mixedData[row.AgeGroup], row, "MIXED", row.AgeGroup)
-//		}
-//		if row.Gender.String == "MALE" {
-//			maleData["ALL"] = updateData(maleData["ALL"], row, "MALE", "ALL")
-//			if row.AgeGroup != "ALL" {
-//				maleData[row.AgeGroup] = updateData(maleData[row.AgeGroup], row, "MALE", row.AgeGroup)
-//			}
-//		} else if row.Gender.String == "FEMALE" {
-//			femaleData["ALL"] = updateData(femaleData["ALL"], row, "FEMALE", "ALL")
-//			if row.AgeGroup != "ALL" {
-//				femaleData[row.AgeGroup] = updateData(femaleData[row.AgeGroup], row, "FEMALE", row.AgeGroup)
-//			}
-//		}
-//	}
-//
-//	ctx := context.Background()
-//	previousData, err := fetchPreviousData(ctx, rdb)
-//	if err != nil {
-//		log.Printf(err.Error())
-//		return
-//	}
-//
-//	// 상위 20개의 노래를 뽑아서 이전 데이터와 비교해서 랭킹 변화 정보를 추가
-//	for ageGroup := range maleData {
-//		maleData[ageGroup] = addRankingInfo(getTop20ByScore(maleData[ageGroup]), previousData["MALE"][ageGroup])
-//		femaleData[ageGroup] = addRankingInfo(getTop20ByScore(femaleData[ageGroup]), previousData["FEMALE"][ageGroup])
-//		mixedData[ageGroup] = addRankingInfo(getTop20ByScore(mixedData[ageGroup]), previousData["MIXED"][ageGroup])
-//	}
-//
-//	now := time.Now()
-//	baseKey := now.Add(time.Hour).Format("2006-01-02-15") + "-Hot_Trend"
-//	if err := saveToRedis(ctx, rdb, baseKey, maleData, "MALE"); err != nil {
-//		log.Printf("Failed to save male data to Redis: %v", err)
-//	}
-//	if err := saveToRedis(ctx, rdb, baseKey, femaleData, "FEMALE"); err != nil {
-//		log.Printf("Failed to save female data to Redis: %v", err)
-//	}
-//	if err := saveToRedis(ctx, rdb, baseKey, mixedData, "MIXED"); err != nil {
-//		log.Printf("Failed to save mixed data to Redis: %v", err)
-//	}
-//	log.Println("Hot trending data updated successfully.")
-//}
-//
-//func queryHistory(db *sql.DB) ([]SongStruct, error) {
-//	query := fmt.Sprintf(`
-//		WITH scored_songs AS (
-//			SELECT
-//				ma.song_info_id,
-//				SUM(ma.action_score) AS total_score,
-//				ma.gender,
-//				CASE
-//					WHEN ma.birthyear IS NULL OR ma.birthyear = 0 OR ma.birthyear > YEAR(CURDATE()) THEN 'ALL'
-//					WHEN YEAR(CURDATE()) - ma.birthyear + 1 BETWEEN 10 AND 19 THEN '10'
-//					WHEN YEAR(CURDATE()) - ma.birthyear + 1 BETWEEN 20 AND 29 THEN '20'
-//					WHEN YEAR(CURDATE()) - ma.birthyear + 1 BETWEEN 30 AND 39 THEN '30'
-//					WHEN YEAR(CURDATE()) - ma.birthyear + 1 > 39 THEN '40+'
-//					ELSE 'ALL'
-//				END AS age_group
-//			FROM member_action AS ma
-//			WHERE ma.created_at > DATE_SUB(NOW(), INTERVAL 8 WEEK)
-//			GROUP BY ma.song_info_id, ma.gender, age_group
-//		)
-//		SELECT
-//			ss.song_info_id,
-//			ss.total_score,
-//			s.song_name,
-//			s.artist_name,
-//			s.song_number,
-//			s.is_mr,
-//			s.is_live,
-//			s.album,
-//			ss.gender,
-//			ss.age_group,
-//			s.melon_song_id,
-//			s.lyrics_video_link,
-//			s.tj_youtube_link
-//		FROM scored_songs ss
-//		JOIN song_info s ON ss.song_info_id = s.song_info_id
-//	`)
-//
-//	rows, err := db.Query(query)
-//	if err != nil {
-//		return nil, errors.Wrap(err, "인기차트 생성을 위한 쿼리 조회 실패")
-//	}
-//	defer rows.Close()
-//
-//	results := make([]SongStruct, 0)
-//	count := 0
-//	for rows.Next() {
-//		count++
-//		var song SongStruct
-//		err := rows.Scan(
-//			&song.SongInfoID,
-//			&song.TotalScore,
-//			&song.SongName,
-//			&song.ArtistName,
-//			&song.SongNumber,
-//			&song.IsMR,
-//			&song.IsLive,
-//			&song.Album,
-//			&song.Gender,
-//			&song.AgeGroup,
-//			&song.MelonSongID,
-//			&song.LyricsVideoLink,
-//			&song.TJYoutubeLink,
-//		)
-//
-//		if err != nil {
-//			return nil, errors.Wrap(err, "인기차트 생성을 위한 쿼리 조회 실패")
-//		}
-//		results = append(results, song)
-//	}
-//	return results, nil
-//}
-//
-//func updateData(dataList []SongStruct, row SongStruct, gender, ageGroup string) []SongStruct {
-//	for i := range dataList {
-//		if (dataList)[i].SongInfoID == row.SongInfoID {
-//			(dataList)[i].TotalScore += row.TotalScore
-//			return dataList
-//		}
-//	}
-//	row.Gender = null.StringFrom(gender)
-//	row.AgeGroup = ageGroup
-//	dataList = append(dataList, row)
-//	return dataList
-//}
-//
-//func getTop20ByScore(dataList []SongStruct) []SongStruct {
-//	sort.Slice(dataList, func(i, j int) bool {
-//		return dataList[i].TotalScore > dataList[j].TotalScore
-//	})
-//	if len(dataList) > 20 {
-//		return dataList[:20]
-//	}
-//	return dataList
-//}
-//
-//func addRankingInfo(currentData, previousData []SongStruct) []SongStruct {
-//	previousRanking := make(map[int]int)
-//	for _, item := range previousData {
-//		previousRanking[item.SongInfoID] = item.Ranking
-//	}
-//
-//	for idx, item := range currentData {
-//		item.Ranking = idx + 1
-//		if prevRank, exists := previousRanking[item.SongInfoID]; exists {
-//			item.RankingChange = prevRank - item.Ranking
-//			item.New = false
-//		} else {
-//			item.RankingChange = 0
-//			item.New = true
-//		}
-//		currentData[idx] = item
-//	}
-//	return currentData
-//}
-//
-//func saveToRedis(ctx context.Context, redisClient *redis.Client, baseKey string, data map[string][]SongStruct, gender string) error {
-//	for ageGroup, items := range data {
-//		key := fmt.Sprintf("%s_%s_%s", baseKey, gender, ageGroup)
-//		jsonData, err := json.Marshal(items)
-//		if err != nil {
-//			return errors.Wrap(err, "최초 에러 발생 지점")
-//		}
-//		if err := redisClient.Set(ctx, key, jsonData, 4800*time.Second).Err(); err != nil {
-//			return errors.Wrap(err, "최초 에러 발생 지점")
-//		}
-//	}
-//	return nil
-//}
-//
-//func fetchPreviousData(ctx context.Context, redisClient *redis.Client) (map[string]map[string][]SongStruct, error) {
-//	// 현재 시간과 키 포맷 설정
-//	now := time.Now()
-//	formattedKeyBase := now.Format("2006-01-02-15-Hot_Trend")
-//
-//	// 결과 데이터 초기화
-//	previousData := map[string]map[string][]SongStruct{
-//		"male":   {},
-//		"female": {},
-//		"mixed":  {},
-//	}
-//
-//	// 성별과 연령대별 데이터를 가져오기
-//	genderKeys := []string{"MALE", "FEMALE", "MIXED"}
-//	ageGroups := []string{"ALL", "10", "20", "30", "40+"}
-//
-//	for _, genderKey := range genderKeys {
-//		gender := strings.ToLower(genderKey)
-//		previousData[gender] = make(map[string][]SongStruct)
-//
-//		for _, ageGroup := range ageGroups {
-//			// Redis 키 생성
-//			key := fmt.Sprintf("%s_%s_%s", formattedKeyBase, genderKey, ageGroup)
-//
-//			// Redis에서 데이터 가져오기
-//			data, err := redisClient.Get(ctx, key).Result()
-//			if err == redis.Nil {
-//				// 키가 없을 경우 빈 리스트로 초기화
-//				previousData[gender][ageGroup] = []SongStruct{}
-//				continue
-//			} else if err != nil {
-//				log.Printf("Error fetching key %s: %v", key, err)
-//				return nil, errors.Wrap(err, "최초 에러 발생 지점")
-//			}
-//
-//			// JSON 파싱
-//			var parsedData []SongStruct
-//			if err := json.Unmarshal([]byte(data), &parsedData); err != nil {
-//				log.Printf("Invalid JSON for key %s. Setting as empty list. Error: %v", key, err)
-//				previousData[gender][ageGroup] = []SongStruct{}
-//				continue
-//			}
-//
-//			// 유효한 데이터 저장
-//			previousData[gender][ageGroup] = parsedData
-//		}
-//	}
-//
-//	return previousData, nil
-//}
-//
-//// 서버 실행 시 해당 시각의 인기 차트가 없을 경우 생성하도록 하는 코드
-//func InitializeChart(db *sql.DB, rdb *redis.Client) {
-//	log.Printf("chart initialization start!")
-//	ctx := context.Background()
-//
-//	now := time.Now()
-//	currentInitKey := now.Format("2006-01-02-15") + "-Hot_Trend_MIXED_ALL"
-//	nextInitKey := now.Add(time.Hour).Format("2006-01-02-15") + "-Hot_Trend_MIXED_ALL"
-//
-//	// Redis에서 현재와 다음 키 존재 여부 확인
-//	currentExists, err := rdb.Exists(ctx, currentInitKey).Result()
-//	if err != nil {
-//		log.Printf("Error checking current key in Redis: %v", err)
-//	}
-//	nextExists, err := rdb.Exists(ctx, nextInitKey).Result()
-//	if err != nil {
-//		log.Printf("Error checking next key in Redis: %v", err)
-//	}
-//
-//	// 없으면 추가한다
-//	if currentExists == 0 {
-//		log.Printf("Initializing current chart: %s", currentInitKey)
-//		scheduleCurrentChart(db, rdb)
-//	}
-//
-//	if nextExists == 0 {
-//		log.Printf("Initializing next chart: %s", nextInitKey)
-//		ScheduleNextChart(db, rdb)
-//	}
-//
-//	log.Printf("chart initialization end!")
-//}
-//
-//func scheduleCurrentChart(db *sql.DB, rdb *redis.Client) {
-//	history, err := queryHistory(db)
-//	if err != nil {
-//		log.Printf(err.Error())
-//		return
-//	}
-//
-//	// 상호작용 데이터를 성별/연령대/노래에 따라 분류
-//	maleData := map[string][]SongStruct{"ALL": {}, "10": {}, "20": {}, "30": {}, "40+": {}}
-//	femaleData := map[string][]SongStruct{"ALL": {}, "10": {}, "20": {}, "30": {}, "40+": {}}
-//	mixedData := map[string][]SongStruct{"ALL": {}, "10": {}, "20": {}, "30": {}, "40+": {}}
-//
-//	for _, row := range history {
-//		mixedData["ALL"] = updateData(mixedData["ALL"], row, "MIXED", "ALL")
-//		if row.AgeGroup != "ALL" {
-//			mixedData[row.AgeGroup] = updateData(mixedData[row.AgeGroup], row, "MIXED", row.AgeGroup)
-//		}
-//		if row.Gender.String == "MALE" {
-//			maleData["ALL"] = updateData(maleData["ALL"], row, "MALE", "ALL")
-//			if row.AgeGroup != "ALL" {
-//				maleData[row.AgeGroup] = updateData(maleData[row.AgeGroup], row, "MALE", row.AgeGroup)
-//			}
-//		} else if row.Gender.String == "FEMALE" {
-//			femaleData["ALL"] = updateData(femaleData["ALL"], row, "FEMALE", "ALL")
-//			if row.AgeGroup != "ALL" {
-//				femaleData[row.AgeGroup] = updateData(femaleData[row.AgeGroup], row, "FEMALE", row.AgeGroup)
-//			}
-//		}
-//	}
-//
-//	ctx := context.Background()
-//	previousData := map[string]map[string][]SongStruct{
-//		"male":   {},
-//		"female": {},
-//		"mixed":  {},
-//	}
-//
-//	// 상위 20개의 노래를 뽑아서 이전 데이터와 비교해서 랭킹 변화 정보를 추가
-//	for ageGroup := range maleData {
-//		maleData[ageGroup] = addRankingInfo(getTop20ByScore(maleData[ageGroup]), previousData["MALE"][ageGroup])
-//		femaleData[ageGroup] = addRankingInfo(getTop20ByScore(femaleData[ageGroup]), previousData["FEMALE"][ageGroup])
-//		mixedData[ageGroup] = addRankingInfo(getTop20ByScore(mixedData[ageGroup]), previousData["MIXED"][ageGroup])
-//	}
-//
-//	now := time.Now()
-//	baseKey := now.Format("2006-01-02-15") + "-Hot_Trend"
-//	if err := saveToRedis(ctx, rdb, baseKey, maleData, "MALE"); err != nil {
-//		log.Printf("Failed to save male data to Redis: %v", err)
-//	}
-//	if err := saveToRedis(ctx, rdb, baseKey, femaleData, "FEMALE"); err != nil {
-//		log.Printf("Failed to save female data to Redis: %v", err)
-//	}
-//	if err := saveToRedis(ctx, rdb, baseKey, mixedData, "MIXED"); err != nil {
-//		log.Printf("Failed to save mixed data to Redis: %v", err)
-//	}
-//}
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"log"
+	"sort"
+	"time"
+
+	"github.com/pkg/errors"
+	"github.com/redis/go-redis/v9"
+	"github.com/volatiletech/null/v8"
+)
+
+// JSON 형태는 chart.go(OldChartResponse)·chartV2.go(V2RedisChartResponse)가 읽는 형식이다. is_mr/is_live/new는 0/1 정수.
+type SongStruct struct {
+	SongInfoID      int         `json:"song_info_id"`
+	TotalScore      float64     `json:"total_score"`
+	SongName        string      `json:"song_name"`
+	ArtistName      string      `json:"artist_name"`
+	SongNumber      int         `json:"song_number"`
+	IsMR            int         `json:"is_mr"`
+	IsLive          int         `json:"is_live"`
+	Album           null.String `json:"album,omitempty"`
+	Gender          null.String `json:"gender"`
+	AgeGroup        string      `json:"age_group"`
+	MelonSongID     null.String `json:"melon_song_id,omitempty"`
+	LyricsVideoLink null.String `json:"lyrics_video_link,omitempty"`
+	TJYoutubeLink   null.String `json:"tj_youtube_link,omitempty"`
+	Ranking         int         `json:"ranking"`
+	RankingChange   int         `json:"ranking_change"`
+	New             int         `json:"new"`
+}
+
+const chartSize = 20
+
+var (
+	chartGenders   = []string{"MALE", "FEMALE", "MIXED"}
+	chartAgeGroups = []string{"ALL", "10", "20", "30", "40+"}
+)
+
+// 읽기 핸들러가 time.Local=Asia/Seoul 에서 키를 만들므로, 쓰는 쪽도 항상 KST로 포맷한다.
+func chartKeyBase(t time.Time) (string, error) {
+	kst, err := time.LoadLocation("Asia/Seoul")
+	if err != nil {
+		return "", errors.Wrap(err, "Asia/Seoul 로드 실패")
+	}
+	return t.In(kst).Format("2006-01-02-15") + "-Hot_Trend", nil
+}
+
+// BuildChart는 now가 속한 시간대와 다음 시간대의 차트를 Redis에 쓴다.
+func BuildChart(ctx context.Context, db *sql.DB, rdb *redis.Client, now time.Time) error {
+	curBase, err := chartKeyBase(now)
+	if err != nil {
+		return err
+	}
+	nextBase, _ := chartKeyBase(now.Add(time.Hour))
+	prevBase, _ := chartKeyBase(now.Add(-time.Hour))
+
+	history, err := queryHistory(ctx, db)
+	if err != nil {
+		return err
+	}
+	popular, err := queryPopular(ctx, db)
+	if err != nil {
+		return err
+	}
+
+	scored := map[string]map[string][]SongStruct{}
+	for _, g := range chartGenders {
+		scored[g] = map[string][]SongStruct{}
+		for _, a := range chartAgeGroups {
+			scored[g][a] = []SongStruct{}
+		}
+	}
+	for _, row := range history {
+		scored["MIXED"]["ALL"] = updateData(scored["MIXED"]["ALL"], row, "MIXED", "ALL")
+		if row.AgeGroup != "ALL" {
+			scored["MIXED"][row.AgeGroup] = updateData(scored["MIXED"][row.AgeGroup], row, "MIXED", row.AgeGroup)
+		}
+		if g := row.Gender.String; g == "MALE" || g == "FEMALE" {
+			scored[g]["ALL"] = updateData(scored[g]["ALL"], row, g, "ALL")
+			if row.AgeGroup != "ALL" {
+				scored[g][row.AgeGroup] = updateData(scored[g][row.AgeGroup], row, g, row.AgeGroup)
+			}
+		}
+	}
+
+	prev, err := fetchChart(ctx, rdb, prevBase)
+	if err != nil {
+		return err
+	}
+	cur := map[string]map[string][]SongStruct{}
+	next := map[string]map[string][]SongStruct{}
+	for _, g := range chartGenders {
+		cur[g], next[g] = map[string][]SongStruct{}, map[string][]SongStruct{}
+		for _, a := range chartAgeGroups {
+			top := fillFromPopular(getTop20ByScore(scored[g][a]), popular, g, a)
+			cur[g][a] = addRankingInfo(top, prev[g][a])
+			next[g][a] = addRankingInfo(top, cur[g][a])
+		}
+	}
+
+	if err := saveToRedis(ctx, rdb, curBase, cur); err != nil {
+		return err
+	}
+	if err := saveToRedis(ctx, rdb, nextBase, next); err != nil {
+		return err
+	}
+	log.Printf("hot trend charts written: %s, %s", curBase, nextBase)
+	return nil
+}
+
+func queryHistory(ctx context.Context, db *sql.DB) ([]SongStruct, error) {
+	const query = `
+		WITH scored_songs AS (
+			SELECT
+				ma.song_info_id,
+				SUM(ma.action_score) AS total_score,
+				ma.gender,
+				CASE
+					WHEN ma.birthyear IS NULL OR ma.birthyear = 0 OR ma.birthyear > extract(year from now())::int THEN 'ALL'
+					WHEN extract(year from now())::int - ma.birthyear + 1 BETWEEN 10 AND 19 THEN '10'
+					WHEN extract(year from now())::int - ma.birthyear + 1 BETWEEN 20 AND 29 THEN '20'
+					WHEN extract(year from now())::int - ma.birthyear + 1 BETWEEN 30 AND 39 THEN '30'
+					WHEN extract(year from now())::int - ma.birthyear + 1 > 39 THEN '40+'
+					ELSE 'ALL'
+				END AS age_group
+			FROM member_action AS ma
+			WHERE ma.created_at > now() - interval '8 weeks'
+			GROUP BY ma.song_info_id, ma.gender, 4
+		)
+		SELECT
+			ss.song_info_id,
+			ss.total_score,
+			s.song_name,
+			s.artist_name,
+			s.song_number,
+			COALESCE(s.is_mr, false)::int,
+			COALESCE(s.is_live, false)::int,
+			s.album,
+			ss.gender,
+			ss.age_group,
+			s.melon_song_id,
+			s.lyrics_video_link,
+			s.tj_youtube_link
+		FROM scored_songs ss
+		JOIN song_info s ON ss.song_info_id = s.song_info_id`
+
+	rows, err := db.QueryContext(ctx, query)
+	if err != nil {
+		return nil, errors.Wrap(err, "인기차트 생성을 위한 쿼리 조회 실패")
+	}
+	defer rows.Close()
+
+	results := make([]SongStruct, 0)
+	for rows.Next() {
+		var s SongStruct
+		if err := rows.Scan(&s.SongInfoID, &s.TotalScore, &s.SongName, &s.ArtistName, &s.SongNumber, &s.IsMR, &s.IsLive,
+			&s.Album, &s.Gender, &s.AgeGroup, &s.MelonSongID, &s.LyricsVideoLink, &s.TJYoutubeLink); err != nil {
+			return nil, errors.Wrap(err, "인기차트 생성을 위한 쿼리 조회 실패")
+		}
+		results = append(results, s)
+	}
+	return results, errors.Wrap(rows.Err(), "인기차트 생성을 위한 쿼리 조회 실패")
+}
+
+// 빈 자리를 채울 후보: MR 제외, 점수 순. 이미 들어간 곡이 최대 20개이므로 40개면 어떤 차트든 채우기에 충분하다.
+func queryPopular(ctx context.Context, db *sql.DB) ([]SongStruct, error) {
+	rows, err := db.QueryContext(ctx, `
+		SELECT song_info_id, COALESCE(tj_score,0) + popularity, song_name, artist_name, song_number,
+		       0, COALESCE(is_live, false)::int, album, melon_song_id, lyrics_video_link, tj_youtube_link
+		FROM song_info
+		WHERE NOT COALESCE(is_mr, false)
+		ORDER BY COALESCE(tj_score,0) + popularity DESC, song_info_id
+		LIMIT $1`, 2*chartSize)
+	if err != nil {
+		return nil, errors.Wrap(err, "인기도 폴백 쿼리 실패")
+	}
+	defer rows.Close()
+
+	results := make([]SongStruct, 0)
+	for rows.Next() {
+		var s SongStruct
+		if err := rows.Scan(&s.SongInfoID, &s.TotalScore, &s.SongName, &s.ArtistName, &s.SongNumber, &s.IsMR, &s.IsLive,
+			&s.Album, &s.MelonSongID, &s.LyricsVideoLink, &s.TJYoutubeLink); err != nil {
+			return nil, errors.Wrap(err, "인기도 폴백 쿼리 실패")
+		}
+		results = append(results, s)
+	}
+	return results, errors.Wrap(rows.Err(), "인기도 폴백 쿼리 실패")
+}
+
+func fillFromPopular(top, popular []SongStruct, gender, ageGroup string) []SongStruct {
+	have := map[int]bool{}
+	for _, s := range top {
+		have[s.SongInfoID] = true
+	}
+	for _, p := range popular {
+		if len(top) >= chartSize {
+			break
+		}
+		if have[p.SongInfoID] {
+			continue
+		}
+		p.Gender, p.AgeGroup = null.StringFrom(gender), ageGroup
+		top = append(top, p)
+	}
+	return top
+}
+
+func updateData(dataList []SongStruct, row SongStruct, gender, ageGroup string) []SongStruct {
+	for i := range dataList {
+		if dataList[i].SongInfoID == row.SongInfoID {
+			dataList[i].TotalScore += row.TotalScore
+			return dataList
+		}
+	}
+	row.Gender = null.StringFrom(gender)
+	row.AgeGroup = ageGroup
+	return append(dataList, row)
+}
+
+func getTop20ByScore(dataList []SongStruct) []SongStruct {
+	sort.SliceStable(dataList, func(i, j int) bool {
+		if dataList[i].TotalScore != dataList[j].TotalScore {
+			return dataList[i].TotalScore > dataList[j].TotalScore
+		}
+		return dataList[i].SongInfoID < dataList[j].SongInfoID
+	})
+	if len(dataList) > chartSize {
+		return dataList[:chartSize]
+	}
+	return dataList
+}
+
+// 입력을 바꾸지 않고 순위 정보가 채워진 복사본을 돌려준다.
+func addRankingInfo(currentData, previousData []SongStruct) []SongStruct {
+	previousRanking := make(map[int]int, len(previousData))
+	for _, item := range previousData {
+		previousRanking[item.SongInfoID] = item.Ranking
+	}
+	out := make([]SongStruct, len(currentData))
+	for idx, item := range currentData {
+		item.Ranking = idx + 1
+		if prevRank, ok := previousRanking[item.SongInfoID]; ok {
+			item.RankingChange, item.New = prevRank-item.Ranking, 0
+		} else {
+			item.RankingChange, item.New = 0, 1
+		}
+		out[idx] = item
+	}
+	return out
+}
+
+func saveToRedis(ctx context.Context, rdb *redis.Client, baseKey string, data map[string]map[string][]SongStruct) error {
+	for gender, byAge := range data {
+		for ageGroup, items := range byAge {
+			b, err := json.Marshal(items)
+			if err != nil {
+				return errors.Wrap(err, "차트 JSON 직렬화 실패")
+			}
+			key := fmt.Sprintf("%s_%s_%s", baseKey, gender, ageGroup)
+			if err := rdb.Set(ctx, key, b, 4800*time.Second).Err(); err != nil {
+				return errors.Wrapf(err, "차트 Redis 저장 실패: %s", key)
+			}
+		}
+	}
+	return nil
+}
+
+// 이전 시간대 차트. 키가 없거나 JSON이 깨졌으면 빈 목록으로 본다(전부 New).
+func fetchChart(ctx context.Context, rdb *redis.Client, baseKey string) (map[string]map[string][]SongStruct, error) {
+	out := map[string]map[string][]SongStruct{}
+	for _, g := range chartGenders {
+		out[g] = map[string][]SongStruct{}
+		for _, a := range chartAgeGroups {
+			key := fmt.Sprintf("%s_%s_%s", baseKey, g, a)
+			v, err := rdb.Get(ctx, key).Result()
+			if errors.Is(err, redis.Nil) {
+				continue
+			} else if err != nil {
+				return nil, errors.Wrapf(err, "이전 차트 조회 실패: %s", key)
+			}
+			var items []SongStruct
+			if err := json.Unmarshal([]byte(v), &items); err != nil {
+				log.Printf("invalid JSON for key %s: %v", key, err)
+				continue
+			}
+			out[g][a] = items
+		}
+	}
+	return out, nil
+}

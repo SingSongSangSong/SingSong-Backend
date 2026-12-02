@@ -85,7 +85,7 @@ func GetChart(rdb *redis.Client) gin.HandlerFunc {
 
 		var oldMaleCharts []OldChartResponse
 		var oldFemaleCharts []OldChartResponse
-		var maleCharts, femaleCharts []ChartResponse
+		maleCharts, femaleCharts := []ChartResponse{}, []ChartResponse{}
 		location, err := time.LoadLocation("Asia/Seoul")
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
