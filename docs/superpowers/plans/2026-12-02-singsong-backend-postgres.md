@@ -22,12 +22,12 @@
 - 테스트용 DB와 Redis는 환경변수 `TEST_DATABASE_URL`, `TEST_REDIS_ADDR`로 받는다. 값이 없으면 해당 테스트는 `t.Skip`한다.
 - 로컬 실행 명령(모든 태스크 공통):
   ```bash
-  docker run -d --name singsong-pg -e POSTGRES_PASSWORD=singsong -e POSTGRES_DB=singsong -p 55432:5432 postgres:17
+  docker run -d --name singsong-pg -e POSTGRES_PASSWORD=singsong -e POSTGRES_DB=singsong -p 55433:5432 postgres:17
   docker run -d --name singsong-redis -p 56379:6379 redis:7
-  export TEST_DATABASE_URL='postgres://postgres:singsong@localhost:55432/singsong?sslmode=disable'
+  export TEST_DATABASE_URL='postgres://postgres:singsong@localhost:55433/singsong?sslmode=disable'
   export TEST_REDIS_ADDR='localhost:56379'
   ```
-- 커밋 메시지 끝에 `Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>`를 붙인다.
+- 커밋 메시지 끝에 `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`를 붙인다.
 
 ## Review Focus
 
@@ -120,7 +120,7 @@ func TestUpdatedAtTrigger(t *testing.T) {
 - Regenerate: `internal/db/mysql/*.go` (`mysql_upsert.go`는 지워지고 `psql_upsert.go`가 생긴다)
 
 **Interfaces:**
-- Consumes: Task 1의 `schema.sql`이 적용된 로컬 DB(`localhost:55432`).
+- Consumes: Task 1의 `schema.sql`이 적용된 로컬 DB(`localhost:55433`).
 - Produces: 지금과 같은 이름·타입의 모델. 패키지 경로와 이름은 이 태스크에서는 `internal/db/mysql`, `mysql` 그대로다.
 
 - [ ] **Step 1: 도구 설치**
@@ -130,7 +130,7 @@ go install github.com/volatiletech/sqlboiler/v4@v4.16.2
 go install github.com/volatiletech/sqlboiler/v4/drivers/sqlboiler-psql@v4.16.2
 ```
 
-- [ ] **Step 2: `sqlboiler.toml` 작성.** 값: `output = "internal/db/mysql"`, `pkgname = "mysql"`, `wipe = true`, `no-tests = true`, `[psql]` 블록은 `dbname="singsong" host="localhost" port=55432 user="postgres" pass="singsong" sslmode="disable"`. 훅은 지금처럼 생성한다(`no-hooks` 쓰지 않음).
+- [ ] **Step 2: `sqlboiler.toml` 작성.** 값: `output = "internal/db/mysql"`, `pkgname = "mysql"`, `wipe = true`, `no-tests = true`, `[psql]` 블록은 `dbname="singsong" host="localhost" port=55433 user="postgres" pass="singsong" sslmode="disable"`. 훅은 지금처럼 생성한다(`no-hooks` 쓰지 않음).
 - [ ] **Step 3: 생성하고 이름이 달라진 곳을 별칭으로 맞춘다.**
 
 Run: `sqlboiler psql && go build ./...`
@@ -193,7 +193,7 @@ func TestRedisDB(t *testing.T) {
   - `router.go`: `gintrace` 미들웨어와 import 삭제.
   - `go mod tidy`로 `dd-trace-go`와 `go-sql-driver/mysql`이 빠지는지 확인한다.
 - [ ] **Step 4: 통과 확인** — Run: `go test ./conf/ -v && go build ./...` / Expected: PASS, 빌드 성공
-- [ ] **Step 5: 실제로 뜨는지 확인** — Run: `DB_HOST=localhost DB_PORT=55432 DB_USER=postgres DB_PASSWORD=singsong DB_NAME=singsong REDIS_ADDR=localhost REDIS_PORT=56379 SERVER_MODE=test go run main.go` / Expected: 로그에 `server about to listen on :8080`, `curl -s localhost:8080/` 가 `Welcome to SingSong-Server`를 돌려준다.
+- [ ] **Step 5: 실제로 뜨는지 확인** — Run: `DB_HOST=localhost DB_PORT=55433 DB_USER=postgres DB_PASSWORD=singsong DB_NAME=singsong REDIS_ADDR=localhost REDIS_PORT=56379 SERVER_MODE=test go run main.go` / Expected: 로그에 `server about to listen on :8080`, `curl -s localhost:8080/` 가 `Welcome to SingSong-Server`를 돌려준다.
 - [ ] **Step 6: Commit** — `git commit -m "feat: connect to PostgreSQL, drop Datadog and required Milvus config"`
 
 ---
@@ -398,7 +398,7 @@ func TestBuildChartEmptyDB(t *testing.T) {
 
 ```bash
 docker build -t singsong-backend:dev .
-docker run --rm --network host -e DB_HOST=localhost -e DB_PORT=55432 -e DB_USER=postgres -e DB_PASSWORD=singsong -e DB_NAME=singsong -e REDIS_ADDR=localhost -e REDIS_PORT=56379 -e SERVER_MODE=prod singsong-backend:dev &
+docker run --rm --network host -e DB_HOST=localhost -e DB_PORT=55433 -e DB_USER=postgres -e DB_PASSWORD=singsong -e DB_NAME=singsong -e REDIS_ADDR=localhost -e REDIS_PORT=56379 -e SERVER_MODE=prod singsong-backend:dev &
 sleep 3 && curl -s localhost:8080/health
 ```
 
