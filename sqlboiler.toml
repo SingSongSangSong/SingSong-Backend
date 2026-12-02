@@ -1,0 +1,12 @@
+output   = "internal/db/mysql"
+pkgname  = "mysql"
+wipe     = true
+no-tests = true
+
+[psql]
+dbname  = "singsong"
+host    = "localhost"
+port    = 55433
+user    = "postgres"
+pass    = "singsong"
+sslmode = "disable"

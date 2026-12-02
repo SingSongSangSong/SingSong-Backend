@@ -1,6 +1,7 @@
 .env
 .idea/
 *.toml
+!sqlboiler.toml
 *.tmpl
 .terraform/
 .terraform*

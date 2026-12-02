@@ -2,6 +2,7 @@ package handler
 
 import (
 	"SingSong-Server/internal/pkg"
+	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"net/http"
@@ -21,14 +22,12 @@ func TestAddBlacklist(t *testing.T) {
 		// Blocker ID와 Blocked ID를 사용하여 차단 여부 확인
 		pkg.ExpectCountQuery(mock,
 			"blacklist",
-			"(blocker_member_id = ? AND blocked_member_id = ?)",
+			"(blocker_member_id = $1 AND blocked_member_id = $2)",
 			[]any{int64(67890), int64(12345)},
 			0,
 		)
 		// 차단 추가
-		pkg.ExpectInsert(mock, "blacklist", []any{int64(67890), int64(12345), nil})
-		// 차단된 ID 조회
-		pkg.ExpectSelectByID(mock, "blacklist", "blacklist_id", 1, []string{"blacklist_id", "created_at", "updated_at"})
+		pkg.ExpectInsert(mock, "blacklist", []any{int64(67890), int64(12345), sqlmock.AnyArg(), sqlmock.AnyArg()}, "blacklist_id", "deleted_at")
 		handler(c)
 
 		assert.Equal(t, http.StatusOK, w.Code)
