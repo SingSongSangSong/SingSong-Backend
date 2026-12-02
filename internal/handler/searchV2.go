@@ -76,50 +76,18 @@ func SearchSongsV2(db *sql.DB) gin.HandlerFunc {
 
 		go func() {
 			defer wg.Done()
-			songsWithName, err1 = mysql.SongInfos(
-				qm.SQL(`
-			(
-				SELECT *, MATCH(song_name) AGAINST (? IN BOOLEAN MODE) AS score
-				FROM song_info
-				WHERE MATCH(song_name) AGAINST (? IN BOOLEAN MODE)
-			)
-			UNION ALL
-			(
-				SELECT *, MATCH(song_name_chosung) AGAINST (? IN BOOLEAN MODE) AS score
-				FROM song_info
-				WHERE MATCH(song_name_chosung) AGAINST (? IN BOOLEAN MODE)
-			)
-			ORDER BY score DESC
-			LIMIT 10
-		`, searchKeyword+"*", searchKeyword+"*", searchKeyword+"*", searchKeyword+"*"),
-			).All(c.Request.Context(), db)
+			songsWithName, err1 = searchSongsByName(c.Request.Context(), db, searchKeyword, 10, 0)
 		}()
 
 		go func() {
 			defer wg.Done()
-			songsWithArtist, err2 = mysql.SongInfos(
-				qm.SQL(`
-			(
-				SELECT *, MATCH(artist_name) AGAINST (? IN BOOLEAN MODE) AS score
-				FROM song_info
-				WHERE MATCH(artist_name) AGAINST (? IN BOOLEAN MODE)
-			)
-			UNION ALL
-			(
-				SELECT *, MATCH(artist_name_chosung) AGAINST (? IN BOOLEAN MODE) AS score
-				FROM song_info
-				WHERE MATCH(artist_name_chosung) AGAINST (? IN BOOLEAN MODE)
-			)
-			ORDER BY score DESC
-			LIMIT 10
-		`, searchKeyword+"*", searchKeyword+"*", searchKeyword+"*", searchKeyword+"*"),
-			).All(c.Request.Context(), db)
+			songsWithArtist, err2 = searchSongsByArtist(c.Request.Context(), db, searchKeyword, 10, 0)
 		}()
 
 		go func() {
 			defer wg.Done()
 			songsWithNumber, err3 = mysql.SongInfos(
-				qm.Where("song_number = ?", searchKeyword),
+				qm.Where("song_number::text = ?", searchKeyword),
 				qm.Limit(10),
 			).All(c.Request.Context(), db)
 		}()
@@ -254,21 +222,7 @@ func SearchSongsByAristV2(db *sql.DB) gin.HandlerFunc {
 		}
 
 		offset := (page - 1) * size
-		songsWithArtist, err := mysql.SongInfos(
-			qm.SQL(`
-				SELECT * FROM (
-					SELECT *, MATCH(artist_name) AGAINST (? IN BOOLEAN MODE) AS score
-					FROM song_info
-					WHERE MATCH(artist_name) AGAINST (? IN BOOLEAN MODE)
-					UNION ALL
-					SELECT *, MATCH(artist_name_chosung) AGAINST (? IN BOOLEAN MODE) AS score
-					FROM song_info
-					WHERE MATCH(artist_name_chosung) AGAINST (? IN BOOLEAN MODE)
-				) AS merged
-				ORDER BY score DESC
-				LIMIT ? OFFSET ?
-			`, searchKeyword+"*", searchKeyword+"*", searchKeyword+"*", searchKeyword+"*", size, offset),
-		).All(c.Request.Context(), db)
+		songsWithArtist, err := searchSongsByArtist(c.Request.Context(), db, searchKeyword, size, offset)
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
@@ -353,23 +307,7 @@ func SearchSongsBySongNameV2(db *sql.DB) gin.HandlerFunc {
 
 		offset := (page - 1) * size
 
-		songsWithName, err := mysql.SongInfos(
-			qm.SQL(`
-				SELECT * FROM (
-					SELECT *, MATCH(song_name) AGAINST (? IN BOOLEAN MODE) AS score
-					FROM song_info
-					WHERE MATCH(song_name) AGAINST (? IN BOOLEAN MODE)
-		
-					UNION ALL
-		
-					SELECT *, MATCH(song_name_chosung) AGAINST (? IN BOOLEAN MODE) AS score
-					FROM song_info
-					WHERE MATCH(song_name_chosung) AGAINST (? IN BOOLEAN MODE)
-				) AS merged
-				ORDER BY score DESC
-				LIMIT ? OFFSET ?
-			`, searchKeyword+"*", searchKeyword+"*", searchKeyword+"*", searchKeyword+"*", size, offset),
-		).All(c.Request.Context(), db)
+		songsWithName, err := searchSongsByName(c.Request.Context(), db, searchKeyword, size, offset)
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
@@ -450,7 +388,7 @@ func SearchSongsBySongNumberV2(db *sql.DB) gin.HandlerFunc {
 
 		// 노래 번호로 검색
 		songsWithNumber, err := mysql.SongInfos(
-			qm.Where("song_number = ?", searchKeyword),
+			qm.Where("song_number::text = ?", searchKeyword),
 		).All(c.Request.Context(), db)
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
@@ -513,4 +451,28 @@ func ConvertToSongSearchInfoResponses(songs mysql.SongInfoSlice, keepSongMap map
 	}
 
 	return songResponses
+}
+
+var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
+// searchSongs: col은 코드 상수만 넘긴다(SQL에 직접 들어간다). 공백만 있는 검색어는 DB를 조회하지 않는다.
+func searchSongs(ctx context.Context, db *sql.DB, col string, keyword string, limit, offset int) (mysql.SongInfoSlice, error) {
+	kw := strings.Join(strings.Fields(keyword), "")
+	if kw == "" {
+		return mysql.SongInfoSlice{}, nil
+	}
+	esc := likeEscaper.Replace(kw)
+	return mysql.SongInfos(
+		qm.Where(`(replace(`+col+`, ' ', '') ILIKE '%' || ? || '%' OR `+col+`_chosung ILIKE ? || '%')`, esc, esc),
+		qm.OrderBy(`(replace(`+col+`, ' ', '') ILIKE ? || '%' OR `+col+`_chosung ILIKE ? || '%') DESC, similarity(`+col+`, ?) DESC, song_info_id`, esc, esc, kw),
+		qm.Limit(limit), qm.Offset(offset),
+	).All(ctx, db)
+}
+
+func searchSongsByName(ctx context.Context, db *sql.DB, keyword string, limit, offset int) (mysql.SongInfoSlice, error) {
+	return searchSongs(ctx, db, "song_name", keyword, limit, offset)
+}
+
+func searchSongsByArtist(ctx context.Context, db *sql.DB, keyword string, limit, offset int) (mysql.SongInfoSlice, error) {
+	return searchSongs(ctx, db, "artist_name", keyword, limit, offset)
 }
