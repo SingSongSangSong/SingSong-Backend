@@ -2,7 +2,7 @@ package handler
 
 import (
 	"SingSong-Server/conf"
-	"SingSong-Server/internal/db/mysql"
+	"SingSong-Server/internal/db/models"
 	"SingSong-Server/internal/pkg"
 	"context"
 	"database/sql"
@@ -60,6 +60,33 @@ func HomeRecommendation(db *sql.DB, redisClient *redis.Client, idxConnection *pi
 		englishTags, err := MapTagsKoreanToEnglish(request.Tags)
 		if err != nil {
 			pkg.BaseResponse(c, http.StatusBadRequest, "error - "+err.Error(), nil)
+			return
+		}
+
+		if idxConnection == nil {
+			// 벡터 DB가 꺼져 있으면 태그 컬럼 인기순 상위 20곡으로 대신한다
+			var memberId int64
+			if v, ok := c.Get("memberId"); ok {
+				memberId, _ = v.(int64)
+			}
+			responses := make([]homeResponse, 0, len(englishTags))
+			for i, tag := range englishTags {
+				songs, err := querySongsByTag(c.Request.Context(), db, memberId, englishTagToColumn[tag], 20, 0)
+				if err != nil {
+					pkg.SendToSentryWithStack(c, err)
+					pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
+					return
+				}
+				res := homeResponse{Tag: request.Tags[i], Songs: make([]songHomeResponse, 0, len(songs))}
+				for _, s := range songs {
+					res.Songs = append(res.Songs, songHomeResponse{
+						SongNumber: s.SongNumber, SongName: s.SongName, SingerName: s.SingerName,
+						SongInfoId: s.SongInfoId, Album: s.Album, IsMr: s.IsMr, IsLive: s.IsLive, MelonLink: s.MelonLink,
+					})
+				}
+				responses = append(responses, res)
+			}
+			pkg.BaseResponse(c, http.StatusOK, "ok", responses)
 			return
 		}
 
@@ -141,7 +168,7 @@ func HomeRecommendation(db *sql.DB, redisClient *redis.Client, idxConnection *pi
 		for _, idsInTag := range tagMap {
 			ids = append(ids, idsInTag...)
 		}
-		songInfos, err := mysql.SongInfos(qm.WhereIn("song_info_id IN ?", ids...)).All(c.Request.Context(), db)
+		songInfos, err := models.SongInfos(qm.WhereIn("song_info_id IN ?", ids...)).All(c.Request.Context(), db)
 		if err != nil {
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
 			return

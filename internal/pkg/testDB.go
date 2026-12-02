@@ -31,25 +31,27 @@ func NewTestGinContext(method, path, body string) (*gin.Context, *httptest.Respo
 
 // SELECT COUNT(*) 쿼리 mock
 func ExpectCountQuery(mock sqlmock.Sqlmock, table, where string, args []any, count int) {
-	query := regexp.QuoteMeta("SELECT COUNT(*) FROM `" + table + "` WHERE " + where + " LIMIT 1;")
+	query := regexp.QuoteMeta(`SELECT COUNT(*) FROM "` + table + `" WHERE ` + where + " LIMIT 1;")
 	mock.ExpectQuery(query).
 		WithArgs(toDriverArgs(args)...).
 		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(count)).
 		RowsWillBeClosed()
 }
 
-// INSERT INTO table
-func ExpectInsert(mock sqlmock.Sqlmock, table string, args []any) {
-	mock.ExpectExec("INSERT INTO `" + table + "`.*").
+// INSERT INTO table ... RETURNING cols (sqlboiler psql inserts via QueryRow); each returned column gets value 1/nil
+func ExpectInsert(mock sqlmock.Sqlmock, table string, args []any, returning ...string) {
+	row := make([]driver.Value, len(returning))
+	row[0] = 1
+	mock.ExpectQuery(`INSERT INTO "` + table + `".*RETURNING`).
 		WithArgs(toDriverArgs(args)...).
-		WillReturnResult(sqlmock.NewResult(1, 1))
+		WillReturnRows(sqlmock.NewRows(returning).AddRow(row...))
 }
 
 // SELECT * FROM table WHERE id = ?
 func ExpectSelectByID(mock sqlmock.Sqlmock, table, idColumn string, id any, columns []string) {
 	now := time.Now()
 	mock.ExpectQuery(regexp.QuoteMeta(
-		"SELECT `" + columns[0] + "`,`" + columns[1] + "`,`" + columns[2] + "` FROM `" + table + "` WHERE `" + idColumn + "`=?",
+		`SELECT "` + columns[0] + `","` + columns[1] + `","` + columns[2] + `" FROM "` + table + `" WHERE "` + idColumn + `"=$1`,
 	)).
 		WithArgs(id).
 		WillReturnRows(sqlmock.NewRows(columns).AddRow(id, now, now)).

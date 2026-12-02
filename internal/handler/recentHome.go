@@ -1,7 +1,7 @@
 package handler
 
 import (
-	"SingSong-Server/internal/db/mysql"
+	"SingSong-Server/internal/db/models"
 	"SingSong-Server/internal/pkg"
 	"database/sql"
 	"github.com/gin-gonic/gin"
@@ -33,7 +33,7 @@ func GetLatestSearchApi(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// 최근 검색어 가져오기
-		latestSearch, err := mysql.SearchLogs(
+		latestSearch, err := models.SearchLogs(
 			qm.InnerJoin(""+
 				"(SELECT search_text, MAX(created_at) AS max_created_at "+
 				"FROM search_log "+
@@ -81,7 +81,7 @@ func GetRecentKeepSongs(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// 저장한 노래 가져오기
-		likeSongs, err := mysql.KeepSongs(
+		likeSongs, err := models.KeepSongs(
 			qm.InnerJoin(""+
 				"(SELECT song_info_id, MAX(created_at) AS max_created_at "+
 				"FROM keep_song "+
@@ -106,7 +106,7 @@ func GetRecentKeepSongs(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// 노래 정보 가져오기
-		songInfos, err := mysql.SongInfos(qm.WhereIn("song_info_id IN ?", songInfoIds...)).All(c.Request.Context(), db)
+		songInfos, err := models.SongInfos(qm.WhereIn("song_info_id IN ?", songInfoIds...)).All(c.Request.Context(), db)
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
@@ -159,7 +159,7 @@ func GetRecentCommentsongs(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// 댓글 단 노래 가져오기
-		commentSongs, err := mysql.Comments(
+		commentSongs, err := models.Comments(
 			qm.InnerJoin(""+
 				"(SELECT song_info_id, MAX(created_at) AS max_created_at "+
 				"FROM comment "+
@@ -183,7 +183,7 @@ func GetRecentCommentsongs(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// 노래 정보 가져오기
-		songInfos, err := mysql.SongInfos(qm.WhereIn("song_info_id IN ?", songInfoIds...)).All(c.Request.Context(), db)
+		songInfos, err := models.SongInfos(qm.WhereIn("song_info_id IN ?", songInfoIds...)).All(c.Request.Context(), db)
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)

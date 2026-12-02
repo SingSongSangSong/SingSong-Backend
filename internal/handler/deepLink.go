@@ -2,7 +2,7 @@ package handler
 
 import (
 	"SingSong-Server/conf"
-	"SingSong-Server/internal/db/mysql"
+	"SingSong-Server/internal/db/models"
 	"context"
 	"database/sql"
 	"fmt"
@@ -14,7 +14,7 @@ import (
 )
 
 func CreateSongDeepLink(db *sql.DB, songInfoId int64) (string, error) {
-	one, err := mysql.SongInfos(qm.Where("song_info_id = ?", songInfoId)).One(context.Background(), db)
+	one, err := models.SongInfos(qm.Where("song_info_id = ?", songInfoId)).One(context.Background(), db)
 	if err != nil {
 		log.Printf("error fetching song info: %v", err)
 		return "", errors.Wrap(err, "최초 에러 발생 지점")
@@ -37,9 +37,9 @@ func CreateSongDeepLink(db *sql.DB, songInfoId int64) (string, error) {
 }
 
 func CreatePostDeepLink(db *sql.DB, postId int64) (string, error) {
-	one, err := mysql.Posts(
-		qm.Load(mysql.PostRels.PostComments),
-		qm.Load(mysql.PostRels.Member),
+	one, err := models.Posts(
+		qm.Load(models.PostRels.PostComments),
+		qm.Load(models.PostRels.Member),
 		qm.LeftOuterJoin("post_comment on post_comment.post_id = post.post_id"),
 		qm.Where("post.post_id = ?", postId),
 		qm.Where("post.deleted_at is null"),

@@ -1,7 +1,7 @@
 package handler
 
 import (
-	"SingSong-Server/internal/db/mysql"
+	"SingSong-Server/internal/db/models"
 	"SingSong-Server/internal/pkg"
 	"database/sql"
 	"fmt"
@@ -66,7 +66,7 @@ func GetSongsFromPlaylistV2(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// Playlist정보 가져오기
-		m := mysql.KeepLists(qm.Where("member_id = ?", memberId))
+		m := models.KeepLists(qm.Where("member_id = ?", memberId))
 		playlistInfo, errors := m.One(c.Request.Context(), db)
 		if errors != nil {
 			pkg.SendToSentryWithStack(c, err)
@@ -88,7 +88,7 @@ func GetSongsFromPlaylistV2(db *sql.DB) gin.HandlerFunc {
 		switch filter {
 		case "alphabet":
 			orderClause = "ORDER BY song_info.song_name ASC"
-			cursorCondition = "AND song_info.song_info_id > ?"
+			cursorCondition = "AND song_info.song_info_id > $2"
 		case "recent":
 			cursorStr = c.DefaultQuery("cursor", "9223372036854775807") // int64 최대값
 			cursorInt, err = strconv.ParseInt(cursorStr, 10, 64)
@@ -97,10 +97,10 @@ func GetSongsFromPlaylistV2(db *sql.DB) gin.HandlerFunc {
 				return
 			}
 			orderClause = "ORDER BY keep_song.keep_song_id DESC"
-			cursorCondition = "AND keep_song.keep_song_id < ?"
+			cursorCondition = "AND keep_song.keep_song_id < $2"
 		case "old":
 			orderClause = "ORDER BY keep_song.keep_song_id ASC"
-			cursorCondition = "AND keep_song.keep_song_id > ?"
+			cursorCondition = "AND keep_song.keep_song_id > $2"
 		default:
 			pkg.BaseResponse(c, http.StatusBadRequest, "error - invalid filter parameter", nil)
 			return
@@ -111,8 +111,8 @@ func GetSongsFromPlaylistV2(db *sql.DB) gin.HandlerFunc {
 			SELECT song_info.song_number, song_info.song_name, song_info.artist_name, song_info.song_info_id, song_info.album, song_info.is_mr, song_info.is_live, song_info.melon_song_id, keep_song.keep_song_id, song_info.lyrics_video_link, song_info.tj_youtube_link
 			FROM keep_song
 			LEFT JOIN song_info ON keep_song.song_info_id = song_info.song_info_id
-			WHERE keep_song.keep_list_id = ? AND keep_song.deleted_at IS NULL %s %s
-			LIMIT ?
+			WHERE keep_song.keep_list_id = $1 AND keep_song.deleted_at IS NULL %s %s
+			LIMIT $3
 		`, cursorCondition, orderClause)
 
 		// Query 실행

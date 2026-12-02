@@ -2,7 +2,7 @@ package handler
 
 import (
 	"SingSong-Server/conf"
-	"SingSong-Server/internal/db/mysql"
+	"SingSong-Server/internal/db/models"
 	"SingSong-Server/internal/pkg"
 	"crypto/rsa"
 	"database/sql"
@@ -160,7 +160,7 @@ func Login(redis *redis.Client, db *sql.DB) gin.HandlerFunc {
 		}
 
 		// email+Provider db에 있는지 확인
-		m, err := mysql.Members(qm.Where("email = ? AND provider = ? AND deleted_at is null", payload.Email, loginRequest.Provider)).One(c.Request.Context(), db)
+		m, err := models.Members(qm.Where("email = ? AND provider = ? AND deleted_at is null", payload.Email, loginRequest.Provider)).One(c.Request.Context(), db)
 		if err != nil {
 			// DB에 없는 경우 - 회원가입
 			m, err = join(c, payload, loginRequest, m, db)
@@ -432,8 +432,8 @@ func validateSignature(idToken string, signingKey *rsa.PublicKey, issuer, audien
 	return nil, errors2.Wrap(fmt.Errorf("클레임이 유효하지 않음"), "최초 에러 발생 지점")
 }
 
-func joinForAnonymous(c *gin.Context, payload *Claims, year int, gender string, provider string, db *sql.DB) (*mysql.Member, error) {
-	m := &mysql.Member{Provider: provider, Email: payload.Email, Nickname: null.StringFrom("Anonymous"), Birthyear: null.IntFrom(year), Gender: null.StringFrom(gender)}
+func joinForAnonymous(c *gin.Context, payload *Claims, year int, gender string, provider string, db *sql.DB) (*models.Member, error) {
+	m := &models.Member{Provider: provider, Email: payload.Email, Nickname: null.StringFrom("Anonymous"), Birthyear: null.IntFrom(year), Gender: null.StringFrom(gender)}
 	err := m.Insert(c.Request.Context(), db, boil.Infer())
 	if err != nil {
 		return nil, errors2.Wrap(fmt.Errorf("error inserting member %s", err.Error()), "최초 에러 발생 지점")
@@ -441,7 +441,7 @@ func joinForAnonymous(c *gin.Context, payload *Claims, year int, gender string, 
 	return m, nil
 }
 
-func join(c *gin.Context, payload *Claims, loginRequest *LoginRequest, m *mysql.Member, db *sql.DB) (*mysql.Member, error) {
+func join(c *gin.Context, payload *Claims, loginRequest *LoginRequest, m *models.Member, db *sql.DB) (*models.Member, error) {
 	// 랜덤 닉네임
 	nickname := generateRandomNickname()
 	nullNickname := null.StringFrom(nickname)
@@ -457,7 +457,7 @@ func join(c *gin.Context, payload *Claims, loginRequest *LoginRequest, m *mysql.
 	nullBrithyear := null.IntFrom(birthYearInt)
 	nullGender := null.StringFrom(loginRequest.Gender)
 
-	m = &mysql.Member{Provider: loginRequest.Provider, Email: payload.Email, Nickname: nullNickname, Birthyear: nullBrithyear, Gender: nullGender}
+	m = &models.Member{Provider: loginRequest.Provider, Email: payload.Email, Nickname: nullNickname, Birthyear: nullBrithyear, Gender: nullGender}
 	err = m.Insert(c.Request.Context(), db, boil.Infer())
 	if err != nil {
 		return nil, errors2.Wrap(fmt.Errorf("Error inserting member"), "최초 에러 발생 지점")

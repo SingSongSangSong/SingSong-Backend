@@ -1,7 +1,7 @@
 package handler
 
 import (
-	"SingSong-Server/internal/db/mysql"
+	"SingSong-Server/internal/db/models"
 	"SingSong-Server/internal/pkg"
 	pb "SingSong-Server/proto/functionCallingWithTypes"
 	"context"
@@ -14,7 +14,6 @@ import (
 	"google.golang.org/grpc"
 	"log"
 	"net/http"
-	"strings"
 )
 
 type FunctionCallingWithTypesResponse struct {
@@ -73,6 +72,12 @@ func FunctionCallingWithTypesRecommedation(db *sql.DB) gin.HandlerFunc {
 			return
 		}
 
+		// AI 서버가 꺼져 있으면 빈 추천을 돌려준다
+		if aiServerDisabled() {
+			pkg.BaseResponse(c, http.StatusOK, "ok", FunctionCallingWithTypesResponse{Songs: []FunctionCallingDetailResponse{}, Message: aiPreparingMessage})
+			return
+		}
+
 		// gRPC 서버에 연결
 		conn, err := grpc.Dial(GrpcAddr+":50051", grpc.WithInsecure())
 		if err != nil {
@@ -91,7 +96,7 @@ func FunctionCallingWithTypesRecommedation(db *sql.DB) gin.HandlerFunc {
 		}
 
 		go func() {
-			llmSearch := mysql.LLMSearchLog{MemberID: memberIdInt, SearchText: llmRequest.UserInput}
+			llmSearch := models.LLMSearchLog{MemberID: memberIdInt, SearchText: llmRequest.UserInput}
 			err = llmSearch.Insert(c.Request.Context(), db, boil.Infer())
 			if err != nil {
 				log.Printf("Error inserting LLM Search Log: %v", err)
@@ -135,7 +140,7 @@ func FunctionCallingWithTypesRecommedation(db *sql.DB) gin.HandlerFunc {
 			songInfoInterface[i] = v
 		}
 
-		keepList, err := mysql.KeepLists(
+		keepList, err := models.KeepLists(
 			qm.Where("member_id = ?", memberIdInt),
 		).One(c.Request.Context(), db)
 		if err != nil {
@@ -144,7 +149,7 @@ func FunctionCallingWithTypesRecommedation(db *sql.DB) gin.HandlerFunc {
 			return
 		}
 
-		keepSongs, err := mysql.KeepSongs(
+		keepSongs, err := models.KeepSongs(
 			qm.Where("keep_list_id = ?", keepList.KeepListID),
 		).All(c.Request.Context(), db)
 		if err != nil {
@@ -158,20 +163,17 @@ func FunctionCallingWithTypesRecommedation(db *sql.DB) gin.HandlerFunc {
 			keepSongMap[keepSong.SongInfoID] = true
 		}
 
-		// songInfoInterface 배열을 "?, ?, ?" 형식으로 변환
-		inClause := strings.TrimSuffix(strings.Repeat("?,", len(songInfoInterface)), ",")
-
 		// 쿼리 작성 (KeepCount)
-		keepCountQuery := fmt.Sprintf(`
+		keepCountQuery := `
 			SELECT keep_song.song_info_id, COUNT(keep_song.keep_song_id) AS song_count
 			FROM keep_song
-			WHERE keep_song.song_info_id IN (%s)
+			WHERE keep_song.song_info_id = ANY($1)
 			AND keep_song.deleted_at IS NULL
 			GROUP BY keep_song.song_info_id
-		`, inClause)
+		`
 
 		// 쿼리 실행 (KeepCount)
-		rows, err := db.QueryContext(c.Request.Context(), keepCountQuery, songInfoInterface...)
+		rows, err := db.QueryContext(c.Request.Context(), keepCountQuery, songInfoIds)
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
@@ -193,16 +195,16 @@ func FunctionCallingWithTypesRecommedation(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// commentCount Query 작성
-		commentCountQuery := fmt.Sprintf(`
+		commentCountQuery := `
 			SELECT comment.song_info_id, COUNT(comment_id) AS comment_count
 			FROM comment
-			WHERE comment.song_info_id IN (%s)
+			WHERE comment.song_info_id = ANY($1)
 			AND comment.deleted_at IS NULL
 			GROUP BY comment.song_info_id
-		`, inClause)
+		`
 
 		// 쿼리 실행 (CommentCount)
-		commentRows, err := db.QueryContext(c.Request.Context(), commentCountQuery, songInfoInterface...)
+		commentRows, err := db.QueryContext(c.Request.Context(), commentCountQuery, songInfoIds)
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)

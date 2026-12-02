@@ -1,7 +1,7 @@
 package handler
 
 import (
-	"SingSong-Server/internal/db/mysql"
+	"SingSong-Server/internal/db/models"
 	"SingSong-Server/internal/pkg"
 	"database/sql"
 	"github.com/gin-gonic/gin"
@@ -20,7 +20,7 @@ import (
 // @Security BearerAuth
 func GetSearchResultsForLLMV2(db *sql.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		llmSearch, err := mysql.LLMSearchLogs(
+		llmSearch, err := models.LLMSearchLogs(
 			qm.OrderBy("created_at DESC"),
 			qm.Limit(15),
 		).All(c.Request.Context(), db)

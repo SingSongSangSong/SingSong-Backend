@@ -3,19 +3,17 @@ package main
 import (
 	"SingSong-Server/conf"
 	_ "SingSong-Server/docs"
+	"SingSong-Server/internal/handler"
 	"SingSong-Server/router"
 	"context"
 	"database/sql"
 	firebase "firebase.google.com/go/v4"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
-	_ "github.com/go-sql-driver/mysql"
 	"github.com/milvus-io/milvus-sdk-go/v2/client"
 	"github.com/pinecone-io/go-pinecone/pinecone"
 	"github.com/redis/go-redis/v9"
 	"github.com/sirupsen/logrus"
 	"github.com/volatiletech/sqlboiler/v4/boil"
-	"gopkg.in/DataDog/dd-trace-go.v1/ddtrace/tracer"
-	"gopkg.in/DataDog/dd-trace-go.v1/profiler"
 	"log"
 	"log/slog"
 	"net/http"
@@ -24,6 +22,7 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+	_ "time/tzdata" // distroless에는 zoneinfo가 없다
 )
 
 // main.go 상단 어딘가에 선언 (main 밖)
@@ -53,31 +52,6 @@ func main() {
 	// Instantiate a new slog logger
 	ctx := context.Background()
 
-	if conf.Env == conf.ProductionMode {
-		currentDate := time.Now().Format("2006-01-02")
-		gitCommit := os.Getenv("GIT_SHA")
-		if gitCommit == "" {
-			gitCommit = "unknown" // 기본값 설정, 환경 변수가 없을 경우
-		}
-
-		tracer.Start(
-			tracer.WithRuntimeMetrics(),
-			tracer.WithEnv(conf.Env),
-			tracer.WithService(conf.DatadogServiceName),
-			tracer.WithServiceVersion(currentDate+":"+gitCommit), //배포날짜:커밋해시로 버전 설정
-		)
-		defer tracer.Stop()
-
-		err := profiler.Start(
-			profiler.WithEnv(conf.Env),
-			profiler.WithService(conf.DatadogServiceName),
-		)
-		if err != nil {
-			logrus.WithContext(ctx).Fatal("Failed to start profiler: ", err)
-		}
-		defer profiler.Stop()
-	}
-
 	//otelShutdown, err := conf.SetupOTelSDK(ctx)
 	//if err != nil {
 	//	return
@@ -100,7 +74,35 @@ func main() {
 	conf.SetupConfig(ctx, &db, &rdb, &idxConnection, &milvusClient, &firebaseApp, &s3Client)
 
 	boil.SetDB(db)
-	boil.DebugMode = true
+	boil.DebugMode = conf.Env == conf.LocalMode
+
+	// k8s CronJob: `server chart` — 차트를 한 번 계산해 Redis에 쓰고 종료한다.
+	if len(os.Args) > 1 && os.Args[1] == "chart" {
+		if err := handler.BuildChart(ctx, db, rdb, time.Now()); err != nil {
+			log.Printf("chart job failed: %+v", err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
+
+	if conf.Env != conf.LocalMode && conf.AuthConfigInstance.SECRET_KEY == "" {
+		log.Fatal("SECRET_KEY is empty: refusing to start (JWTs would be forgeable)")
+	}
+
+	var off []string
+	if conf.GrpcConfigInstance.Addr == "" {
+		off = append(off, "GRPC_ADDR empty: AI endpoints return empty")
+	}
+	if idxConnection == nil {
+		off = append(off, "pinecone off: home/refresh use tag columns")
+	}
+	if milvusClient == nil {
+		off = append(off, "milvus off")
+	}
+	if firebaseApp == nil {
+		off = append(off, "firebase off: push skipped")
+	}
+	log.Printf("disabled deps: %v", off)
 
 	// GIN 로그를 OTel 로그로 redirect
 	//gin.DefaultWriter = io.MultiWriter(&otelLogWriter{logger: logger}, os.Stdout, boil.DebugWriter)

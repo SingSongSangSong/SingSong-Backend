@@ -1,7 +1,7 @@
 package handler
 
 import (
-	"SingSong-Server/internal/db/mysql"
+	"SingSong-Server/internal/db/models"
 	"SingSong-Server/internal/pkg"
 	pb "SingSong-Server/proto/langchainRecommend"
 	"context"
@@ -53,6 +53,12 @@ func LlmHandler(db *sql.DB) gin.HandlerFunc {
 			return
 		}
 
+		// AI 서버가 꺼져 있으면 빈 추천을 돌려준다
+		if aiServerDisabled() {
+			pkg.BaseResponse(c, http.StatusOK, "ok", UserProfileResponse{Songs: []SongResponse{}})
+			return
+		}
+
 		// gRPC 서버에 연결
 		conn, err := grpc.Dial(GrpcAddr+":50051", grpc.WithInsecure())
 		if err != nil {
@@ -97,7 +103,7 @@ func LlmHandler(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// MelonSongId 가져오기
-		songInfos, err := mysql.SongInfos(qm.WhereIn("song_info_id IN ?", songInfoInterface...)).All(c.Request.Context(), db)
+		songInfos, err := models.SongInfos(qm.WhereIn("song_info_id IN ?", songInfoInterface...)).All(c.Request.Context(), db)
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
@@ -105,7 +111,7 @@ func LlmHandler(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// MelonSongId를 저장하는 맵 생성
-		songInfoMap := make(map[int64]*mysql.SongInfo)
+		songInfoMap := make(map[int64]*models.SongInfo)
 		for _, songInfo := range songInfos {
 			songInfoMap[songInfo.SongInfoID] = songInfo
 		}

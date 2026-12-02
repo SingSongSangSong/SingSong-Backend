@@ -1,7 +1,7 @@
 package handler
 
 import (
-	"SingSong-Server/internal/db/mysql"
+	"SingSong-Server/internal/db/models"
 	"SingSong-Server/internal/pkg"
 	"database/sql"
 	"errors"
@@ -55,7 +55,7 @@ func CreatePost(db *sql.DB) gin.HandlerFunc {
 			return
 		}
 
-		exists, err := mysql.Members(qm.Where("member_id = ?", memberId.(int64))).Exists(c.Request.Context(), db)
+		exists, err := models.Members(qm.Where("member_id = ?", memberId.(int64))).Exists(c.Request.Context(), db)
 		if err != nil {
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
 			return
@@ -71,7 +71,7 @@ func CreatePost(db *sql.DB) gin.HandlerFunc {
 		//}
 
 		if postRequest.SongInfoIds == nil || len(postRequest.SongInfoIds) == 0 {
-			post := mysql.Post{
+			post := models.Post{
 				BoardID:  1, //default board
 				MemberID: memberId.(int64),
 				Title:    postRequest.Title,
@@ -101,7 +101,7 @@ func CreatePost(db *sql.DB) gin.HandlerFunc {
 			songInfoIds = append(songInfoIds, songInfoId)
 		}
 
-		count, err := mysql.SongInfos(qm.WhereIn("song_info_id IN ?", songInfoIds...)).Count(c.Request.Context(), db)
+		count, err := models.SongInfos(qm.WhereIn("song_info_id IN ?", songInfoIds...)).Count(c.Request.Context(), db)
 		if err != nil {
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
 			return
@@ -111,7 +111,7 @@ func CreatePost(db *sql.DB) gin.HandlerFunc {
 			return
 		}
 
-		post := mysql.Post{
+		post := models.Post{
 			BoardID:  1, //default board
 			MemberID: memberId.(int64),
 			Title:    postRequest.Title,
@@ -127,7 +127,7 @@ func CreatePost(db *sql.DB) gin.HandlerFunc {
 		query := "INSERT INTO post_song (post_id, song_info_id) VALUES "
 		var values []interface{}
 		for _, songInfoID := range postRequest.SongInfoIds {
-			query += "(?, ?),"
+			query += fmt.Sprintf("($%d, $%d),", len(values)+1, len(values)+2)
 			values = append(values, post.PostID, songInfoID)
 		}
 
@@ -200,8 +200,8 @@ func GetPost(db *sql.DB) gin.HandlerFunc {
 			return
 		}
 
-		one, err := mysql.Posts(
-			qm.Load(mysql.PostRels.PostSongs),
+		one, err := models.Posts(
+			qm.Load(models.PostRels.PostSongs),
 			qm.LeftOuterJoin("post_song on post_song.post_id = post.post_id"),
 			qm.Where("post.post_id = ? and post.deleted_at is null", postId),
 		).One(c.Request.Context(), db)
@@ -216,13 +216,13 @@ func GetPost(db *sql.DB) gin.HandlerFunc {
 			return
 		}
 
-		isLiked, err := mysql.PostLikes(qm.Where("post_id = ? and member_id = ? and deleted_at is null", postId, memberId)).Exists(c.Request.Context(), db)
+		isLiked, err := models.PostLikes(qm.Where("post_id = ? and member_id = ? and deleted_at is null", postId, memberId)).Exists(c.Request.Context(), db)
 		if err != nil {
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
 			return
 		}
 
-		writer, err := mysql.Members(qm.Where("member_id = ? and deleted_at is null", memberId)).One(c.Request.Context(), db)
+		writer, err := models.Members(qm.Where("member_id = ? and deleted_at is null", memberId)).One(c.Request.Context(), db)
 		if err != nil {
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
 			return
@@ -232,7 +232,7 @@ func GetPost(db *sql.DB) gin.HandlerFunc {
 		for _, postSong := range one.R.PostSongs {
 			songInfoIds = append(songInfoIds, postSong.SongInfoID)
 		}
-		all, err := mysql.SongInfos(qm.WhereIn("song_info_id IN ?", songInfoIds...)).All(c.Request.Context(), db)
+		all, err := models.SongInfos(qm.WhereIn("song_info_id IN ?", songInfoIds...)).All(c.Request.Context(), db)
 		if err != nil {
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
 			return
@@ -304,7 +304,7 @@ func DeletePost(db *sql.DB) gin.HandlerFunc {
 			return
 		}
 
-		one, err := mysql.Posts(
+		one, err := models.Posts(
 			qm.Where("post.post_id = ? and post.deleted_at is null", postId),
 		).One(c.Request.Context(), db)
 		if err != nil {
@@ -323,8 +323,8 @@ func DeletePost(db *sql.DB) gin.HandlerFunc {
 			return
 		}
 
-		_, err = mysql.Posts(qm.Where("post.post_id = ? and post.deleted_at is null", postId)).
-			UpdateAll(c.Request.Context(), db, mysql.M{
+		_, err = models.Posts(qm.Where("post.post_id = ? and post.deleted_at is null", postId)).
+			UpdateAll(c.Request.Context(), db, models.M{
 				"deleted_at": time.Now(),
 			})
 
@@ -390,7 +390,7 @@ func ListPosts(db *sql.DB) gin.HandlerFunc {
 		}
 
 		//차단 유저 제외
-		blacklists, err := mysql.Blacklists(qm.Where("blocker_member_id = ?", memberId)).All(c.Request.Context(), db)
+		blacklists, err := models.Blacklists(qm.Where("blocker_member_id = ?", memberId)).All(c.Request.Context(), db)
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
@@ -402,10 +402,10 @@ func ListPosts(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// 페이징 처리된 게시글 가져오기
-		posts, err := mysql.Posts(
+		posts, err := models.Posts(
 			qm.Select("DISTINCT post.*"), // 중복된 게시글 제거
-			qm.Load(mysql.PostRels.PostComments),
-			qm.Load(mysql.PostRels.Member),
+			qm.Load(models.PostRels.PostComments),
+			qm.Load(models.PostRels.Member),
 			qm.LeftOuterJoin("post_comment on post_comment.post_id = post.post_id"),
 			qm.Where("post.post_id < ?", cursorInt),
 			qm.Where("post.deleted_at is null"),
@@ -508,7 +508,7 @@ func ReportPost(db *sql.DB) gin.HandlerFunc {
 
 		nullReason := null.StringFrom(reportRequest.Reason)
 
-		m := mysql.PostReport{PostID: postId, ReportReason: nullReason, SubjectMemberID: reportRequest.SubjectMemberId, ReporterMemberID: memberId.(int64)}
+		m := models.PostReport{PostID: postId, ReportReason: nullReason, SubjectMemberID: reportRequest.SubjectMemberId, ReporterMemberID: memberId.(int64)}
 		err = m.Insert(c.Request.Context(), db, boil.Infer())
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
@@ -549,14 +549,14 @@ func LikePost(db *sql.DB, firebaseApp *firebase.App) gin.HandlerFunc {
 		}
 
 		// 좋아요 상태 변경 함수
-		changeLikeStatus := func(post *mysql.Post, delta int) error {
+		changeLikeStatus := func(post *models.Post, delta int) error {
 			post.Likes += delta
 			_, err := post.Update(c, db, boil.Infer())
 			return err
 		}
 
 		// 이미 좋아요를 눌렀는지 확인
-		postLikes, err := mysql.PostLikes(
+		postLikes, err := models.PostLikes(
 			qm.Where("member_id = ? AND post_id = ? AND deleted_at IS NULL", memberId.(int64), postId),
 		).One(c.Request.Context(), db)
 
@@ -570,7 +570,7 @@ func LikePost(db *sql.DB, firebaseApp *firebase.App) gin.HandlerFunc {
 			}
 
 			// Post Table에서 해당 postId의 LikeCount를 1 감소시킨다
-			post, err := mysql.Posts(
+			post, err := models.Posts(
 				qm.Where("post_id = ?", postId),
 			).One(c.Request.Context(), db)
 			if err != nil {
@@ -590,7 +590,7 @@ func LikePost(db *sql.DB, firebaseApp *firebase.App) gin.HandlerFunc {
 		}
 
 		// 게시글 좋아요 누르기
-		like := mysql.PostLike{MemberID: memberId.(int64), PostID: postId}
+		like := models.PostLike{MemberID: memberId.(int64), PostID: postId}
 		if err := like.Insert(c.Request.Context(), db, boil.Infer()); err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
@@ -598,7 +598,7 @@ func LikePost(db *sql.DB, firebaseApp *firebase.App) gin.HandlerFunc {
 		}
 
 		// CommentTable에서 해당 CommentId의 LikeCount를 1 증가시킨다
-		post, err := mysql.Posts(
+		post, err := models.Posts(
 			qm.Where("post_id = ?", postId),
 		).One(c.Request.Context(), db)
 		if err != nil {
@@ -665,7 +665,7 @@ func SearchPosts(db *sql.DB) gin.HandlerFunc {
 		}
 
 		//차단 유저 제외
-		blacklists, err := mysql.Blacklists(qm.Where("blocker_member_id = ?", memberId)).All(c.Request.Context(), db)
+		blacklists, err := models.Blacklists(qm.Where("blocker_member_id = ?", memberId)).All(c.Request.Context(), db)
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
@@ -677,12 +677,12 @@ func SearchPosts(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// 페이징 처리된 게시글 가져오기
-		posts, err := mysql.Posts(
+		posts, err := models.Posts(
 			qm.Select("DISTINCT post.*"), // 중복된 게시글 제거
-			qm.Load(mysql.PostRels.PostComments),
-			qm.Load(mysql.PostRels.Member),
+			qm.Load(models.PostRels.PostComments),
+			qm.Load(models.PostRels.Member),
 			qm.LeftOuterJoin("post_comment on post_comment.post_id = post.post_id"),
-			qm.Where("post.post_id < ? AND (post.title LIKE ? OR post.content LIKE ?)", cursorInt, "%"+searchKeyword+"%", "%"+searchKeyword+"%"),
+			qm.Where("post.post_id < ? AND (post.title ILIKE ? OR post.content ILIKE ?)", cursorInt, "%"+searchKeyword+"%", "%"+searchKeyword+"%"),
 			qm.WhereNotIn("post.member_id not IN ?", blockedMemberIds...),
 			qm.OrderBy("post.post_id DESC"),
 			qm.Limit(sizeInt),

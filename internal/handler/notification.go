@@ -1,7 +1,7 @@
 package handler
 
 import (
-	"SingSong-Server/internal/db/mysql"
+	"SingSong-Server/internal/db/models"
 	"SingSong-Server/internal/pkg"
 	"context"
 	"database/sql"
@@ -42,7 +42,7 @@ func SendAnnouncement(db *sql.DB, firebaseApp *firebase.App) gin.HandlerFunc {
 			return
 		}
 
-		members, err := mysql.Members(
+		members, err := models.Members(
 			qm.Where("deleted_at is null"),
 		).All(context.Background(), db)
 		if err != nil {
@@ -109,6 +109,11 @@ func SendNotification(db *sql.DB, firebaseApp *firebase.App, notificationMessage
 		return
 	}
 
+	// firebase 초기화에 실패해 nil이면 푸시만 건너뛴다. 고루틴에서 패닉하면 서버가 죽는다.
+	if firebaseApp == nil {
+		log.Printf("firebase app is nil - skip push")
+		return
+	}
 	ctx := context.Background()
 	client, err := firebaseApp.Messaging(ctx)
 	if err != nil {
@@ -125,7 +130,7 @@ func SendNotification(db *sql.DB, firebaseApp *firebase.App, notificationMessage
 		return
 	}
 
-	all, err := mysql.MemberDeviceTokens(
+	all, err := models.MemberDeviceTokens(
 		qm.WhereIn("member_id in ?", ids...),
 		qm.Where("is_activate = true and deleted_at is null"),
 	).All(ctx, db)
@@ -218,7 +223,7 @@ func SaveNotificationHistory(db *sql.DB, notificationMessage NotificationMessage
 			string(notificationMessage.ScreenType),
 			notificationMessage.ScreenTypeId,
 		)
-		placeholders[i] = "(?, ?, ?, ?, ?, false)"
+		placeholders[i] = fmt.Sprintf("($%d, $%d, $%d, $%d, $%d, false)", i*5+1, i*5+2, i*5+3, i*5+4, i*5+5)
 	}
 
 	query := fmt.Sprintf(`
@@ -245,7 +250,7 @@ func ToUniqueMemberIds(memberIds []int64) []int64 {
 
 // 게시글에 그냥 댓글이 달렸다는 알림 => 게시글 작성자에게는 꼭 알림
 func NotifyCommentOnPost(db *sql.DB, firebaseApp *firebase.App, senderId int64, postId int64, commentContent string) {
-	post, err := mysql.Posts(
+	post, err := models.Posts(
 		qm.Where("post_id = ? and deleted_at is null", postId),
 	).One(context.Background(), db)
 	if err != nil {
@@ -272,7 +277,7 @@ func NotifyCommentOnPost(db *sql.DB, firebaseApp *firebase.App, senderId int64, 
 // 게시글 대댓글 => 게시글 작성자와, 부모댓글/대댓글 작성자들에게 알림
 func NotifyRecommentOnPostComment(db *sql.DB, firebaseApp *firebase.App, senderId int64, parentPostCommentId int64, postId int64, commentContent string) {
 	// 게시글 작성자
-	post, err := mysql.Posts(
+	post, err := models.Posts(
 		qm.Where("post_id = ? and deleted_at is null", postId),
 	).One(context.Background(), db)
 	if err != nil {
@@ -284,7 +289,7 @@ func NotifyRecommentOnPostComment(db *sql.DB, firebaseApp *firebase.App, senderI
 	}
 
 	// 부모댓글 작성자
-	parentComment, err := mysql.PostComments(
+	parentComment, err := models.PostComments(
 		qm.Where("post_comment_id = ? and deleted_at is null", parentPostCommentId),
 	).One(context.Background(), db)
 	if err != nil {
@@ -293,7 +298,7 @@ func NotifyRecommentOnPostComment(db *sql.DB, firebaseApp *firebase.App, senderI
 	}
 
 	// 답댓글 작성자
-	babyComments, err := mysql.PostComments(
+	babyComments, err := models.PostComments(
 		qm.Where("parent_post_comment_id = ? and deleted_at is null", parentPostCommentId),
 	).All(context.Background(), db)
 	if err != nil {
@@ -334,7 +339,7 @@ func NotifyRecommentOnPostComment(db *sql.DB, firebaseApp *firebase.App, senderI
 // 노래 댓글에 답글이 달렸다는 알림 보내기 => 부모댓글/대댓글 작성자들에게 알림
 func NotifyRecommentOnSongComment(db *sql.DB, firebaseApp *firebase.App, senderId int64, parentCommentId int64, songId int64, commentContent string) {
 	// 부모댓글 작성자
-	parentComment, err := mysql.Comments(
+	parentComment, err := models.Comments(
 		qm.Where("comment_id = ? and deleted_at is null", parentCommentId),
 	).One(context.Background(), db)
 	if err != nil {
@@ -343,7 +348,7 @@ func NotifyRecommentOnSongComment(db *sql.DB, firebaseApp *firebase.App, senderI
 	}
 
 	// 답댓글 작성자
-	babyComments, err := mysql.Comments(
+	babyComments, err := models.Comments(
 		qm.Where("parent_comment_id = ? and deleted_at is null", parentCommentId),
 	).All(context.Background(), db)
 	if err != nil {
@@ -380,7 +385,7 @@ func NotifyRecommentOnSongComment(db *sql.DB, firebaseApp *firebase.App, senderI
 
 // 게시글 좋아요 -> 게시글 작성자에게 알림
 func NotifyLikeOnPost(db *sql.DB, firebaseApp *firebase.App, senderId int64, postId int64, postTitle string) {
-	post, err := mysql.Posts(
+	post, err := models.Posts(
 		qm.Where("post_id = ? and deleted_at is null", postId),
 	).One(context.Background(), db)
 	if err != nil {
@@ -407,7 +412,7 @@ func NotifyLikeOnPost(db *sql.DB, firebaseApp *firebase.App, senderId int64, pos
 
 // 게시글 댓글 좋아요 -> 댓글 작성자에게 알림
 func NotifyLikeOnPostComment(db *sql.DB, firebaseApp *firebase.App, senderId int64, postCommentId int64, postId int64, commentContent string) {
-	postComment, err := mysql.PostComments(
+	postComment, err := models.PostComments(
 		qm.Where("post_comment_id = ? and deleted_at is null", postCommentId),
 	).One(context.Background(), db)
 	if err != nil {
@@ -434,7 +439,7 @@ func NotifyLikeOnPostComment(db *sql.DB, firebaseApp *firebase.App, senderId int
 
 // 노래 댓글 좋아요 -> 노래 댓글 작성자에게 알림
 func NotifyLikeOnSongComment(db *sql.DB, firebaseApp *firebase.App, senderId int64, songCommentId int64, songId int64, commentContent string) {
-	songComment, err := mysql.Comments(
+	songComment, err := models.Comments(
 		qm.Where("comment_id = ? and deleted_at is null", songCommentId),
 	).One(context.Background(), db)
 	if err != nil {
@@ -511,7 +516,7 @@ func ListNotifications(db *sql.DB) gin.HandlerFunc {
 			return
 		}
 
-		notifications, err := mysql.NotificationHistories(
+		notifications, err := models.NotificationHistories(
 			qm.Where("member_id = ?", memberId),
 			qm.And("notification_history_id < ?", cursorInt),
 			qm.OrderBy("notification_history_id desc"),
@@ -586,6 +591,10 @@ func TestNotification(db *sql.DB, firebaseApp *firebase.App) gin.HandlerFunc {
 			return
 		}
 
+		if firebaseApp == nil {
+			pkg.BaseResponse(c, http.StatusServiceUnavailable, "error - firebase not configured", nil)
+			return
+		}
 		ctx := context.Background()
 		client, err := firebaseApp.Messaging(ctx)
 		if err != nil {

@@ -1,7 +1,7 @@
 package handler
 
 import (
-	"SingSong-Server/internal/db/mysql"
+	"SingSong-Server/internal/db/models"
 	"SingSong-Server/internal/pkg"
 	"context"
 	"database/sql"
@@ -39,7 +39,7 @@ type PlaylistAddResponse struct {
 // GoRoutine으로 회원가입시에 플레이리스트를 생성한다 (context따로 가져와야함)
 func CreatePlaylist(db *sql.DB, keepName string, memberId int64) {
 	// 플레이리스트 생성
-	m := mysql.KeepList{MemberID: memberId, KeepName: null.StringFrom(keepName)}
+	m := models.KeepList{MemberID: memberId, KeepName: null.StringFrom(keepName)}
 	err := m.Insert(context.Background(), db, boil.Infer())
 	if err != nil {
 		log.Printf("Error inserting Playlist: %v", err)
@@ -71,7 +71,7 @@ func AddSongsToKeep(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// Playlist 정보 가져오기
-		m := mysql.KeepLists(qm.Where("member_id = ?", memberId))
+		m := models.KeepLists(qm.Where("member_id = ?", memberId))
 		playlistRow, errors := m.One(c.Request.Context(), db)
 		if errors != nil {
 			pkg.SendToSentryWithStack(c, errors)
@@ -81,7 +81,7 @@ func AddSongsToKeep(db *sql.DB) gin.HandlerFunc {
 
 		// 노래 정보들 가져오기
 		for _, songInfoId := range playlistRequest.SongInfoIds {
-			m := mysql.SongInfos(qm.Where("song_info_id = ?", songInfoId))
+			m := models.SongInfos(qm.Where("song_info_id = ?", songInfoId))
 			row, errors := m.One(c.Request.Context(), db)
 			if errors != nil {
 				pkg.BaseResponse(c, http.StatusBadRequest, "error - "+errors.Error(), nil)
@@ -89,14 +89,14 @@ func AddSongsToKeep(db *sql.DB) gin.HandlerFunc {
 			}
 
 			// 기존에 같은 keepId와 songTempId가 있는지 확인
-			existsQuery := mysql.KeepSongs(qm.Where("keep_list_id = ? AND song_info_id = ? AND deleted_at IS NULL", playlistRow.KeepListID, row.SongInfoID))
+			existsQuery := models.KeepSongs(qm.Where("keep_list_id = ? AND song_info_id = ? AND deleted_at IS NULL", playlistRow.KeepListID, row.SongInfoID))
 			existingRow, err := existsQuery.One(c.Request.Context(), db)
 			if err == nil && existingRow != nil {
 				// 이미 존재하면 추가하지 않고 계속 진행
 				continue
 			}
 
-			keepSong := mysql.KeepSong{KeepListID: playlistRow.KeepListID, SongInfoID: row.SongInfoID, SongNumber: row.SongNumber}
+			keepSong := models.KeepSong{KeepListID: playlistRow.KeepListID, SongInfoID: row.SongInfoID, SongNumber: row.SongNumber}
 			err = keepSong.Insert(c.Request.Context(), db, boil.Infer())
 			if err != nil {
 				pkg.SendToSentryWithStack(c, err)
@@ -113,7 +113,7 @@ func AddSongsToKeep(db *sql.DB) gin.HandlerFunc {
 			logMemberAction(db, memberId, "KEEP", 2, songInfoIdsStr...)
 		}(db, memberId, playlistRequest.SongInfoIds)
 
-		result := mysql.KeepSongs(qm.Where("keep_list_id = ? AND deleted_at IS NULL", playlistRow.KeepListID))
+		result := models.KeepSongs(qm.Where("keep_list_id = ? AND deleted_at IS NULL", playlistRow.KeepListID))
 		all, err2 := result.All(c.Request.Context(), db)
 		if err2 != nil {
 			pkg.SendToSentryWithStack(c, err2)
@@ -124,7 +124,7 @@ func AddSongsToKeep(db *sql.DB) gin.HandlerFunc {
 		PlaylistAddResponseList := make([]PlaylistAddResponse, 0)
 
 		for _, v := range all {
-			tempSong := mysql.SongInfos(qm.Where("song_info_id = ?", v.SongInfoID))
+			tempSong := models.SongInfos(qm.Where("song_info_id = ?", v.SongInfoID))
 			row, errors := tempSong.One(c.Request.Context(), db)
 			if errors != nil {
 				pkg.SendToSentryWithStack(c, errors)
@@ -182,7 +182,7 @@ func DeleteSongsFromKeep(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// Playlist정보 가져오기
-		m := mysql.KeepLists(qm.Where("member_id = ?", memberId))
+		m := models.KeepLists(qm.Where("member_id = ?", memberId))
 		playlistInfo, errors := m.One(c.Request.Context(), db)
 		if errors != nil {
 			pkg.SendToSentryWithStack(c, errors)
@@ -192,9 +192,9 @@ func DeleteSongsFromKeep(db *sql.DB) gin.HandlerFunc {
 
 		// 노래 삭제
 		for _, songInfoId := range songDeleteFromPlaylistRequest.SongInfoIds {
-			_, err := mysql.KeepSongs(
+			_, err := models.KeepSongs(
 				qm.Where("keep_list_id = ? AND song_info_id = ? AND deleted_at IS NULL", playlistInfo.KeepListID, songInfoId),
-			).UpdateAll(c.Request.Context(), db, mysql.M{"deleted_at": null.TimeFrom(time.Now())})
+			).UpdateAll(c.Request.Context(), db, models.M{"deleted_at": null.TimeFrom(time.Now())})
 			if err != nil {
 				pkg.SendToSentryWithStack(c, err)
 				pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
@@ -202,7 +202,7 @@ func DeleteSongsFromKeep(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// 응답에 keep 목록 넣기
-		all, errors := mysql.KeepSongs(qm.Where("keep_list_id = ? AND deleted_at IS NULL", playlistInfo.KeepListID)).All(c.Request.Context(), db)
+		all, errors := models.KeepSongs(qm.Where("keep_list_id = ? AND deleted_at IS NULL", playlistInfo.KeepListID)).All(c.Request.Context(), db)
 		if errors != nil {
 			pkg.SendToSentryWithStack(c, errors)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+errors.Error(), nil)
@@ -212,7 +212,7 @@ func DeleteSongsFromKeep(db *sql.DB) gin.HandlerFunc {
 		keepSongs := make([]PlaylistAddResponse, 0)
 
 		for _, v := range all {
-			tempSong := mysql.SongInfos(qm.Where("song_info_id = ?", v.SongInfoID))
+			tempSong := models.SongInfos(qm.Where("song_info_id = ?", v.SongInfoID))
 			row, errors := tempSong.One(c.Request.Context(), db)
 			if errors != nil {
 				pkg.SendToSentryWithStack(c, errors)
@@ -258,7 +258,7 @@ func GetSongsFromKeep(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// Playlist정보 가져오기
-		m := mysql.KeepLists(qm.Where("member_id = ?", memberId))
+		m := models.KeepLists(qm.Where("member_id = ?", memberId))
 		playlistInfo, errors := m.One(c.Request.Context(), db)
 		if errors != nil {
 			pkg.SendToSentryWithStack(c, errors)
@@ -266,7 +266,7 @@ func GetSongsFromKeep(db *sql.DB) gin.HandlerFunc {
 			return
 		}
 
-		result := mysql.KeepSongs(qm.Where("keep_list_id = ? AND deleted_at IS NULL", playlistInfo.KeepListID))
+		result := models.KeepSongs(qm.Where("keep_list_id = ? AND deleted_at IS NULL", playlistInfo.KeepListID))
 		all, err2 := result.All(c.Request.Context(), db)
 		if err2 != nil {
 			pkg.SendToSentryWithStack(c, err2)
@@ -277,7 +277,7 @@ func GetSongsFromKeep(db *sql.DB) gin.HandlerFunc {
 		PlaylistAddResponseList := make([]PlaylistAddResponse, 0)
 
 		for _, v := range all {
-			tempSong := mysql.SongInfos(qm.Where("song_info_id = ?", v.SongInfoID))
+			tempSong := models.SongInfos(qm.Where("song_info_id = ?", v.SongInfoID))
 			row, errors := tempSong.One(c.Request.Context(), db)
 			if errors != nil {
 				pkg.SendToSentryWithStack(c, errors)

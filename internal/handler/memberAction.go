@@ -1,7 +1,7 @@
 package handler
 
 import (
-	"SingSong-Server/internal/db/mysql"
+	"SingSong-Server/internal/db/models"
 	"context"
 	"database/sql"
 	"github.com/volatiletech/sqlboiler/v4/boil"
@@ -18,7 +18,7 @@ func logMemberAction(db *sql.DB, memberId interface{}, actionType string, action
 	}
 
 	ctx := context.Background()
-	one, err := mysql.Members(qm.Where("member_id = ? AND deleted_at is null", memberIdInt64)).One(ctx, db)
+	one, err := models.Members(qm.Where("member_id = ? AND deleted_at is null", memberIdInt64)).One(ctx, db)
 	if err != nil {
 		log.Printf("failed to get member: %s", err.Error())
 		return
@@ -31,7 +31,7 @@ func logMemberAction(db *sql.DB, memberId interface{}, actionType string, action
 			continue
 		}
 
-		action := mysql.MemberAction{
+		action := models.MemberAction{
 			MemberID:    memberIdInt64,
 			Gender:      one.Gender,
 			Birthyear:   one.Birthyear,

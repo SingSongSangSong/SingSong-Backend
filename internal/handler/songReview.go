@@ -1,7 +1,7 @@
 package handler
 
 import (
-	"SingSong-Server/internal/db/mysql"
+	"SingSong-Server/internal/db/models"
 	"SingSong-Server/internal/pkg"
 	"context"
 	"database/sql"
@@ -55,14 +55,14 @@ func GetSongReview(db *sql.DB) gin.HandlerFunc {
 			return
 		}
 
-		all, err := mysql.SongReviews(qm.Where("song_info_id = ?", songInfoId), qm.And("deleted_at IS NULL")).All(c.Request.Context(), db)
+		all, err := models.SongReviews(qm.Where("song_info_id = ?", songInfoId), qm.And("deleted_at IS NULL")).All(c.Request.Context(), db)
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
 			return
 		}
 
-		options, err := mysql.SongReviewOptions().All(c.Request.Context(), db)
+		options, err := models.SongReviewOptions().All(c.Request.Context(), db)
 
 		response := make([]songReviewOptionGetResponse, 0, len(options))
 		for _, option := range options {
@@ -155,7 +155,7 @@ func PutSongReview(db *sql.DB) gin.HandlerFunc {
 			pkg.BaseResponse(c, http.StatusBadRequest, "error - "+err.Error(), nil)
 			return
 		}
-		one, err := mysql.SongInfos(qm.Where("song_info_id = ?", songInfoId)).One(c.Request.Context(), db)
+		one, err := models.SongInfos(qm.Where("song_info_id = ?", songInfoId)).One(c.Request.Context(), db)
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
@@ -163,9 +163,9 @@ func PutSongReview(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// soft delete
-		_, err = mysql.SongReviews(
+		_, err = models.SongReviews(
 			qm.Where("member_id = ?", memberId), qm.And("song_info_id = ?", one.SongInfoID), qm.And("deleted_at IS NULL"),
-		).UpdateAll(c.Request.Context(), db, mysql.M{"deleted_at": null.TimeFrom(time.Now())})
+		).UpdateAll(c.Request.Context(), db, models.M{"deleted_at": null.TimeFrom(time.Now())})
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
@@ -173,7 +173,7 @@ func PutSongReview(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// insert
-		review := mysql.SongReview{
+		review := models.SongReview{
 			SongInfoID:         one.SongInfoID,
 			MemberID:           memberId,
 			SongReviewOptionID: request.SongReviewOptionId,
@@ -189,7 +189,7 @@ func PutSongReview(db *sql.DB) gin.HandlerFunc {
 
 		go func(db *sql.DB, memberId interface{}, songReviewOptionId int64) {
 			ctx := context.Background()
-			option, err2 := mysql.SongReviewOptions(qm.Where("song_review_option_id = ?", songReviewOptionId)).One(ctx, db)
+			option, err2 := models.SongReviewOptions(qm.Where("song_review_option_id = ?", songReviewOptionId)).One(ctx, db)
 			if err2 != nil {
 				log.Printf("failed to get song review option: %s", err2.Error())
 				return
@@ -234,9 +234,9 @@ func DeleteSongReview(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// soft delete
-		_, err := mysql.SongReviews(
+		_, err := models.SongReviews(
 			qm.Where("member_id = ?", memberId), qm.And("song_info_id = ?", songInfoId), qm.And("deleted_at IS NULL"),
-		).UpdateAll(c.Request.Context(), db, mysql.M{"deleted_at": null.TimeFrom(time.Now())})
+		).UpdateAll(c.Request.Context(), db, models.M{"deleted_at": null.TimeFrom(time.Now())})
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)

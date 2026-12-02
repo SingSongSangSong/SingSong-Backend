@@ -16,7 +16,6 @@ import (
 	"log"
 	"net/http"
 	"strconv"
-	"strings"
 )
 
 // SearchParam Custom search parameter struct that implements SearchParam interface
@@ -80,6 +79,12 @@ func GetRecommendationV2(db *sql.DB, redisClient *redis.Client, milvus *client.C
 			return
 		}
 
+		// 벡터 DB가 꺼져 있으면 빈 추천을 돌려준다
+		if milvus == nil || *milvus == nil {
+			pkg.BaseResponse(c, http.StatusOK, "ok", UserProfileResponse{Songs: []SongResponse{}})
+			return
+		}
+
 		historySongsForMilvus := getRefreshHistoryForMilvus(c, redisClient, memberIdInt)
 		vectorQuerySize := pageSize + len(historySongsForMilvus)
 
@@ -121,12 +126,6 @@ func GetRecommendationV2(db *sql.DB, redisClient *redis.Client, milvus *client.C
 			songInfoIds = append(songInfoIds, item.SongInfoId)
 		}
 
-		// []int64를 []interface{}로 변환
-		songInfoInterface := make([]interface{}, len(songInfoIds))
-		for i, v := range songInfoIds {
-			songInfoInterface[i] = v
-		}
-
 		// SQL 실행 전에 songInfoIds가 비어 있는지 확인
 		if len(songInfoIds) == 0 {
 			pkg.SendToSentryWithStack(c, err)
@@ -134,15 +133,8 @@ func GetRecommendationV2(db *sql.DB, redisClient *redis.Client, milvus *client.C
 			return
 		}
 
-		// IN 절에 사용할 플레이스홀더 생성 (예: ?, ?, ?...)
-		placeholders := make([]string, len(songInfoInterface))
-		for i := range songInfoInterface {
-			placeholders[i] = "?"
-		}
-		placeholderStr := strings.Join(placeholders, ", ")
-
 		// SQL 쿼리: 필요한 데이터들을 JOIN을 통해 한 번에 가져오기
-		query := fmt.Sprintf(`
+		query := `
 			SELECT 
 				si.song_info_id, si.song_number, si.song_name, si.artist_name, 
 				si.album, si.is_mr, si.is_live, si.melon_song_id, si.lyrics_video_link, si.tj_youtube_link,
@@ -150,21 +142,20 @@ func GetRecommendationV2(db *sql.DB, redisClient *redis.Client, milvus *client.C
 				COUNT(DISTINCT ks.keep_song_id) AS keep_count,
 				EXISTS (
 					SELECT 1 FROM keep_song WHERE song_info_id = si.song_info_id AND keep_list_id IN (
-						SELECT keep_list_id FROM keep_list WHERE member_id = ?
+						SELECT keep_list_id FROM keep_list WHERE member_id = $1
 					)
 				) AS is_keep
 			FROM song_info si
 			LEFT JOIN comment c ON si.song_info_id = c.song_info_id
 			LEFT JOIN keep_song ks ON si.song_info_id = ks.song_info_id
-			WHERE si.song_info_id IN (%s)
+			WHERE si.song_info_id = ANY($2)
 			GROUP BY si.song_info_id
-		`, placeholderStr)
+		`
 
 		// 쿼리 실행에 사용할 매개변수 준비 (memberIdInt + songInfoIds)
-		args := append([]interface{}{memberIdInt}, songInfoInterface...)
 
 		// SQL 쿼리 실행 및 결과 매핑
-		rows, err := db.Query(query, args...)
+		rows, err := db.Query(query, memberIdInt, songInfoIds)
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)

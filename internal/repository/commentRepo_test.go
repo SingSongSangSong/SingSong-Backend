@@ -20,7 +20,7 @@ func TestGetBlockedMemberIDs(t *testing.T) {
 		AddRow(1, 100, 1, time.Now(), time.Now()).
 		AddRow(2, 100, 2, time.Now(), time.Now())
 
-	mock.ExpectQuery(regexp.QuoteMeta("SELECT `blacklist`.* FROM `blacklist` WHERE (blocker_member_id = ?)")).
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT \"blacklist\".* FROM \"blacklist\" WHERE (blocker_member_id = $1)")).
 		WithArgs(100).
 		WillReturnRows(rows)
 
@@ -39,7 +39,7 @@ func TestGetCommentCount(t *testing.T) {
 
 	rows := sqlmock.NewRows([]string{"count"}).AddRow(5)
 
-	expectedSQL := regexp.QuoteMeta("SELECT COUNT(*) FROM `comment` WHERE (comment.song_info_id = ? AND comment.deleted_at IS NULL)")
+	expectedSQL := regexp.QuoteMeta("SELECT COUNT(*) FROM \"comment\" WHERE (comment.song_info_id = $1 AND comment.deleted_at IS NULL)")
 	mock.ExpectQuery(expectedSQL).
 		WithArgs(123).
 		WillReturnRows(rows)
@@ -60,13 +60,13 @@ func TestGetTopLevelComments(t *testing.T) {
 		AddRow(1, 123, 456, "test comment", time.Now())
 
 	// 실제 쿼리 패턴에 맞게 정확히 업데이트
-	expectedSQL := regexp.QuoteMeta("SELECT `comment`.* FROM `comment` WHERE (comment.song_info_id = ? AND comment.deleted_at IS NULL AND parent_comment_id = 0) AND (1=1) AND (comment.comment_id > ?) ORDER BY comment.comment_id ASC LIMIT 10;")
+	expectedSQL := regexp.QuoteMeta("SELECT \"comment\".* FROM \"comment\" WHERE (comment.song_info_id = $1 AND comment.deleted_at IS NULL AND parent_comment_id = 0) AND (1=1) AND (comment.comment_id > $2) ORDER BY comment.comment_id ASC LIMIT 10;")
 	mock.ExpectQuery(expectedSQL).
 		WithArgs(123, 0).
 		WillReturnRows(rows)
 
 	// Member 테이블 쿼리 추가 (경우에 따라 필요할 수 있음)
-	memberSQL := regexp.QuoteMeta("SELECT * FROM `member` WHERE (`member`.`member_id` IN (?))")
+	memberSQL := regexp.QuoteMeta("SELECT * FROM \"member\" WHERE (\"member\".\"member_id\" IN ($1))")
 	memberRows := sqlmock.NewRows([]string{"member_id", "name", "email"}).
 		AddRow(456, "Test User", "test@example.com")
 	mock.ExpectQuery(memberSQL).
@@ -91,13 +91,13 @@ func TestGetRecomments(t *testing.T) {
 	}).AddRow(2, 1, 789, "recomment", time.Now())
 
 	// regexp.QuoteMeta 사용
-	expectedSQL := regexp.QuoteMeta("SELECT `comment`.* FROM `comment` WHERE (comment.deleted_at IS NULL) AND (`parent_comment_id` IN (?)) AND (`comment`.`member_id` NOT IN (?)) ORDER BY comment.created_at ASC")
+	expectedSQL := regexp.QuoteMeta("SELECT \"comment\".* FROM \"comment\" WHERE (comment.deleted_at IS NULL) AND (\"parent_comment_id\" IN ($1)) AND (\"comment\".\"member_id\" NOT IN ($2)) ORDER BY comment.created_at ASC")
 	mock.ExpectQuery(expectedSQL).
 		WithArgs(1, 789).
 		WillReturnRows(rows)
 
 	// Member 테이블 쿼리도 mock 처리 추가
-	memberSQL := regexp.QuoteMeta("SELECT * FROM `member` WHERE (`member`.`member_id` IN (?))")
+	memberSQL := regexp.QuoteMeta("SELECT * FROM \"member\" WHERE (\"member\".\"member_id\" IN ($1))")
 	memberRows := sqlmock.NewRows([]string{"member_id", "name", "email"}).
 		AddRow(789, "Test User", "test@example.com")
 	mock.ExpectQuery(memberSQL).
@@ -121,7 +121,7 @@ func TestGetLikesForComments(t *testing.T) {
 		AddRow(2, 100, time.Now())
 
 	// 세미콜론을 포함한 정확한 쿼리 패턴
-	expectedSQL := regexp.QuoteMeta("SELECT `comment_like`.* FROM `comment_like` WHERE (`comment_id` IN (?,?)) AND (member_id = ?) AND (deleted_at is null);")
+	expectedSQL := regexp.QuoteMeta("SELECT \"comment_like\".* FROM \"comment_like\" WHERE (\"comment_id\" IN ($1,$2)) AND (member_id = $3) AND (deleted_at is null);")
 	mock.ExpectQuery(expectedSQL).
 		WithArgs(1, 2, 100).
 		WillReturnRows(rows)

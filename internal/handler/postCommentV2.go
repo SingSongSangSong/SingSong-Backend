@@ -1,7 +1,7 @@
 package handler
 
 import (
-	"SingSong-Server/internal/db/mysql"
+	"SingSong-Server/internal/db/models"
 	"SingSong-Server/internal/pkg"
 	"database/sql"
 	"fmt"
@@ -38,7 +38,7 @@ type GetPostCommentV2Response struct {
 
 // PostCommentV2WithCounts 구조체 정의
 type PostCommentV2WithCounts struct {
-	mysql.PostComment             // PostComment 구조체
+	models.PostComment             // PostComment 구조체
 	NickName          null.String // 닉네임
 	ReplyCount        int         // 대댓글 수
 	SongInfoIds       null.String // 노래 정보 ID
@@ -88,7 +88,7 @@ func GetCommentOnPostV2(db *sql.DB) gin.HandlerFunc {
 		}
 
 		//차단 유저 제외
-		blacklists, err := mysql.Blacklists(qm.Where("blocker_member_id = ?", blockerId)).All(c.Request.Context(), db)
+		blacklists, err := models.Blacklists(qm.Where("blocker_member_id = ?", blockerId)).All(c.Request.Context(), db)
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
@@ -113,7 +113,7 @@ func GetCommentOnPostV2(db *sql.DB) gin.HandlerFunc {
 			SELECT post_comment.*,
 			   member.nickname as nickname,
 			   COUNT(replies.post_comment_id) AS reply_count,
-			   GROUP_CONCAT(comment_song.song_info_id) AS song_info_ids
+			   string_agg(comment_song.song_info_id::text, ',') AS song_info_ids
 			FROM post_comment
 			LEFT JOIN member ON member.member_id = post_comment.member_id
 			LEFT JOIN post_comment AS replies 
@@ -121,14 +121,14 @@ func GetCommentOnPostV2(db *sql.DB) gin.HandlerFunc {
 				AND replies.is_recomment = true
 			    AND replies.deleted_at IS NULL
 			LEFT JOIN post_comment_song AS comment_song ON post_comment.post_comment_id = comment_song.post_comment_id
-			WHERE post_comment.post_id = ? 
+			WHERE post_comment.post_id = $1 
 				AND post_comment.deleted_at IS NULL 
 				AND post_comment.is_recomment = FALSE
-				AND post_comment.post_comment_id > ?
+				AND post_comment.post_comment_id > $2
 				AND post_comment.member_id NOT IN (%s) -- 블록된 사용자 제외
-			GROUP BY post_comment.post_comment_id
+			GROUP BY post_comment.post_comment_id, member.nickname
 			ORDER BY post_comment.created_at ASC
-			LIMIT ?
+			LIMIT $3
 		`, blockedMemberIdsPlaceholder)
 
 		// Query 실행
@@ -174,8 +174,8 @@ func GetCommentOnPostV2(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// 대댓글 조회
-		replies, err := mysql.PostComments(
-			qm.Load(mysql.PostCommentRels.Member),
+		replies, err := models.PostComments(
+			qm.Load(models.PostCommentRels.Member),
 			qm.WhereIn("parent_post_comment_id IN ?", postCommentIds...), // WhereIn 사용
 			qm.WhereNotIn("member_id NOT IN ?", blockedMemberIds...),     // WhereNotIn 대신 적절하게 처리
 			qm.Where("is_recomment = TRUE"),                              // 단일 조건은 따로 처리
@@ -193,7 +193,7 @@ func GetCommentOnPostV2(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// 전체 댓글 수를 가져오는 쿼리
-		totalCommentsCount, err := mysql.PostComments(
+		totalCommentsCount, err := models.PostComments(
 			qm.Where("post_comment.post_id = ? AND post_comment.deleted_at IS NULL", postId),
 			qm.WhereNotIn("post_comment.member_id NOT IN ?", blockedMemberIds...), // 블랙리스트 제외
 		).Count(c.Request.Context(), db)
@@ -231,7 +231,7 @@ func GetCommentOnPostV2(db *sql.DB) gin.HandlerFunc {
 			}
 		}
 
-		all, err := mysql.SongInfos(qm.WhereIn("song_info_id IN ?", songInfoIds...)).All(c.Request.Context(), db)
+		all, err := models.SongInfos(qm.WhereIn("song_info_id IN ?", songInfoIds...)).All(c.Request.Context(), db)
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
@@ -239,7 +239,7 @@ func GetCommentOnPostV2(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// songInfoId와 songInfo를 맵으로 저장 (빠른 조회를 위해)
-		songInfoMap := make(map[int64]mysql.SongInfo)
+		songInfoMap := make(map[int64]models.SongInfo)
 		for _, songInfo := range all {
 			songInfoMap[songInfo.SongInfoID] = *songInfo
 		}
@@ -292,7 +292,7 @@ func GetCommentOnPostV2(db *sql.DB) gin.HandlerFunc {
 		likeCountList := append(repliesIds, postCommentIDs...)
 
 		// 해당 song_id와 member_id에 대한 모든 좋아요를 가져오기
-		likes, err := mysql.PostCommentLikes(
+		likes, err := models.PostCommentLikes(
 			qm.WhereIn("post_comment_id IN ?", likeCountList...), // `IN` 조건에 슬라이스 전달
 			qm.Where("member_id = ?", blockerId),                 // `AND` 대신 `Where`로 처리
 		).All(c.Request.Context(), db)

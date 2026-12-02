@@ -1,7 +1,7 @@
 package handler
 
 import (
-	"SingSong-Server/internal/db/mysql"
+	"SingSong-Server/internal/db/models"
 	"SingSong-Server/internal/pkg"
 	"SingSong-Server/internal/repository"
 	"database/sql"
@@ -96,7 +96,7 @@ func GetCommentsOnSongV3(db *sql.DB) gin.HandlerFunc {
 		}
 
 		var (
-			comments     mysql.CommentSlice
+			comments     models.CommentSlice
 			commentCount int64
 			err1, err2   error
 		)

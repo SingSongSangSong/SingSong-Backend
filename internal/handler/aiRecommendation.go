@@ -2,7 +2,7 @@ package handler
 
 import (
 	"SingSong-Server/conf"
-	"SingSong-Server/internal/db/mysql"
+	"SingSong-Server/internal/db/models"
 	"SingSong-Server/internal/pkg"
 	pb "SingSong-Server/proto/userProfileRecommend"
 	"context"
@@ -42,6 +42,11 @@ var (
 	GrpcAddr = conf.GrpcConfigInstance.Addr
 )
 
+const aiPreparingMessage = "AI 추천은 준비 중이에요"
+
+// aiServerDisabled: GRPC_ADDR이 비어 있으면 AI 서버를 쓰지 않는 배포다.
+func aiServerDisabled() bool { return GrpcAddr == "" }
+
 // GetRecommendation godoc
 // @Summary      AI가 골랐송
 // @Description  사용자의 프로필을 기반으로 추천된 노래를 반환합니다. 페이지당 20개의 노래를 반환합니다.
@@ -72,6 +77,12 @@ func GetRecommendation(db *sql.DB, redisClient *redis.Client) gin.HandlerFunc {
 		if !ok {
 			pkg.SendToSentryWithStack(c, fmt.Errorf("memberId found in context is invalid type"))
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - invalid memberId type", nil)
+			return
+		}
+
+		// AI 서버가 꺼져 있으면 빈 추천을 돌려준다
+		if aiServerDisabled() {
+			pkg.BaseResponse(c, http.StatusOK, "ok", UserProfileResponse{Songs: []SongResponse{}})
 			return
 		}
 
@@ -134,7 +145,7 @@ func GetRecommendation(db *sql.DB, redisClient *redis.Client) gin.HandlerFunc {
 		}
 
 		// Keep 여부 가져오기
-		keepLists, err := mysql.KeepLists(qm.Where("member_id = ?", memberIdInt)).All(c.Request.Context(), db)
+		keepLists, err := models.KeepLists(qm.Where("member_id = ?", memberIdInt)).All(c.Request.Context(), db)
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
@@ -144,7 +155,7 @@ func GetRecommendation(db *sql.DB, redisClient *redis.Client) gin.HandlerFunc {
 		for i, v := range keepLists {
 			keepListInterface[i] = v.KeepListID
 		}
-		keepSongs, err := mysql.KeepSongs(
+		keepSongs, err := models.KeepSongs(
 			qm.WhereIn("keep_list_id = ?", keepListInterface...),
 			qm.AndIn("song_info_id IN ?", songInfoInterface...)).All(c.Request.Context(), db)
 		if err != nil {
@@ -154,7 +165,7 @@ func GetRecommendation(db *sql.DB, redisClient *redis.Client) gin.HandlerFunc {
 		}
 
 		// 댓글 수 가져오기
-		commentsCounts, err := mysql.Comments(qm.WhereIn("song_info_id IN ?", songInfoInterface...)).All(c.Request.Context(), db)
+		commentsCounts, err := models.Comments(qm.WhereIn("song_info_id IN ?", songInfoInterface...)).All(c.Request.Context(), db)
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
@@ -162,7 +173,7 @@ func GetRecommendation(db *sql.DB, redisClient *redis.Client) gin.HandlerFunc {
 		}
 
 		// Keep 수 가져오기
-		keepCounts, err := mysql.KeepSongs(qm.WhereIn("song_info_id IN ?", songInfoInterface...)).All(c.Request.Context(), db)
+		keepCounts, err := models.KeepSongs(qm.WhereIn("song_info_id IN ?", songInfoInterface...)).All(c.Request.Context(), db)
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
@@ -170,7 +181,7 @@ func GetRecommendation(db *sql.DB, redisClient *redis.Client) gin.HandlerFunc {
 		}
 
 		// MelonSongId 가져오기
-		songInfos, err := mysql.SongInfos(qm.WhereIn("song_info_id IN ?", songInfoInterface...)).All(c.Request.Context(), db)
+		songInfos, err := models.SongInfos(qm.WhereIn("song_info_id IN ?", songInfoInterface...)).All(c.Request.Context(), db)
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
@@ -196,7 +207,7 @@ func GetRecommendation(db *sql.DB, redisClient *redis.Client) gin.HandlerFunc {
 		}
 
 		// MelonSongId를 저장하는 맵 생성
-		songInfoMap := make(map[int64]*mysql.SongInfo)
+		songInfoMap := make(map[int64]*models.SongInfo)
 		for _, songInfo := range songInfos {
 			songInfoMap[songInfo.SongInfoID] = songInfo
 		}

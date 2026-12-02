@@ -1,7 +1,7 @@
 package handler
 
 import (
-	"SingSong-Server/internal/db/mysql"
+	"SingSong-Server/internal/db/models"
 	"SingSong-Server/internal/pkg"
 	"database/sql"
 	firebase "firebase.google.com/go/v4"
@@ -65,7 +65,7 @@ func CommentOnSong(db *sql.DB, firebaseApp *firebase.App) gin.HandlerFunc {
 			return
 		}
 
-		member, err := mysql.Members(qm.Where("member_id = ?", memberId.(int64))).One(c.Request.Context(), db)
+		member, err := models.Members(qm.Where("member_id = ?", memberId.(int64))).One(c.Request.Context(), db)
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
@@ -76,7 +76,7 @@ func CommentOnSong(db *sql.DB, firebaseApp *firebase.App) gin.HandlerFunc {
 		nulIsRecomment := null.BoolFrom(commentRequest.IsRecomment)
 		nullParentCommentId := null.Int64From(commentRequest.ParentCommentId)
 		nullContent := null.StringFrom(commentRequest.Content)
-		m := mysql.Comment{MemberID: memberId.(int64), ParentCommentID: nullParentCommentId, SongInfoID: commentRequest.SongInfoId, IsRecomment: nulIsRecomment, Content: nullContent, Likes: null.IntFrom(0)}
+		m := models.Comment{MemberID: memberId.(int64), ParentCommentID: nullParentCommentId, SongInfoID: commentRequest.SongInfoId, IsRecomment: nulIsRecomment, Content: nullContent, Likes: null.IntFrom(0)}
 		err = m.Insert(c.Request.Context(), db, boil.Infer())
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
@@ -134,7 +134,7 @@ func GetCommentOnSong(db *sql.DB) gin.HandlerFunc {
 		}
 
 		//차단 유저 제외
-		blacklists, err := mysql.Blacklists(qm.Where("blocker_member_id = ?", blockerId)).All(c.Request.Context(), db)
+		blacklists, err := models.Blacklists(qm.Where("blocker_member_id = ?", blockerId)).All(c.Request.Context(), db)
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
@@ -148,8 +148,8 @@ func GetCommentOnSong(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// Retrieve comments for the specified songId
-		comments, err := mysql.Comments(
-			qm.Load(mysql.CommentRels.Member),
+		comments, err := models.Comments(
+			qm.Load(models.CommentRels.Member),
 			qm.LeftOuterJoin("member on member.member_id = comment.member_id"),
 			qm.Where("comment.song_info_id = ? and comment.deleted_at is null", songId),
 			qm.WhereNotIn("comment.member_id not IN ?", blockedMemberIds...), // 블랙리스트 제외
@@ -173,7 +173,7 @@ func GetCommentOnSong(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// 해당 song_id와 member_id에 대한 모든 좋아요를 가져오기
-		likes, err := mysql.CommentLikes(
+		likes, err := models.CommentLikes(
 			qm.WhereIn("comment_id IN ?", commentIDs...),
 			qm.And("member_id = ?", blockerId),
 			qm.And("deleted_at is null"),
@@ -280,7 +280,7 @@ func GetReCommentOnSong(db *sql.DB) gin.HandlerFunc {
 			return
 		}
 
-		blacklists, err := mysql.Blacklists(qm.Where("blocker_member_id = ?", blockerId)).All(c.Request.Context(), db)
+		blacklists, err := models.Blacklists(qm.Where("blocker_member_id = ?", blockerId)).All(c.Request.Context(), db)
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
@@ -294,8 +294,8 @@ func GetReCommentOnSong(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// Retrieve reComments for the specified commentId
-		reComments, err := mysql.Comments(
-			qm.Load(mysql.CommentRels.Member),
+		reComments, err := models.Comments(
+			qm.Load(models.CommentRels.Member),
 			qm.LeftOuterJoin("member on member.member_id = comment.member_id"),
 			qm.Where("comment.parent_comment_id = ? and comment.deleted_at is null", commentId),
 			qm.WhereNotIn("comment.member_id not IN ?", blockedMemberIds...), // 블랙리스트 제외
@@ -371,7 +371,7 @@ func ReportComment(db *sql.DB) gin.HandlerFunc {
 		nullReason := null.StringFrom(reportRequest.Reason)
 
 		// 댓글 신고하기
-		m := mysql.Report{CommentID: reportRequest.CommentId, ReportReason: nullReason, SubjectMemberID: reportRequest.SubjectMemberId, ReporterMemberID: memberId.(int64)}
+		m := models.Report{CommentID: reportRequest.CommentId, ReportReason: nullReason, SubjectMemberID: reportRequest.SubjectMemberId, ReporterMemberID: memberId.(int64)}
 		err := m.Insert(c.Request.Context(), db, boil.Infer())
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
@@ -419,7 +419,7 @@ func LikeComment(db *sql.DB, firebaseApp *firebase.App) gin.HandlerFunc {
 		}
 
 		// 좋아요 상태 변경 함수
-		changeLikeStatus := func(comment *mysql.Comment, delta int) error {
+		changeLikeStatus := func(comment *models.Comment, delta int) error {
 			if comment.Likes.Valid {
 				comment.Likes.Int += delta
 			} else {
@@ -430,7 +430,7 @@ func LikeComment(db *sql.DB, firebaseApp *firebase.App) gin.HandlerFunc {
 		}
 
 		// 이미 좋아요를 눌렀는지 확인
-		commentLikes, err := mysql.CommentLikes(
+		commentLikes, err := models.CommentLikes(
 			qm.Where("member_id = ? AND comment_id = ? AND deleted_at IS NULL", memberId.(int64), commentId),
 		).One(c.Request.Context(), db)
 
@@ -444,7 +444,7 @@ func LikeComment(db *sql.DB, firebaseApp *firebase.App) gin.HandlerFunc {
 			}
 
 			// CommentTable에서 해당 CommentId의 LikeCount를 1 감소시킨다
-			comment, err := mysql.Comments(
+			comment, err := models.Comments(
 				qm.Where("comment_id = ?", commentId),
 			).One(c.Request.Context(), db)
 			if err != nil {
@@ -464,7 +464,7 @@ func LikeComment(db *sql.DB, firebaseApp *firebase.App) gin.HandlerFunc {
 		}
 
 		// 댓글 좋아요 누르기
-		like := mysql.CommentLike{MemberID: memberId.(int64), CommentID: commentId}
+		like := models.CommentLike{MemberID: memberId.(int64), CommentID: commentId}
 		if err := like.Insert(c.Request.Context(), db, boil.Infer()); err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
@@ -472,7 +472,7 @@ func LikeComment(db *sql.DB, firebaseApp *firebase.App) gin.HandlerFunc {
 		}
 
 		// CommentTable에서 해당 CommentId의 LikeCount를 1 증가시킨다
-		comment, err := mysql.Comments(
+		comment, err := models.Comments(
 			qm.Where("comment_id = ?", commentId),
 		).One(c.Request.Context(), db)
 		if err != nil {
@@ -550,7 +550,7 @@ func GetLatestComments(db *sql.DB) gin.HandlerFunc {
 		}
 
 		//블랙리스트 제외
-		blacklists, err := mysql.Blacklists(qm.Where("blocker_member_id = ?", memberId)).All(c.Request.Context(), db)
+		blacklists, err := models.Blacklists(qm.Where("blocker_member_id = ?", memberId)).All(c.Request.Context(), db)
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
@@ -561,8 +561,8 @@ func GetLatestComments(db *sql.DB) gin.HandlerFunc {
 			blockedMemberIds = append(blockedMemberIds, blacklist.BlockedMemberID)
 		}
 
-		comments, err := mysql.Comments(
-			qm.Load(mysql.CommentRels.Member),
+		comments, err := models.Comments(
+			qm.Load(models.CommentRels.Member),
 			qm.LeftOuterJoin("member on member.member_id = comment.member_id"),
 			qm.Where("comment.deleted_at is null"),
 			qm.WhereNotIn("comment.member_id not IN ?", blockedMemberIds...), // 블랙리스트 제외
@@ -582,7 +582,7 @@ func GetLatestComments(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// 노래 조회
-		songs, err := mysql.SongInfos(
+		songs, err := models.SongInfos(
 			qm.WhereIn("song_info_id IN ?", songInfoIDs...),
 		).All(c.Request.Context(), db)
 		if err != nil {
@@ -592,7 +592,7 @@ func GetLatestComments(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// song 정보를 를 맵으로 저장
-		songMap := make(map[int64]*mysql.SongInfo)
+		songMap := make(map[int64]*models.SongInfo)
 		for _, song := range songs {
 			songMap[song.SongInfoID] = song
 		}
@@ -604,7 +604,7 @@ func GetLatestComments(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// 댓글 좋아요 여부 조회
-		likes, err := mysql.CommentLikes(
+		likes, err := models.CommentLikes(
 			qm.WhereIn("comment_id IN ?", commentIDs...),
 			qm.And("member_id = ?", memberId),
 		).All(c.Request.Context(), db)
@@ -713,7 +713,7 @@ func GetMySongComment(db *sql.DB) gin.HandlerFunc {
 			return
 		}
 
-		comments, err := mysql.Comments(
+		comments, err := models.Comments(
 			qm.Where("member_id = ?", memberId),
 			qm.Where("deleted_at is null"),
 			qm.Where("comment_id < ?", cursorInt),
@@ -733,7 +733,7 @@ func GetMySongComment(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// 노래 조회
-		songs, err := mysql.SongInfos(
+		songs, err := models.SongInfos(
 			qm.WhereIn("song_info_id IN ?", songInfoIDs...),
 		).All(c.Request.Context(), db)
 		if err != nil {
@@ -743,7 +743,7 @@ func GetMySongComment(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// song 정보를 를 맵으로 저장
-		songMap := make(map[int64]*mysql.SongInfo)
+		songMap := make(map[int64]*models.SongInfo)
 		for _, song := range songs {
 			songMap[song.SongInfoID] = song
 		}
@@ -755,7 +755,7 @@ func GetMySongComment(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// 댓글 좋아요 여부 조회
-		likes, err := mysql.CommentLikes(
+		likes, err := models.CommentLikes(
 			qm.WhereIn("comment_id IN ?", commentIDs...),
 			qm.And("member_id = ?", memberId),
 		).All(c.Request.Context(), db)
@@ -838,8 +838,8 @@ func DeleteComment(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// Delete member
-		_, err = mysql.Comments(qm.Where("comment_id = ? AND member_id = ? AND deleted_at is null", commentId, memberId)).
-			UpdateAll(c.Request.Context(), db, mysql.M{
+		_, err = models.Comments(qm.Where("comment_id = ? AND member_id = ? AND deleted_at is null", commentId, memberId)).
+			UpdateAll(c.Request.Context(), db, models.M{
 				"deleted_at": time.Now(),
 			})
 		if err != nil {
@@ -900,7 +900,7 @@ func GetHotCommentOfSong(db *sql.DB) gin.HandlerFunc {
 		}
 
 		//차단 유저 제외
-		blacklists, err := mysql.Blacklists(qm.Where("blocker_member_id = ?", memberId)).All(c.Request.Context(), db)
+		blacklists, err := models.Blacklists(qm.Where("blocker_member_id = ?", memberId)).All(c.Request.Context(), db)
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
@@ -913,8 +913,8 @@ func GetHotCommentOfSong(db *sql.DB) gin.HandlerFunc {
 			blockedMemberIds = append(blockedMemberIds, blacklist.BlockedMemberID)
 		}
 
-		comments, err := mysql.Comments(
-			qm.Load(mysql.CommentRels.Member),
+		comments, err := models.Comments(
+			qm.Load(models.CommentRels.Member),
 			qm.LeftOuterJoin("member on member.member_id = comment.member_id"),
 			qm.Where("comment.song_info_id = ?", songInfoId),
 			qm.Where("comment.deleted_at is null"),
@@ -943,7 +943,7 @@ func GetHotCommentOfSong(db *sql.DB) gin.HandlerFunc {
 
 		// 모든 댓글의 좋아요 여부를 한 번에 조회
 		likesMap := make(map[int64]bool)
-		likedComments, err := mysql.CommentLikes(
+		likedComments, err := models.CommentLikes(
 			qm.WhereIn("comment_id IN ?", commentIDs...),
 			qm.And("member_id = ?", memberId),
 			qm.Where("deleted_at is null"),
@@ -959,7 +959,7 @@ func GetHotCommentOfSong(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// 모든 댓글의 RecommentsCount를 한 번에 조회
-		recomments, err := mysql.Comments(
+		recomments, err := models.Comments(
 			qm.WhereIn("parent_comment_id IN ?", commentIDs...),
 			qm.WhereNotIn("comment.member_id not IN ?", blockedMemberIds...),
 		).All(c.Request.Context(), db)

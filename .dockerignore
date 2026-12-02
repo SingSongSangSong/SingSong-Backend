@@ -1,0 +1,12 @@
+.git
+.github
+.idea
+.claude
+.superpowers
+docs/superpowers
+.env*
+*.pem
+*.key
+*serviceAccount*.json
+*firebase*.json
+README.md

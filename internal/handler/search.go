@@ -1,7 +1,7 @@
 package handler
 
 import (
-	"SingSong-Server/internal/db/mysql"
+	"SingSong-Server/internal/db/models"
 	"SingSong-Server/internal/pkg"
 	"database/sql"
 	"github.com/gin-gonic/gin"
@@ -47,9 +47,9 @@ func SearchSongs(db *sql.DB) gin.HandlerFunc {
 		searchKeyword := c.Param("searchKeyword")
 
 		// 노래 이름으로 검색
-		songsWithName, err := mysql.SongInfos(
-			qm.Where("song_name LIKE ?", "%"+searchKeyword+"%"),
-			qm.OrderBy("CASE WHEN song_name LIKE ? THEN 1 WHEN song_name LIKE ? THEN 2 ELSE 3 END, song_info_id", searchKeyword, searchKeyword+"%"),
+		songsWithName, err := models.SongInfos(
+			qm.Where("song_name ILIKE ?", "%"+searchKeyword+"%"),
+			qm.OrderBy("CASE WHEN song_name ILIKE ? THEN 1 WHEN song_name ILIKE ? THEN 2 ELSE 3 END, song_info_id", searchKeyword, searchKeyword+"%"),
 			qm.Limit(10),
 		).All(c.Request.Context(), db)
 		if err != nil {
@@ -59,9 +59,9 @@ func SearchSongs(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// 아티스트 이름으로 검색
-		songsWithArtist, err := mysql.SongInfos(
-			qm.Where("artist_name LIKE ?", "%"+searchKeyword+"%"),
-			qm.OrderBy("CASE WHEN artist_name LIKE ? THEN 1 WHEN artist_name LIKE ? THEN 2 ELSE 3 END, song_info_id", searchKeyword, searchKeyword+"%"),
+		songsWithArtist, err := models.SongInfos(
+			qm.Where("artist_name ILIKE ?", "%"+searchKeyword+"%"),
+			qm.OrderBy("CASE WHEN artist_name ILIKE ? THEN 1 WHEN artist_name ILIKE ? THEN 2 ELSE 3 END, song_info_id", searchKeyword, searchKeyword+"%"),
 			qm.Limit(10),
 		).All(c.Request.Context(), db)
 		if err != nil {
@@ -71,8 +71,8 @@ func SearchSongs(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// 노래 번호로 검색
-		songsWithNumber, err := mysql.SongInfos(
-			qm.Where("song_number = ?", searchKeyword),
+		songsWithNumber, err := models.SongInfos(
+			qm.Where("song_number::text = ?", searchKeyword),
 			qm.Limit(10),
 		).All(c.Request.Context(), db)
 		if err != nil {
@@ -195,9 +195,9 @@ func SearchSongsByArist(db *sql.DB) gin.HandlerFunc {
 		// 아티스트 이름으로 검색
 		offset := (page - 1) * size
 
-		songsWithArtist, err := mysql.SongInfos(
-			qm.Where("artist_name LIKE ?", "%"+searchKeyword+"%"),
-			qm.OrderBy("CASE WHEN artist_name LIKE ? THEN 1 WHEN artist_name LIKE ? THEN 2 ELSE 3 END, song_info_id", searchKeyword, searchKeyword+"%"),
+		songsWithArtist, err := models.SongInfos(
+			qm.Where("artist_name ILIKE ?", "%"+searchKeyword+"%"),
+			qm.OrderBy("CASE WHEN artist_name ILIKE ? THEN 1 WHEN artist_name ILIKE ? THEN 2 ELSE 3 END, song_info_id", searchKeyword, searchKeyword+"%"),
 			qm.Limit(size),
 			qm.Offset(offset),
 		).All(c.Request.Context(), db)
@@ -277,9 +277,9 @@ func SearchSongsBySongName(db *sql.DB) gin.HandlerFunc {
 
 		// 노래 이름으로 검색
 		offset := (page - 1) * size
-		songsWithName, err := mysql.SongInfos(
-			qm.Where("song_name LIKE ?", "%"+searchKeyword+"%"),
-			qm.OrderBy("CASE WHEN song_name LIKE ? THEN 1 WHEN song_name LIKE ? THEN 2 ELSE 3 END, song_info_id", searchKeyword, searchKeyword+"%"),
+		songsWithName, err := models.SongInfos(
+			qm.Where("song_name ILIKE ?", "%"+searchKeyword+"%"),
+			qm.OrderBy("CASE WHEN song_name ILIKE ? THEN 1 WHEN song_name ILIKE ? THEN 2 ELSE 3 END, song_info_id", searchKeyword, searchKeyword+"%"),
 			qm.Limit(size),
 			qm.Offset(offset),
 		).All(c.Request.Context(), db)
@@ -349,8 +349,8 @@ func SearchSongsBySongNumber(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// 노래 번호로 검색
-		songsWithNumber, err := mysql.SongInfos(
-			qm.Where("song_number = ?", searchKeyword),
+		songsWithNumber, err := models.SongInfos(
+			qm.Where("song_number::text = ?", searchKeyword),
 		).All(c.Request.Context(), db)
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)

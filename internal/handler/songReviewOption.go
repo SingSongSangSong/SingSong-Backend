@@ -1,7 +1,7 @@
 package handler
 
 import (
-	"SingSong-Server/internal/db/mysql"
+	"SingSong-Server/internal/db/models"
 	"SingSong-Server/internal/pkg"
 	"database/sql"
 	"github.com/gin-gonic/gin"
@@ -35,7 +35,7 @@ func AddSongReviewOption(db *sql.DB) gin.HandlerFunc {
 		// Convert the string to null.String
 		title := null.StringFrom(request.Title)
 		enum := null.StringFrom(request.Enum)
-		option := mysql.SongReviewOption{Title: title, Enum: enum}
+		option := models.SongReviewOption{Title: title, Enum: enum}
 
 		if err := option.Insert(c.Request.Context(), db, boil.Infer()); err != nil {
 			pkg.SendToSentryWithStack(c, err)
@@ -57,7 +57,7 @@ func AddSongReviewOption(db *sql.DB) gin.HandlerFunc {
 // @Router       /v1/song-review-options [get]
 func ListSongReviewOptions(db *sql.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		all, err := mysql.SongReviewOptions().All(c.Request.Context(), db)
+		all, err := models.SongReviewOptions().All(c.Request.Context(), db)
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
