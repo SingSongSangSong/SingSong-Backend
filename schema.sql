@@ -155,8 +155,8 @@ create table member (
     created_at timestamptz default now(),
     updated_at timestamptz default now(),
     deleted_at timestamptz,
-    not_archived boolean,
-    unique (email, provider)
+    not_archived boolean generated always as (case when deleted_at is null then true end) stored,
+    unique (email, provider, not_archived)
 );
 
 create trigger member_set_updated_at before update on member
@@ -488,6 +488,9 @@ alter table search_log add foreign key (member_id) references member(member_id) 
 alter table song_recording add foreign key (song_info_id) references song_info(song_info_id) on delete cascade;
 alter table song_recording add foreign key (member_id) references member(member_id) on delete cascade;
 alter table member_device_token add constraint fk_member_device_token_member_id foreign key (member_id) references member(member_id);
+
+-- seed
+insert into board (name) values ('자유 게시판');
 
 -- indexes
 create index idx_song_info_song_number on song_info(song_number);
