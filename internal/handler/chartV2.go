@@ -154,6 +154,7 @@ func GetChartV2(rdb *redis.Client) gin.HandlerFunc {
 			redisKeyFormat := currentTime.Format("2006-01-02-15") + "-Hot_Trend_" + chartKey
 			chart, err := rdb.Get(c, redisKeyFormat).Result()
 			if errors.Is(err, redis.Nil) { // 아직 차트가 없으면 빈 차트로 200
+				log.Printf("chart key %s missing; returning empty chart", redisKeyFormat)
 				wholeCharts = append(wholeCharts, V2ChartOfKey{ChartKey: chartKey, Songs: []V2ChartSong{}})
 				continue
 			}

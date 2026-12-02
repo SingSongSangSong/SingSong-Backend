@@ -76,7 +76,7 @@ func RelatedSongV2(db *sql.DB, milvusClient *client.Client) gin.HandlerFunc {
 			return
 		}
 
-		if milvusClient == nil {
+		if milvusClient == nil || *milvusClient == nil {
 			pkg.BaseResponse(c, http.StatusOK, "ok", relatedSongResponse{[]relatedSong{}, 1})
 			return
 		}

@@ -85,6 +85,25 @@ func main() {
 		os.Exit(0)
 	}
 
+	if conf.Env != conf.LocalMode && conf.AuthConfigInstance.SECRET_KEY == "" {
+		log.Fatal("SECRET_KEY is empty: refusing to start (JWTs would be forgeable)")
+	}
+
+	var off []string
+	if conf.GrpcConfigInstance.Addr == "" {
+		off = append(off, "GRPC_ADDR empty: AI endpoints return empty")
+	}
+	if idxConnection == nil {
+		off = append(off, "pinecone off: home/refresh use tag columns")
+	}
+	if milvusClient == nil {
+		off = append(off, "milvus off")
+	}
+	if firebaseApp == nil {
+		off = append(off, "firebase off: push skipped")
+	}
+	log.Printf("disabled deps: %v", off)
+
 	// GIN 로그를 OTel 로그로 redirect
 	//gin.DefaultWriter = io.MultiWriter(&otelLogWriter{logger: logger}, os.Stdout, boil.DebugWriter)
 	//gin.DefaultErrorWriter = io.MultiWriter(&otelLogWriter{logger: logger}, os.Stderr, boil.DebugWriter)

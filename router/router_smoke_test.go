@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt"
+	"github.com/milvus-io/milvus-sdk-go/v2/client"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 )
@@ -35,6 +36,7 @@ type smokeReq struct {
 	skip               string                          // 비어있지 않으면 건너뜀(사유)
 	needsRows          bool                            // 특정 행(곡/글/댓글 1번)이 필요한 요청: Seeded에서만 실행
 	list               bool                            // 200이면 data가 null이 아니어야 한다
+	want200            bool                            // AI 의존 엔드포인트가 비활성 의존성에서 200이어야 함
 	check              func(t *testing.T, data []byte) // 200일 때만 실행
 }
 
@@ -49,7 +51,8 @@ var smokeReqs = []smokeReq{
 	{method: "POST", path: "/api/v1/recommend/home", body: `{"tags":["잠깐! 쉬어가실게요~","두근두근 듀엣송"]}`, list: true, check: requireHomeFallback},
 	{method: "POST", path: "/api/v1/recommend/refresh", body: `{"tag":"비도오고 그래서.."}`, list: true},
 	{method: "POST", path: "/api/v2/recommend/refresh", body: `{"tag":"발라드송","page":1}`},
-	{method: "GET", path: "/api/v2/recommend/recommendation/1"},
+	{method: "GET", path: "/api/v2/recommend/recommendation/1", want200: true},
+	{method: "GET", path: "/api/v2/songs/1/related", want200: true},
 	{method: "POST", path: "/api/v2/recommend/recommendation/functionCallingWithTypes", body: `{"userInput":"신나는 노래"}`, list: true},
 	{method: "GET", path: "/api/v2/recommend/recommendation/searchLog"},
 	{method: "GET", path: "/api/v1/songs/1"},
@@ -130,7 +133,8 @@ func memberToken(t *testing.T, memberId int64) string {
 }
 
 func runSmoke(t *testing.T, db *sql.DB, rdb *redis.Client, seeded bool, fbApp *firebase.App) {
-	r := router.SetupRouter(db, rdb, nil, nil, fbApp, nil)
+	// main과 같은 배선: milvus는 nil 인터페이스를 가리키는 non-nil 포인터
+	r := router.SetupRouter(db, rdb, nil, new(client.Client), fbApp, nil)
 	token := memberToken(t, 1)
 	for _, q := range smokeReqs {
 		if q.needsRows && !seeded {
@@ -147,6 +151,9 @@ func runSmoke(t *testing.T, db *sql.DB, rdb *redis.Client, seeded bool, fbApp *f
 			r.ServeHTTP(rec, req)
 
 			require.Less(t, rec.Code, http.StatusInternalServerError, "status=%d body=%s", rec.Code, rec.Body.String())
+			if q.want200 {
+				require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			}
 			if rec.Code != http.StatusOK {
 				return
 			}

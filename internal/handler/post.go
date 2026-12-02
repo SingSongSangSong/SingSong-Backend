@@ -682,7 +682,7 @@ func SearchPosts(db *sql.DB) gin.HandlerFunc {
 			qm.Load(models.PostRels.PostComments),
 			qm.Load(models.PostRels.Member),
 			qm.LeftOuterJoin("post_comment on post_comment.post_id = post.post_id"),
-			qm.Where("post.post_id < ? AND (post.title LIKE ? OR post.content LIKE ?)", cursorInt, "%"+searchKeyword+"%", "%"+searchKeyword+"%"),
+			qm.Where("post.post_id < ? AND (post.title ILIKE ? OR post.content ILIKE ?)", cursorInt, "%"+searchKeyword+"%", "%"+searchKeyword+"%"),
 			qm.WhereNotIn("post.member_id not IN ?", blockedMemberIds...),
 			qm.OrderBy("post.post_id DESC"),
 			qm.Limit(sizeInt),

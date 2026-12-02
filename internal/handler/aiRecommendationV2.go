@@ -80,7 +80,7 @@ func GetRecommendationV2(db *sql.DB, redisClient *redis.Client, milvus *client.C
 		}
 
 		// 벡터 DB가 꺼져 있으면 빈 추천을 돌려준다
-		if milvus == nil {
+		if milvus == nil || *milvus == nil {
 			pkg.BaseResponse(c, http.StatusOK, "ok", UserProfileResponse{Songs: []SongResponse{}})
 			return
 		}

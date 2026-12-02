@@ -49,9 +49,10 @@ func TestBuildChartScoresAndSkipsMR(t *testing.T) {
 	_, err := db.Exec(`insert into member_action(member_id, gender, birthyear, song_info_id, action_type, action_score)
 		values (1,'MALE', extract(year from now())::int - 24, 1, 'LIKE', 5)`)
 	require.NoError(t, err)
-	require.NoError(t, BuildChart(ctx, db, rdb, time.Now()))
+	now := time.Now()
+	require.NoError(t, BuildChart(ctx, db, rdb, now))
 
-	base, _ := chartKeyBase(time.Now())
+	base, _ := chartKeyBase(now)
 	v, err := rdb.Get(ctx, base+"_MALE_20").Result()
 	require.NoError(t, err)
 	var songs []SongStruct
