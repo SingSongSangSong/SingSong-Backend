@@ -2,7 +2,7 @@ package handler
 
 import (
 	"SingSong-Server/conf"
-	"SingSong-Server/internal/db/mysql"
+	"SingSong-Server/internal/db/models"
 	"SingSong-Server/internal/pkg"
 	"database/sql"
 	"encoding/json"
@@ -120,7 +120,7 @@ func RefreshRecommendation(db *sql.DB, redisClient *redis.Client, idxConnection 
 		}
 
 		// KeepLists에서 member_id에 해당하는 KeepList 가져오기
-		one, err := mysql.KeepLists(qm.Where("member_id = ?", memberId)).One(c.Request.Context(), db)
+		one, err := models.KeepLists(qm.Where("member_id = ?", memberId)).One(c.Request.Context(), db)
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error keep list - "+err.Error(), nil)
@@ -128,7 +128,7 @@ func RefreshRecommendation(db *sql.DB, redisClient *redis.Client, idxConnection 
 		}
 
 		// 모든 KeepSongs 가져오기
-		keepSongs, err := mysql.KeepSongs(qm.Where("keep_list_id = ?", one.KeepListID), qm.And("deleted_at IS NULL")).All(c.Request.Context(), db)
+		keepSongs, err := models.KeepSongs(qm.Where("keep_list_id = ?", one.KeepListID), qm.And("deleted_at IS NULL")).All(c.Request.Context(), db)
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error keep song id- "+err.Error(), nil)
@@ -142,7 +142,7 @@ func RefreshRecommendation(db *sql.DB, redisClient *redis.Client, idxConnection 
 		}
 
 		// SongInfos 조회
-		all, err := mysql.SongInfos(qm.WhereIn("song_info_id IN ?", songInfoIds...)).All(c.Request.Context(), db)
+		all, err := models.SongInfos(qm.WhereIn("song_info_id IN ?", songInfoIds...)).All(c.Request.Context(), db)
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error song info- "+err.Error(), nil)
@@ -150,7 +150,7 @@ func RefreshRecommendation(db *sql.DB, redisClient *redis.Client, idxConnection 
 		}
 
 		// Comments 수 조회
-		commentsCounts, err := mysql.Comments(qm.WhereIn("song_info_id IN ?", songInfoIds...)).All(c.Request.Context(), db)
+		commentsCounts, err := models.Comments(qm.WhereIn("song_info_id IN ?", songInfoIds...)).All(c.Request.Context(), db)
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error comments - "+err.Error(), nil)
@@ -158,7 +158,7 @@ func RefreshRecommendation(db *sql.DB, redisClient *redis.Client, idxConnection 
 		}
 
 		// Keep 수 조회
-		keepCounts, err := mysql.KeepSongs(qm.WhereIn("song_info_id IN ?", songInfoIds...)).All(c.Request.Context(), db)
+		keepCounts, err := models.KeepSongs(qm.WhereIn("song_info_id IN ?", songInfoIds...)).All(c.Request.Context(), db)
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error keepsongs- "+err.Error(), nil)
@@ -166,7 +166,7 @@ func RefreshRecommendation(db *sql.DB, redisClient *redis.Client, idxConnection 
 		}
 
 		// SongInfo, CommentCount, KeepCount, KeepSongs를 위한 맵 생성
-		songInfoMap := make(map[int64]*mysql.SongInfo)
+		songInfoMap := make(map[int64]*models.SongInfo)
 		commentsMap := make(map[int64]int)
 		keepMap := make(map[int64]int)
 		isKeepMap := make(map[int64]bool)

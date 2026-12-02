@@ -2,7 +2,7 @@ package handler
 
 //
 //import (
-//	"SingSong-Server/internal/db/mysql"
+//	"SingSong-Server/internal/db/models"
 //	"context"
 //	"database/sql"
 //	"fmt"
@@ -227,7 +227,7 @@ package handler
 //func saveToDB(ctx context.Context, db *sql.DB, songs []NewSongStruct) error {
 //	for _, song := range songs {
 //		// 새로운 레코드 생성
-//		newSong := mysql.SongInfo{
+//		newSong := models.SongInfo{
 //			SongNumber: song.SongNumber,
 //			SongName:   song.SongName,
 //			ArtistName: song.ArtistName,
@@ -570,7 +570,7 @@ package handler
 //func saveMelonInfoToDB(ctx context.Context, db *sql.DB, songs []NewSongStruct) error {
 //	for _, song := range songs {
 //		// 기존 데이터를 조회
-//		existingSong, err := mysql.SongInfos(qm.Where("song_number = ?", song.SongNumber)).One(ctx, db)
+//		existingSong, err := models.SongInfos(qm.Where("song_number = ?", song.SongNumber)).One(ctx, db)
 //		if err != nil {
 //			log.Printf("Failed to fetch song %d from DB: %v", song.SongNumber, err)
 //			continue

@@ -2,7 +2,7 @@ package handler
 
 import (
 	"SingSong-Server/conf"
-	"SingSong-Server/internal/db/mysql"
+	"SingSong-Server/internal/db/models"
 	"SingSong-Server/internal/pkg"
 	"context"
 	"database/sql"
@@ -115,7 +115,7 @@ func RecordSong(db *sql.DB, s3Client *s3.Client) gin.HandlerFunc {
 		}
 
 		// 노래 정보 DB에 저장
-		songRecording := mysql.SongRecording{MemberID: memberId.(int64), Title: recordSongsRequest.Title, SongInfoID: recordSongsRequest.SongId, IsPublic: null.BoolFrom(recordSongsRequest.IsPublic), RecordingLink: s3URL}
+		songRecording := models.SongRecording{MemberID: memberId.(int64), Title: recordSongsRequest.Title, SongInfoID: recordSongsRequest.SongId, IsPublic: null.BoolFrom(recordSongsRequest.IsPublic), RecordingLink: s3URL}
 		err = songRecording.Insert(c, db, boil.Infer())
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
@@ -185,8 +185,8 @@ func GetMyRecordings(db *sql.DB) gin.HandlerFunc {
 			return
 		}
 
-		recordings, err := mysql.SongRecordings(
-			qm.Load(mysql.SongRecordingRels.SongInfo),
+		recordings, err := models.SongRecordings(
+			qm.Load(models.SongRecordingRels.SongInfo),
 			qm.Where("member_id = ? AND song_recording_id < ? AND deleted_at IS NULL", memberId, cursorInt),
 			qm.OrderBy("created_at DESC"),
 			qm.Limit(sizeInt),
@@ -267,8 +267,8 @@ func GetDetailRecording(db *sql.DB, s3Client *s3.Client) gin.HandlerFunc {
 		}
 
 		// DB에서 녹음 정보 조회
-		songRecording := mysql.SongRecordings(
-			qm.Load(mysql.SongRecordingRels.SongInfo),
+		songRecording := models.SongRecordings(
+			qm.Load(models.SongRecordingRels.SongInfo),
 			qm.Where("song_recording_id = ? AND member_id = ? AND deleted_at IS NULL", songRecordingId, memberId),
 		)
 		songRecordings, err := songRecording.One(c.Request.Context(), db)
@@ -353,7 +353,7 @@ func DeleteMyRecording(db *sql.DB, s3Client *s3.Client) gin.HandlerFunc {
 		}
 
 		// DB에서 녹음 정보 조회
-		songRecording, err := mysql.SongRecordings(
+		songRecording, err := models.SongRecordings(
 			qm.Where("song_recording_id = ? AND member_id = ? AND deleted_at IS NULL", songRecordingId, memberId),
 		).One(c.Request.Context(), db)
 		if err != nil {

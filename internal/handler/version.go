@@ -1,7 +1,7 @@
 package handler
 
 import (
-	"SingSong-Server/internal/db/mysql"
+	"SingSong-Server/internal/db/models"
 	"SingSong-Server/internal/pkg"
 	"database/sql"
 	"github.com/gin-gonic/gin"
@@ -38,7 +38,7 @@ func VersionCheck(db *sql.DB) gin.HandlerFunc {
 			return
 		}
 
-		version, err := mysql.AppVersions(qm.Where("platform = ?", request.Platform)).One(c.Request.Context(), db)
+		version, err := models.AppVersions(qm.Where("platform = ?", request.Platform)).One(c.Request.Context(), db)
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - cannot find version data", nil)
@@ -80,7 +80,7 @@ func VersionUpdate(db *sql.DB) gin.HandlerFunc {
 			return
 		}
 		// db에 정보를 조회
-		one, err := mysql.AppVersions(qm.Where("platform = ?", request.Platform)).One(c.Request.Context(), db)
+		one, err := models.AppVersions(qm.Where("platform = ?", request.Platform)).One(c.Request.Context(), db)
 		if err != nil {
 			// row가 없는 경우 새로운 레코드 추가
 			if err == sql.ErrNoRows {
@@ -90,7 +90,7 @@ func VersionUpdate(db *sql.DB) gin.HandlerFunc {
 					return
 				}
 				// 새 버전 정보 추가
-				version := mysql.AppVersion{
+				version := models.AppVersion{
 					Platform:           request.Platform,
 					LatestVersion:      request.LatestVersion,
 					ForceUpdateVersion: request.ForceUpdateVersion,
@@ -137,7 +137,7 @@ func VersionUpdate(db *sql.DB) gin.HandlerFunc {
 // @Router       /v1/version [get]
 func AllVersion(db *sql.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		all, err := mysql.AppVersions().All(c.Request.Context(), db)
+		all, err := models.AppVersions().All(c.Request.Context(), db)
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)

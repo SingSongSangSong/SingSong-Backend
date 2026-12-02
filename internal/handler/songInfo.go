@@ -1,7 +1,7 @@
 package handler
 
 import (
-	"SingSong-Server/internal/db/mysql"
+	"SingSong-Server/internal/db/models"
 	"SingSong-Server/internal/pkg"
 	"database/sql"
 	"fmt"
@@ -60,14 +60,14 @@ func GetSongInfo(db *sql.DB) gin.HandlerFunc {
 		}
 
 		//노래 정보 조회
-		one, err := mysql.SongInfos(qm.Where("song_info_id = ?", songInfoId)).One(c.Request.Context(), db)
+		one, err := models.SongInfos(qm.Where("song_info_id = ?", songInfoId)).One(c.Request.Context(), db)
 		if err != nil {
 			pkg.BaseResponse(c, http.StatusBadRequest, "error - no song", nil)
 			return
 		}
 
 		//유저의 keep 여부 조회
-		all, err := mysql.KeepLists(qm.Where("member_id = ?", memberId)).All(c.Request.Context(), db)
+		all, err := models.KeepLists(qm.Where("member_id = ?", memberId)).All(c.Request.Context(), db)
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
@@ -77,7 +77,7 @@ func GetSongInfo(db *sql.DB) gin.HandlerFunc {
 		for i, keep := range all {
 			keepListIds[i] = keep.KeepListID
 		}
-		isKeep, err := mysql.KeepSongs(
+		isKeep, err := models.KeepSongs(
 			qm.WhereIn("keep_list_id in ?", keepListIds...),
 			qm.And("song_info_id = ?", one.SongInfoID),
 			qm.And("deleted_at IS NULL"),
@@ -88,14 +88,14 @@ func GetSongInfo(db *sql.DB) gin.HandlerFunc {
 			return
 		}
 
-		commentCount, err := mysql.Comments(qm.Where("song_info_id = ? AND deleted_at is null", one.SongInfoID)).Count(c.Request.Context(), db)
+		commentCount, err := models.Comments(qm.Where("song_info_id = ? AND deleted_at is null", one.SongInfoID)).Count(c.Request.Context(), db)
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
 			return
 		}
 
-		keepCount, err := mysql.KeepSongs(qm.Where("song_info_id = ? AND deleted_at is null", one.SongInfoID)).Count(c.Request.Context(), db)
+		keepCount, err := models.KeepSongs(qm.Where("song_info_id = ? AND deleted_at is null", one.SongInfoID)).Count(c.Request.Context(), db)
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
@@ -175,7 +175,7 @@ func GetLinkBySongInfoId(db *sql.DB) gin.HandlerFunc {
 
 func GetMelonLink(c *gin.Context, songInfoId string, db *sql.DB) string {
 	link := "https://www.melon.com/"
-	info := mysql.SongInfos(qm.Where("song_info_id = ?", songInfoId))
+	info := models.SongInfos(qm.Where("song_info_id = ?", songInfoId))
 	one, err := info.One(c.Request.Context(), db)
 	if err == nil && one.MelonSongID.Valid == true {
 		link = "https://www.melon.com/song/detail.htm?songId=" + one.MelonSongID.String

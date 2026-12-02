@@ -1,7 +1,7 @@
 package handler
 
 import (
-	"SingSong-Server/internal/db/mysql"
+	"SingSong-Server/internal/db/models"
 	"SingSong-Server/internal/pkg"
 	"database/sql"
 	"fmt"
@@ -66,7 +66,7 @@ func GetSongsFromPlaylistV2(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// Playlist정보 가져오기
-		m := mysql.KeepLists(qm.Where("member_id = ?", memberId))
+		m := models.KeepLists(qm.Where("member_id = ?", memberId))
 		playlistInfo, errors := m.One(c.Request.Context(), db)
 		if errors != nil {
 			pkg.SendToSentryWithStack(c, err)

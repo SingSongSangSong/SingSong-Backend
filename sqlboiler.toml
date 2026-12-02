@@ -1,5 +1,5 @@
-output   = "internal/db/mysql"
-pkgname  = "mysql"
+output   = "internal/db/models"
+pkgname  = "models"
 wipe     = true
 no-tests = true
 

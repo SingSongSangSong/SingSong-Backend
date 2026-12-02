@@ -1,7 +1,7 @@
 package handler
 
 import (
-	"SingSong-Server/internal/db/mysql"
+	"SingSong-Server/internal/db/models"
 	"SingSong-Server/internal/pkg"
 	"database/sql"
 	"fmt"
@@ -94,7 +94,7 @@ func GetKeepForStory(db *sql.DB) gin.HandlerFunc {
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - memberId not found", nil)
 			return
 		}
-		blacklists, err := mysql.Blacklists(qm.Where("blocker_member_id = ?", blockerId)).All(c.Request.Context(), db)
+		blacklists, err := models.Blacklists(qm.Where("blocker_member_id = ?", blockerId)).All(c.Request.Context(), db)
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
@@ -213,7 +213,7 @@ func GetKeepForStory(db *sql.DB) gin.HandlerFunc {
 
 		// KeepListLikeMap을 생성 (좋아요 여부를 저장하는 맵)
 		keepListLikeMap := make(map[int64]bool)
-		keepMemberLikes, err := mysql.KeepListLikes(
+		keepMemberLikes, err := models.KeepListLikes(
 			qm.Where("member_id = ?", blockerId),
 			qm.WhereIn("keep_list_id IN ?", int64SliceToInterface(keepListIds)...),
 		).All(c.Request.Context(), db)
@@ -227,10 +227,10 @@ func GetKeepForStory(db *sql.DB) gin.HandlerFunc {
 			keepListLikeMap[like.KeepListID] = true
 		}
 
-		songInfoList := make([]*mysql.SongInfo, 0)
+		songInfoList := make([]*models.SongInfo, 0)
 		// songInfoId로 곡 정보를 조회
 		if len(uniqueSongIds) > 0 {
-			songInfoList, err = mysql.SongInfos(
+			songInfoList, err = models.SongInfos(
 				qm.WhereIn("song_info_id IN ?", int64SliceToInterface(uniqueSongIds)...),
 			).All(c.Request.Context(), db)
 			if err != nil {
@@ -345,7 +345,7 @@ func KeepListLike(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// 좋아요 상태 변경 함수
-		changeLikeStatus := func(keepList *mysql.KeepList, delta int) error {
+		changeLikeStatus := func(keepList *models.KeepList, delta int) error {
 			if keepList.Likes.Valid {
 				keepList.Likes.Int += delta
 			} else {
@@ -356,7 +356,7 @@ func KeepListLike(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// 이미 좋아요를 눌렀는지 확인
-		keepListLikes, err := mysql.KeepListLikes(
+		keepListLikes, err := models.KeepListLikes(
 			qm.Where("member_id = ? AND keep_list_id = ? AND deleted_at IS NULL", memberId.(int64), keepListId),
 		).One(c.Request.Context(), db)
 
@@ -370,7 +370,7 @@ func KeepListLike(db *sql.DB) gin.HandlerFunc {
 			}
 
 			// CommentTable에서 해당 CommentId의 LikeCount를 1 감소시킨다
-			keepList, err := mysql.KeepLists(
+			keepList, err := models.KeepLists(
 				qm.Where("keep_list_id = ?", keepListId),
 			).One(c.Request.Context(), db)
 			if err != nil {
@@ -390,7 +390,7 @@ func KeepListLike(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// keepList 좋아요 누르기
-		like := mysql.KeepListLike{MemberID: memberId.(int64), KeepListID: keepListId}
+		like := models.KeepListLike{MemberID: memberId.(int64), KeepListID: keepListId}
 		if err := like.Insert(c.Request.Context(), db, boil.Infer()); err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
@@ -398,7 +398,7 @@ func KeepListLike(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// CommentTable에서 해당 CommentId의 LikeCount를 1 증가시킨다
-		keepList, err := mysql.KeepLists(
+		keepList, err := models.KeepLists(
 			qm.Where("keep_list_id = ?", keepListId),
 		).One(c.Request.Context(), db)
 		if err != nil {
@@ -470,7 +470,7 @@ func GetSongsFromKeepInStory(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// KeepList정보 가져오기
-		m := mysql.KeepLists(qm.Where("keep_list_id = ?", keepListId))
+		m := models.KeepLists(qm.Where("keep_list_id = ?", keepListId))
 		playlistInfo, errors := m.One(c.Request.Context(), db)
 		if errors != nil {
 			pkg.SendToSentryWithStack(c, errors)
@@ -478,7 +478,7 @@ func GetSongsFromKeepInStory(db *sql.DB) gin.HandlerFunc {
 			return
 		}
 
-		result := mysql.KeepSongs(qm.Where("keep_list_id = ? AND deleted_at IS NULL", playlistInfo.KeepListID))
+		result := models.KeepSongs(qm.Where("keep_list_id = ? AND deleted_at IS NULL", playlistInfo.KeepListID))
 		all, err2 := result.All(c.Request.Context(), db)
 		if err2 != nil {
 			pkg.SendToSentryWithStack(c, err2)
@@ -492,7 +492,7 @@ func GetSongsFromKeepInStory(db *sql.DB) gin.HandlerFunc {
 			songInfoIds[i] = v.SongInfoID
 		}
 		// songInfoIds로 SongInfos를 한번에 가져오기
-		allSongInfos, err := mysql.SongInfos(qm.WhereIn("song_info_id IN ?", int64SliceToInterface(songInfoIds)...)).All(c.Request.Context(), db)
+		allSongInfos, err := models.SongInfos(qm.WhereIn("song_info_id IN ?", int64SliceToInterface(songInfoIds)...)).All(c.Request.Context(), db)
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
@@ -518,7 +518,7 @@ func GetSongsFromKeepInStory(db *sql.DB) gin.HandlerFunc {
 			}
 		}
 		// 좋아요 여부 확인
-		_, err = mysql.KeepListLikes(
+		_, err = models.KeepListLikes(
 			qm.Where("member_id = ? AND keep_list_id = ? AND deleted_at IS NULL", memberId, playlistInfo.KeepListID),
 		).One(c.Request.Context(), db)
 		if err == sql.ErrNoRows {
@@ -587,7 +587,7 @@ func SubscribeKeep(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// 이미 구독했는지 확인
-		keepListSubscribes, err := mysql.KeepListSubscribes(
+		keepListSubscribes, err := models.KeepListSubscribes(
 			qm.Where("member_id = ? AND keep_list_id = ? AND deleted_at IS NULL", memberIdInt, keepListId),
 		).One(c.Request.Context(), db)
 		if err == nil {
@@ -603,7 +603,7 @@ func SubscribeKeep(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// 구독하지 않은 경우 구독한다
-		subscribe := mysql.KeepListSubscribe{MemberID: memberIdInt, KeepListID: keepListId}
+		subscribe := models.KeepListSubscribe{MemberID: memberIdInt, KeepListID: keepListId}
 		if err := subscribe.Insert(c.Request.Context(), db, boil.Infer()); err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
@@ -640,7 +640,7 @@ func GetSubscribedKeeps(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// 구독한 플레이리스트 정보 가져오기
-		subscribedKeeps, err := mysql.KeepListSubscribes(
+		subscribedKeeps, err := models.KeepListSubscribes(
 			qm.Where("member_id = ? AND deleted_at IS NULL", memberId),
 		).All(c.Request.Context(), db)
 		if err != nil {
@@ -656,7 +656,7 @@ func GetSubscribedKeeps(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// KeepList정보 가져오기
-		m := mysql.KeepLists(
+		m := models.KeepLists(
 			qm.WhereIn("keep_list_id In ?", int64SliceToInterface(subscribedKeepListIds)...),
 		)
 		playlistInfo, errors := m.All(c.Request.Context(), db)

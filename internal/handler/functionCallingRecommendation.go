@@ -1,7 +1,7 @@
 package handler
 
 import (
-	"SingSong-Server/internal/db/mysql"
+	"SingSong-Server/internal/db/models"
 	"SingSong-Server/internal/pkg"
 	pb "SingSong-Server/proto/functionCallingRecommend"
 	"context"
@@ -94,7 +94,7 @@ func FunctionCallingRecommedation(db *sql.DB) gin.HandlerFunc {
 		}
 
 		go func() {
-			llmSearch := mysql.LLMSearchLog{MemberID: memberIdInt, SearchText: llmRequest.UserInput}
+			llmSearch := models.LLMSearchLog{MemberID: memberIdInt, SearchText: llmRequest.UserInput}
 			err = llmSearch.Insert(c.Request.Context(), db, boil.Infer())
 			if err != nil {
 				log.Printf("Error inserting LLM Search Log: %v", err)
@@ -130,7 +130,7 @@ func FunctionCallingRecommedation(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// MelonSongId 가져오기
-		songInfos, err := mysql.SongInfos(qm.WhereIn("song_info_id IN ?", songInfoInterface...)).All(c.Request.Context(), db)
+		songInfos, err := models.SongInfos(qm.WhereIn("song_info_id IN ?", songInfoInterface...)).All(c.Request.Context(), db)
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
@@ -138,12 +138,12 @@ func FunctionCallingRecommedation(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// Song정보를 저장하는 맵 생성
-		songInfoMap := make(map[int64]*mysql.SongInfo)
+		songInfoMap := make(map[int64]*models.SongInfo)
 		for _, songInfo := range songInfos {
 			songInfoMap[songInfo.SongInfoID] = songInfo
 		}
 
-		keepList, err := mysql.KeepLists(
+		keepList, err := models.KeepLists(
 			qm.Where("member_id = ?", memberIdInt),
 		).One(c.Request.Context(), db)
 		if err != nil {
@@ -152,7 +152,7 @@ func FunctionCallingRecommedation(db *sql.DB) gin.HandlerFunc {
 			return
 		}
 
-		keepSongs, err := mysql.KeepSongs(
+		keepSongs, err := models.KeepSongs(
 			qm.Where("keep_list_id = ?", keepList.KeepListID),
 		).All(c.Request.Context(), db)
 		if err != nil {

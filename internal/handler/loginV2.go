@@ -1,7 +1,7 @@
 package handler
 
 import (
-	"SingSong-Server/internal/db/mysql"
+	"SingSong-Server/internal/db/models"
 	"SingSong-Server/internal/pkg"
 	"database/sql"
 	"encoding/json"
@@ -92,7 +92,7 @@ func LoginV2(rdb *redis.Client, db *sql.DB) func(c *gin.Context) {
 		}
 
 		// email+Provider db에 있는지 확인
-		m, err := mysql.Members(qm.Where("email = ? AND provider = ? AND deleted_at is null", payload.Email, loginRequest.Provider)).One(c.Request.Context(), db)
+		m, err := models.Members(qm.Where("email = ? AND provider = ? AND deleted_at is null", payload.Email, loginRequest.Provider)).One(c.Request.Context(), db)
 		if err != nil {
 			// DB에 없는 경우 - 회원가입
 			m, err = joinV2(c, payload, loginRequest, m, db)
@@ -180,9 +180,9 @@ func LoginV2ExtraInfoRequired(db *sql.DB) func(c *gin.Context) {
 		}
 
 		// soft delete
-		_, err = mysql.Members(
+		_, err = models.Members(
 			qm.Where("member_id = ?", memberId), qm.And("deleted_at IS NULL"),
-		).UpdateAll(c.Request.Context(), db, mysql.M{"birthyear": null.IntFrom(birthYearInt), "gender": null.StringFrom(loginExtraInfoRequest.Gender)})
+		).UpdateAll(c.Request.Context(), db, models.M{"birthyear": null.IntFrom(birthYearInt), "gender": null.StringFrom(loginExtraInfoRequest.Gender)})
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
@@ -193,11 +193,11 @@ func LoginV2ExtraInfoRequired(db *sql.DB) func(c *gin.Context) {
 	}
 }
 
-func joinV2(c *gin.Context, payload *Claims, loginRequest *LoginV2Request, m *mysql.Member, db *sql.DB) (*mysql.Member, error) {
+func joinV2(c *gin.Context, payload *Claims, loginRequest *LoginV2Request, m *models.Member, db *sql.DB) (*models.Member, error) {
 	// 랜덤 닉네임
 	nickname := generateRandomNickname()
 	nullNickname := null.StringFrom(nickname)
-	m = &mysql.Member{Provider: loginRequest.Provider, Email: payload.Email, Nickname: nullNickname}
+	m = &models.Member{Provider: loginRequest.Provider, Email: payload.Email, Nickname: nullNickname}
 	err := m.Insert(c.Request.Context(), db, boil.Infer())
 	if err != nil {
 		return nil, errors.Wrap(fmt.Errorf("error inserting member %s", err.Error()), "최초 에러 발생 지점")

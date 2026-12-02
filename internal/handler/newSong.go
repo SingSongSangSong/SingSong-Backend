@@ -1,7 +1,7 @@
 package handler
 
 import (
-	"SingSong-Server/internal/db/mysql"
+	"SingSong-Server/internal/db/models"
 	"SingSong-Server/internal/pkg"
 	"database/sql"
 	"fmt"
@@ -75,7 +75,7 @@ func ListNewSongs(db *sql.DB) gin.HandlerFunc {
 
 		// 페이징 처리된 신곡 가져오기
 		// 1. 페이징 처리된 신곡 가져오기 (메인 쿼리)
-		songInfos, err := mysql.SongInfos(
+		songInfos, err := models.SongInfos(
 			qm.Where("song_info_id < ?", cursorInt),
 			qm.And("created_at >= now() - interval '1 month'"),
 			qm.OrderBy("song_info_id DESC"),
@@ -111,7 +111,7 @@ func ListNewSongs(db *sql.DB) gin.HandlerFunc {
 		// Keep 여부 조회
 		go func() {
 			defer wg.Done()
-			keepLists, err := mysql.KeepLists(qm.Where("member_id = ?", memberId)).All(c, db)
+			keepLists, err := models.KeepLists(qm.Where("member_id = ?", memberId)).All(c, db)
 			if err != nil {
 				errChan <- err
 				return
@@ -122,7 +122,7 @@ func ListNewSongs(db *sql.DB) gin.HandlerFunc {
 				keepListIDs[i] = v.KeepListID
 			}
 
-			keepSongs, err := mysql.KeepSongs(
+			keepSongs, err := models.KeepSongs(
 				qm.WhereIn("keep_list_id = ?", keepListIDs...),
 				qm.AndIn("song_info_id IN ?", songInfoIDs...),
 			).All(c, db)
@@ -139,7 +139,7 @@ func ListNewSongs(db *sql.DB) gin.HandlerFunc {
 		// 댓글 수 조회
 		go func() {
 			defer wg.Done()
-			commentsCounts, err := mysql.Comments(
+			commentsCounts, err := models.Comments(
 				qm.WhereIn("song_info_id IN ?", songInfoIDs...),
 				qm.And("deleted_at IS NULL"),
 			).All(c, db)
@@ -156,7 +156,7 @@ func ListNewSongs(db *sql.DB) gin.HandlerFunc {
 		// Keep 개수 조회
 		go func() {
 			defer wg.Done()
-			keepCounts, err := mysql.KeepSongs(
+			keepCounts, err := models.KeepSongs(
 				qm.WhereIn("song_info_id IN ?", songInfoIDs...),
 				qm.And("deleted_at IS NULL"),
 			).All(c, db)

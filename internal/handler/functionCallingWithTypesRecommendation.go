@@ -1,7 +1,7 @@
 package handler
 
 import (
-	"SingSong-Server/internal/db/mysql"
+	"SingSong-Server/internal/db/models"
 	"SingSong-Server/internal/pkg"
 	pb "SingSong-Server/proto/functionCallingWithTypes"
 	"context"
@@ -96,7 +96,7 @@ func FunctionCallingWithTypesRecommedation(db *sql.DB) gin.HandlerFunc {
 		}
 
 		go func() {
-			llmSearch := mysql.LLMSearchLog{MemberID: memberIdInt, SearchText: llmRequest.UserInput}
+			llmSearch := models.LLMSearchLog{MemberID: memberIdInt, SearchText: llmRequest.UserInput}
 			err = llmSearch.Insert(c.Request.Context(), db, boil.Infer())
 			if err != nil {
 				log.Printf("Error inserting LLM Search Log: %v", err)
@@ -140,7 +140,7 @@ func FunctionCallingWithTypesRecommedation(db *sql.DB) gin.HandlerFunc {
 			songInfoInterface[i] = v
 		}
 
-		keepList, err := mysql.KeepLists(
+		keepList, err := models.KeepLists(
 			qm.Where("member_id = ?", memberIdInt),
 		).One(c.Request.Context(), db)
 		if err != nil {
@@ -149,7 +149,7 @@ func FunctionCallingWithTypesRecommedation(db *sql.DB) gin.HandlerFunc {
 			return
 		}
 
-		keepSongs, err := mysql.KeepSongs(
+		keepSongs, err := models.KeepSongs(
 			qm.Where("keep_list_id = ?", keepList.KeepListID),
 		).All(c.Request.Context(), db)
 		if err != nil {

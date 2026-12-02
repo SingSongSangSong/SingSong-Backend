@@ -1,7 +1,7 @@
 package handler
 
 import (
-	"SingSong-Server/internal/db/mysql"
+	"SingSong-Server/internal/db/models"
 	"SingSong-Server/internal/pkg"
 	"database/sql"
 	"github.com/gin-gonic/gin"
@@ -67,7 +67,7 @@ func GetCommentsOnSongV2(db *sql.DB) gin.HandlerFunc {
 			return
 		}
 
-		blacklists, err := mysql.Blacklists(qm.Where("blocker_member_id = ?", blockerId)).All(c.Request.Context(), db)
+		blacklists, err := models.Blacklists(qm.Where("blocker_member_id = ?", blockerId)).All(c.Request.Context(), db)
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
@@ -87,8 +87,8 @@ func GetCommentsOnSongV2(db *sql.DB) gin.HandlerFunc {
 			cursorCondition = "comment.comment_id > ?"
 		}
 
-		comments, err := mysql.Comments(
-			qm.Load(mysql.CommentRels.Member),
+		comments, err := models.Comments(
+			qm.Load(models.CommentRels.Member),
 			qm.Where("comment.song_info_id = ? AND comment.deleted_at IS NULL", songId),
 			qm.WhereNotIn("comment.member_id NOT IN ?", blockedMemberIds...),
 			qm.And(cursorCondition, cursorInt),
@@ -97,7 +97,7 @@ func GetCommentsOnSongV2(db *sql.DB) gin.HandlerFunc {
 			qm.Limit(sizeInt),
 		).All(c.Request.Context(), db)
 
-		commentCount, err := mysql.Comments(
+		commentCount, err := models.Comments(
 			qm.Where("comment.song_info_id = ? AND comment.deleted_at IS NULL", songId),
 		).Count(c.Request.Context(), db)
 		if err != nil {
@@ -126,7 +126,7 @@ func GetCommentsOnSongV2(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// 해당 song_id와 member_id에 대한 모든 좋아요를 가져오기
-		likes, err := mysql.CommentLikes(
+		likes, err := models.CommentLikes(
 			qm.WhereIn("comment_id IN ?", commentIDs...),
 			qm.And("member_id = ?", blockerId),
 			qm.And("deleted_at is null"),
@@ -145,7 +145,7 @@ func GetCommentsOnSongV2(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// 모든 댓글의 RecommentsCount를 한 번에 조회
-		recomments, err := mysql.Comments(
+		recomments, err := models.Comments(
 			qm.WhereIn("parent_comment_id IN ?", commentIDs...),
 			qm.WhereNotIn("comment.member_id not IN ?", blockedMemberIds...),
 		).All(c.Request.Context(), db)

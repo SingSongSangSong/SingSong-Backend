@@ -1,7 +1,7 @@
 package handler
 
 import (
-	"SingSong-Server/internal/db/mysql"
+	"SingSong-Server/internal/db/models"
 	"SingSong-Server/internal/pkg"
 	"database/sql"
 	"github.com/gin-gonic/gin"
@@ -38,7 +38,7 @@ func GetMemberInfo(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// Get member info
-		member, err := mysql.Members(qm.Where("member_id = ?", memberId)).One(c.Request.Context(), db)
+		member, err := models.Members(qm.Where("member_id = ?", memberId)).One(c.Request.Context(), db)
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
@@ -88,9 +88,9 @@ func UpdateNickname(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// soft delete
-		_, err := mysql.Members(
+		_, err := models.Members(
 			qm.Where("member_id = ?", memberId), qm.And("deleted_at IS NULL"),
-		).UpdateAll(c.Request.Context(), db, mysql.M{"nickname": null.StringFrom(updateNicknameRequest.Nickname)})
+		).UpdateAll(c.Request.Context(), db, models.M{"nickname": null.StringFrom(updateNicknameRequest.Nickname)})
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
@@ -137,8 +137,8 @@ func Withdraw(db *sql.DB, redis *redis.Client) gin.HandlerFunc {
 		go InvalidateAllDeviceTokens(db, memberId.(int64))
 
 		// Delete member
-		_, err := mysql.Members(qm.Where("member_id = ? AND deleted_at is null", memberId)).
-			UpdateAll(c.Request.Context(), db, mysql.M{
+		_, err := models.Members(qm.Where("member_id = ? AND deleted_at is null", memberId)).
+			UpdateAll(c.Request.Context(), db, models.M{
 				"deleted_at": time.Now(),
 				"nickname":   "(알수없음)",
 			})

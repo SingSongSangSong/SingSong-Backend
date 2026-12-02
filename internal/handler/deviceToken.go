@@ -1,7 +1,7 @@
 package handler
 
 import (
-	"SingSong-Server/internal/db/mysql"
+	"SingSong-Server/internal/db/models"
 	"context"
 	"database/sql"
 	"github.com/volatiletech/null/v8"
@@ -16,7 +16,7 @@ func ActivateDeviceToken(db *sql.DB, deviceToken string, memberId int64) {
 		return
 	}
 	ctx := context.Background()
-	exists, err := mysql.MemberDeviceTokens(
+	exists, err := models.MemberDeviceTokens(
 		qm.Where("member_id = ?", memberId),
 		qm.And("device_token = ?", deviceToken),
 	).Exists(ctx, db)
@@ -25,10 +25,10 @@ func ActivateDeviceToken(db *sql.DB, deviceToken string, memberId int64) {
 	}
 	if exists {
 		// activate하게 만들기
-		_, err := mysql.MemberDeviceTokens(
+		_, err := models.MemberDeviceTokens(
 			qm.Where("member_id = ?", memberId),
 			qm.And("device_token = ?", deviceToken),
-		).UpdateAll(ctx, db, mysql.M{
+		).UpdateAll(ctx, db, models.M{
 			"is_activate": null.BoolFrom(true),
 		})
 		if err != nil {
@@ -36,7 +36,7 @@ func ActivateDeviceToken(db *sql.DB, deviceToken string, memberId int64) {
 			return
 		}
 	} else {
-		token := mysql.MemberDeviceToken{MemberID: memberId, DeviceToken: deviceToken, IsActivate: null.BoolFrom(true)}
+		token := models.MemberDeviceToken{MemberID: memberId, DeviceToken: deviceToken, IsActivate: null.BoolFrom(true)}
 		err := token.Insert(ctx, db, boil.Infer())
 		if err != nil {
 			log.Printf("error - %s", err.Error())
@@ -47,9 +47,9 @@ func ActivateDeviceToken(db *sql.DB, deviceToken string, memberId int64) {
 
 func InvalidateAllDeviceTokens(db *sql.DB, memberId int64) {
 	ctx := context.Background()
-	rowsAffected, err := mysql.MemberDeviceTokens(
+	rowsAffected, err := models.MemberDeviceTokens(
 		qm.Where("member_id = ?", memberId),
-	).UpdateAll(ctx, db, mysql.M{
+	).UpdateAll(ctx, db, models.M{
 		"is_activate": null.BoolFrom(false),
 		"deleted_at":  null.TimeFrom(time.Now()),
 	})
