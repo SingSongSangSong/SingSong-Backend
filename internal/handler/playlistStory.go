@@ -100,30 +100,28 @@ func GetKeepForStory(db *sql.DB) gin.HandlerFunc {
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
 			return
 		}
-		blockedMemberIds := make([]interface{}, 0, len(blacklists))
-		// blockedMemberIds가 빈 슬라이스가 아닐 경우 쿼리에서 사용하기 위해 변환
-		if len(blacklists) > 0 {
-			for _, blacklist := range blacklists {
-				blockedMemberIds = append(blockedMemberIds, blacklist.BlockedMemberID)
-			}
+		blockedMemberIds := make([]int64, 0, len(blacklists))
+		for _, blacklist := range blacklists {
+			blockedMemberIds = append(blockedMemberIds, blacklist.BlockedMemberID)
 		}
 
-		// 기본 orderBy 및 cursorCondition 설정
-		orderBy := "kl.updated_at DESC, kl.keep_list_id DESC"
-		cursorCondition := "kl.keep_list_id < ?"
-		cursorValue := cursorInt
+		// 기본 orderBy 및 cursorCondition 설정 (바깥 쿼리 컬럼 기준)
+		orderBy := "updated_at DESC, keep_list_id DESC"
+		cursorCondition := "kl.keep_list_id < $2"
 
 		// filter 조건에 따른 orderBy와 cursorCondition 설정
 		if filter == "old" {
-			orderBy = "kl.updated_at ASC, kl.keep_list_id ASC"
-			cursorCondition = "kl.keep_list_id > ?"
+			orderBy = "updated_at ASC, keep_list_id ASC"
+			cursorCondition = "kl.keep_list_id > $2"
 		} else if filter == "like" {
-			orderBy = "kl.likes DESC, kl.updated_at DESC, kl.keep_list_id DESC"
-			cursorCondition = "kl.keep_list_id < ?"
+			orderBy = "likes DESC, updated_at DESC, keep_list_id DESC"
 		}
 
-		// 기본 SQL 쿼리 생성 각 KeepList별로 최근에 추가한 노래 4개만 보여주기
+		// 각 KeepList별로 최근에 추가한 노래 4개만 보여주기. PostgreSQL은 HAVING에서 별칭을 못 쓰므로 바깥 쿼리에서 거른다.
+		// $1: 차단 회원 배열(빈 배열이면 조건이 항상 참), $2: cursor, $3: size
 		query := `
+			SELECT keep_list_id, keep_name, member_id, nickname, likes, updated_at, song_info_ids, song_count
+			FROM (
 				SELECT 
 					kl.keep_list_id, 
 					kl.keep_name, 
@@ -132,47 +130,34 @@ func GetKeepForStory(db *sql.DB) gin.HandlerFunc {
 					kl.likes, 
 					kl.updated_at, 
 					(
-						SELECT GROUP_CONCAT(sub.song_info_id)
+						SELECT string_agg(sub.song_info_id::text, ',' ORDER BY sub.created_at DESC)
 						FROM (
-							SELECT ks2.song_info_id
+							SELECT ks2.song_info_id, ks2.created_at
 							FROM keep_song AS ks2
 							WHERE ks2.keep_list_id = kl.keep_list_id AND ks2.deleted_at IS NULL
 							ORDER BY ks2.created_at DESC
 							LIMIT 4
 						) AS sub
-					) AS songInfoIds,
+					) AS song_info_ids,
 					(
 						SELECT COUNT(ks3.song_info_id)
 						FROM keep_song AS ks3
 						WHERE ks3.keep_list_id = kl.keep_list_id AND ks3.deleted_at IS NULL
-					) AS songCount
+					) AS song_count
 				FROM 
 					keep_list AS kl
 				LEFT JOIN 
 					member AS m ON kl.member_id = m.member_id
 				WHERE 
 					kl.keep_name NOT LIKE '%Anonymous의 플레이리스트%' AND kl.deleted_at IS NULL
-			`
-
-		// 블록된 회원 제외 조건 추가
-		if len(blockedMemberIds) > 0 {
-			query += "AND kl.member_id NOT IN (?) "
-		}
-
-		// cursor 조건 추가
-		query += "AND " + cursorCondition + " "
-
-		// group by 및 order by, limit 추가
-		query += `HAVING songCount >= 3 ORDER BY ` + orderBy + " LIMIT ?"
-
-		// SQL 쿼리 실행을 위한 파라미터 준비
-		args := []interface{}{cursorValue, sizeInt}
-		if len(blockedMemberIds) > 0 {
-			args = append(blockedMemberIds, args...)
-		}
+					AND kl.member_id <> ALL($1::bigint[])
+					AND ` + cursorCondition + `
+			) AS t
+			WHERE song_count >= 3
+			ORDER BY ` + orderBy + ` LIMIT $3`
 
 		// Query를 통해 SQL 실행
-		rows, err := db.Query(query, args...)
+		rows, err := db.Query(query, blockedMemberIds, cursorInt, sizeInt)
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)

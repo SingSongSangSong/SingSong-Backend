@@ -218,7 +218,7 @@ func SaveNotificationHistory(db *sql.DB, notificationMessage NotificationMessage
 			string(notificationMessage.ScreenType),
 			notificationMessage.ScreenTypeId,
 		)
-		placeholders[i] = "(?, ?, ?, ?, ?, false)"
+		placeholders[i] = fmt.Sprintf("($%d, $%d, $%d, $%d, $%d, false)", i*5+1, i*5+2, i*5+3, i*5+4, i*5+5)
 	}
 
 	query := fmt.Sprintf(`

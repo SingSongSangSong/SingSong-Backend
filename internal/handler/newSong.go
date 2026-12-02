@@ -77,7 +77,7 @@ func ListNewSongs(db *sql.DB) gin.HandlerFunc {
 		// 1. 페이징 처리된 신곡 가져오기 (메인 쿼리)
 		songInfos, err := mysql.SongInfos(
 			qm.Where("song_info_id < ?", cursorInt),
-			qm.And("created_at >= DATE_SUB(NOW(), INTERVAL 1 MONTH)"),
+			qm.And("created_at >= now() - interval '1 month'"),
 			qm.OrderBy("song_info_id DESC"),
 			qm.Limit(sizeInt),
 		).All(c, db)

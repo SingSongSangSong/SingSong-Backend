@@ -13,7 +13,6 @@ import (
 	"google.golang.org/grpc"
 	"log"
 	"net/http"
-	"strings"
 )
 
 type FunctionCallingDetailResponse struct {
@@ -161,20 +160,17 @@ func FunctionCallingRecommedation(db *sql.DB) gin.HandlerFunc {
 			keepSongMap[keepSong.SongInfoID] = true
 		}
 
-		// songInfoInterface 배열을 "?, ?, ?" 형식으로 변환
-		inClause := strings.TrimSuffix(strings.Repeat("?,", len(songInfoInterface)), ",")
-
 		// 쿼리 작성 (KeepCount)
-		keepCountQuery := fmt.Sprintf(`
+		keepCountQuery := `
 			SELECT keep_song.song_info_id, COUNT(keep_song.keep_song_id) AS song_count
 			FROM keep_song
-			WHERE keep_song.song_info_id IN (%s)
+			WHERE keep_song.song_info_id = ANY($1)
 			AND keep_song.deleted_at IS NULL
 			GROUP BY keep_song.song_info_id
-		`, inClause)
+		`
 
 		// 쿼리 실행 (KeepCount)
-		rows, err := db.QueryContext(c.Request.Context(), keepCountQuery, songInfoInterface...)
+		rows, err := db.QueryContext(c.Request.Context(), keepCountQuery, songInfoIds)
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
@@ -196,16 +192,16 @@ func FunctionCallingRecommedation(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// commentCount Query 작성
-		commentCountQuery := fmt.Sprintf(`
+		commentCountQuery := `
 			SELECT comment.song_info_id, COUNT(comment_id) AS comment_count
 			FROM comment
-			WHERE comment.song_info_id IN (%s)
+			WHERE comment.song_info_id = ANY($1)
 			AND comment.deleted_at IS NULL
 			GROUP BY comment.song_info_id
-		`, inClause)
+		`
 
 		// 쿼리 실행 (CommentCount)
-		commentRows, err := db.QueryContext(c.Request.Context(), commentCountQuery, songInfoInterface...)
+		commentRows, err := db.QueryContext(c.Request.Context(), commentCountQuery, songInfoIds)
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)

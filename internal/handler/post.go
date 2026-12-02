@@ -127,7 +127,7 @@ func CreatePost(db *sql.DB) gin.HandlerFunc {
 		query := "INSERT INTO post_song (post_id, song_info_id) VALUES "
 		var values []interface{}
 		for _, songInfoID := range postRequest.SongInfoIds {
-			query += "(?, ?),"
+			query += fmt.Sprintf("($%d, $%d),", len(values)+1, len(values)+2)
 			values = append(values, post.PostID, songInfoID)
 		}
 

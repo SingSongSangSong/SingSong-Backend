@@ -118,7 +118,7 @@ func CommentOnPost(db *sql.DB, firebaseApp *firebase.App) gin.HandlerFunc {
 			query := "INSERT INTO post_comment_song (post_comment_id, song_info_id) VALUES "
 			var values []interface{}
 			for _, songInfoID := range commentRequest.SongInfoIds {
-				query += "(?, ?),"
+				query += fmt.Sprintf("($%d, $%d),", len(values)+1, len(values)+2)
 				values = append(values, postComment.PostCommentID, songInfoID)
 			}
 
@@ -245,7 +245,7 @@ func GetCommentOnPost(db *sql.DB) gin.HandlerFunc {
 			SELECT post_comment.*,
 			   member.nickname as nickname,
 			   COUNT(replies.post_comment_id) AS reply_count,
-			   GROUP_CONCAT(comment_song.song_info_id) AS song_info_ids
+			   string_agg(comment_song.song_info_id::text, ',') AS song_info_ids
 			FROM post_comment
 			LEFT JOIN member ON member.member_id = post_comment.member_id
 			LEFT JOIN post_comment AS replies 
@@ -253,14 +253,14 @@ func GetCommentOnPost(db *sql.DB) gin.HandlerFunc {
 				AND replies.is_recomment = true
 			    AND replies.deleted_at IS NULL
 			LEFT JOIN post_comment_song AS comment_song ON post_comment.post_comment_id = comment_song.post_comment_id
-			WHERE post_comment.post_id = ? 
+			WHERE post_comment.post_id = $1 
 				AND post_comment.deleted_at IS NULL 
 				AND post_comment.is_recomment = FALSE
-				AND post_comment.post_comment_id > ?
+				AND post_comment.post_comment_id > $2
 				AND post_comment.member_id NOT IN (%s) -- 블록된 사용자 제외
-			GROUP BY post_comment.post_comment_id
+			GROUP BY post_comment.post_comment_id, member.nickname
 			ORDER BY post_comment.created_at ASC
-			LIMIT ?
+			LIMIT $3
 		`, blockedMemberIdsPlaceholder)
 
 		// Query 실행
