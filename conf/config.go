@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"github.com/XSAM/otelsql"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/joho/godotenv"
 	"github.com/milvus-io/milvus-sdk-go/v2/client"
 	"github.com/pinecone-io/go-pinecone/pinecone"
@@ -29,6 +30,7 @@ import (
 	"log"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -68,10 +70,9 @@ type VectorDBConfig struct {
 }
 
 const (
-	LocalMode          = "local"
-	TestMode           = "test"
-	ProductionMode     = "prod"
-	DatadogServiceName = "singsong-golang"
+	LocalMode      = "local"
+	TestMode       = "test"
+	ProductionMode = "prod"
 )
 
 var (
@@ -119,11 +120,7 @@ func init() {
 		JWT_REFRESH_VALIDITY_SECONDS: os.Getenv("JWT_REFRESH_VALIDITY_SECONDS"),
 	}
 
-	dimensionStr := os.Getenv("MILVUS_DIMENSION")
-	dimension, err := strconv.Atoi(dimensionStr)
-	if err != nil {
-		log.Fatalf("Failed to convert MILVUS_DIMENSION to int: %v", err)
-	}
+	dimension, _ := strconv.Atoi(os.Getenv("MILVUS_DIMENSION")) // 미설정이면 0
 
 	VectorDBConfigInstance = &VectorDBConfig{
 		MILVUS_HOST:        os.Getenv("MILVUS_HOST"),
@@ -138,7 +135,7 @@ func init() {
 			if addr := os.Getenv("GRPC_ADDR"); addr != "" {
 				return addr
 			}
-			return "singsong-python" // 기본값
+			return "" // 빈 값 = AI 서버 없음
 		}(),
 	}
 
@@ -147,32 +144,40 @@ func init() {
 	}
 }
 
+// PostgresDSN builds a libpq key=value DSN from DB_* env vars.
+func PostgresDSN() string {
+	q := func(v string) string {
+		return "'" + strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(v) + "'"
+	}
+	sslmode := os.Getenv("DB_SSLMODE")
+	if sslmode == "" {
+		sslmode = "disable"
+	}
+	return fmt.Sprintf("host=%s port=%s user=%s password=%s dbname=%s sslmode=%s timezone=Asia/Seoul",
+		q(os.Getenv("DB_HOST")), q(os.Getenv("DB_PORT")), q(os.Getenv("DB_USER")), q(os.Getenv("DB_PASSWORD")), q(os.Getenv("DB_NAME")), q(sslmode))
+}
+
+// RedisDB reads REDIS_DB; missing or non-numeric means 0.
+func RedisDB() int {
+	n, _ := strconv.Atoi(os.Getenv("REDIS_DB"))
+	return n
+}
+
 func SetupConfig(ctx context.Context, db **sql.DB, rdb **redis.Client, idxConnection **pinecone.IndexConnection, milvusClient *client.Client, firebaseApp **firebase.App, s3Client **s3.Client) {
 	var err error
 
-	//sqltrace.Register("mysql", &mysql.MySQLDriver{}, sqltrace.WithServiceName("singsong-mysql"))
-	//*db, err = sqltrace.Open("mysql", dsn)
-	//if err != nil {
-	//	log.Fatalf("Mysql 연결 실패: %v", err)
-	//}
-	//if err := (*db).Ping(); err != nil {
-	//	log.Fatalf("Mysql ping 실패: %v", err)
-	//}
-
-	// MySQL 연결 설정
-	dsn := fmt.Sprintf("%s:%s@tcp(%s:%s)/%s?charset=utf8mb4&parseTime=True&loc=Local",
-		os.Getenv("DB_USER"), os.Getenv("DB_PASSWORD"), os.Getenv("DB_HOST"), os.Getenv("DB_PORT"), os.Getenv("DB_NAME"))
+	dsn := PostgresDSN()
 
 	// OpenTelemetry attributes for the database connection
 	attrs := []attribute.KeyValue{
-		semconv.DBSystemNameMySQL,
+		semconv.DBSystemNamePostgreSQL,
 		semconv.DBNamespace(os.Getenv("DB_NAME")),
 		semconv.DBClientConnectionPoolName("main-pool"),
 	}
 
-	log.Printf("Connecting to MySQL database at %s:%s with user %s", os.Getenv("DB_HOST"), os.Getenv("DB_PORT"), os.Getenv("DB_USER"))
+	log.Printf("Connecting to PostgreSQL database at %s:%s with user %s", os.Getenv("DB_HOST"), os.Getenv("DB_PORT"), os.Getenv("DB_USER"))
 	// Open DB with OpenTelemetry instrumentation
-	*db, err = otelsql.Open("mysql", dsn,
+	*db, err = otelsql.Open("pgx", dsn,
 		otelsql.WithAttributes(attrs...),
 		otelsql.WithSpanOptions(otelsql.SpanOptions{
 			Ping:           true,
@@ -183,20 +188,20 @@ func SetupConfig(ctx context.Context, db **sql.DB, rdb **redis.Client, idxConnec
 		otelsql.WithMeterProvider(otel.GetMeterProvider()),
 	)
 	if err != nil {
-		log.Fatalf("MySQL 연결 실패: %v", err)
+		log.Fatalf("PostgreSQL 연결 실패: %v", err)
 	}
 
-	log.Printf("Connected to MySQL database at %s:%s with user %s", os.Getenv("DB_HOST"), os.Getenv("DB_PORT"), os.Getenv("DB_USER"))
-	log.Printf("Registering DB stats metrics for MySQL database at %s:%s with user %s", os.Getenv("DB_HOST"), os.Getenv("DB_PORT"), os.Getenv("DB_USER"))
+	log.Printf("Connected to PostgreSQL database at %s:%s with user %s", os.Getenv("DB_HOST"), os.Getenv("DB_PORT"), os.Getenv("DB_USER"))
+	log.Printf("Registering DB stats metrics for PostgreSQL database at %s:%s with user %s", os.Getenv("DB_HOST"), os.Getenv("DB_PORT"), os.Getenv("DB_USER"))
 	// Register DB stats to meter
 	err = otelsql.RegisterDBStatsMetrics(*db, otelsql.WithAttributes(attrs...))
 	if err != nil {
-		log.Fatalf("MySQL metrics 등록 실패: %v", err)
+		log.Fatalf("PostgreSQL metrics 등록 실패: %v", err)
 	}
 
 	// Verify connection
 	if err := (*db).Ping(); err != nil {
-		log.Fatalf("MySQL ping 실패: %v", err)
+		log.Fatalf("PostgreSQL ping 실패: %v", err)
 	}
 
 	log.Printf("Trying to connect to Redis at %s:%s", os.Getenv("REDIS_ADDR"), os.Getenv("REDIS_PORT"))
@@ -205,6 +210,7 @@ func SetupConfig(ctx context.Context, db **sql.DB, rdb **redis.Client, idxConnec
 	*rdb = redis.NewClient(&redis.Options{
 		Addr:     os.Getenv("REDIS_ADDR") + ":" + os.Getenv("REDIS_PORT"),
 		Password: os.Getenv("REDIS_PASSWORD"), // no password set
+		DB:       RedisDB(),
 	})
 
 	_, err = (*rdb).Ping(ctx).Result()

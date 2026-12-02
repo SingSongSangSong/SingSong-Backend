@@ -8,14 +8,11 @@ import (
 	"database/sql"
 	firebase "firebase.google.com/go/v4"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
-	_ "github.com/go-sql-driver/mysql"
 	"github.com/milvus-io/milvus-sdk-go/v2/client"
 	"github.com/pinecone-io/go-pinecone/pinecone"
 	"github.com/redis/go-redis/v9"
 	"github.com/sirupsen/logrus"
 	"github.com/volatiletech/sqlboiler/v4/boil"
-	"gopkg.in/DataDog/dd-trace-go.v1/ddtrace/tracer"
-	"gopkg.in/DataDog/dd-trace-go.v1/profiler"
 	"log"
 	"log/slog"
 	"net/http"
@@ -53,31 +50,6 @@ func main() {
 	// Instantiate a new slog logger
 	ctx := context.Background()
 
-	if conf.Env == conf.ProductionMode {
-		currentDate := time.Now().Format("2006-01-02")
-		gitCommit := os.Getenv("GIT_SHA")
-		if gitCommit == "" {
-			gitCommit = "unknown" // 기본값 설정, 환경 변수가 없을 경우
-		}
-
-		tracer.Start(
-			tracer.WithRuntimeMetrics(),
-			tracer.WithEnv(conf.Env),
-			tracer.WithService(conf.DatadogServiceName),
-			tracer.WithServiceVersion(currentDate+":"+gitCommit), //배포날짜:커밋해시로 버전 설정
-		)
-		defer tracer.Stop()
-
-		err := profiler.Start(
-			profiler.WithEnv(conf.Env),
-			profiler.WithService(conf.DatadogServiceName),
-		)
-		if err != nil {
-			logrus.WithContext(ctx).Fatal("Failed to start profiler: ", err)
-		}
-		defer profiler.Stop()
-	}
-
 	//otelShutdown, err := conf.SetupOTelSDK(ctx)
 	//if err != nil {
 	//	return
@@ -100,7 +72,7 @@ func main() {
 	conf.SetupConfig(ctx, &db, &rdb, &idxConnection, &milvusClient, &firebaseApp, &s3Client)
 
 	boil.SetDB(db)
-	boil.DebugMode = true
+	boil.DebugMode = conf.Env == conf.LocalMode
 
 	// GIN 로그를 OTel 로그로 redirect
 	//gin.DefaultWriter = io.MultiWriter(&otelLogWriter{logger: logger}, os.Stdout, boil.DebugWriter)
