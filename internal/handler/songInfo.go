@@ -150,39 +150,6 @@ func parseTags(tagString string) []string {
 	return tags
 }
 
-// GetLinkBySongId godoc
-// @Summary      songId로 link를 조회합니다.
-// @Description  songId로 link를 조회합니다.
-// @Tags         Link
-// @Accept       json
-// @Produce      json
-// @Param        songId path string true "songId"
-// @Success      200 {object} pkg.BaseResponseStruct(data=string) "성공"
-// @Router       /v1/songs/{songId}/link [get]
-func GetLinkBySongInfoId(db *sql.DB) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		songInfoId := c.Param("songId")
-		if songInfoId == "" {
-			pkg.BaseResponse(c, http.StatusBadRequest, "error - cannot find songId in path variable", nil)
-			return
-		}
-
-		link := GetMelonLink(c, songInfoId, db)
-
-		pkg.BaseResponse(c, http.StatusOK, "ok", link)
-	}
-}
-
-func GetMelonLink(c *gin.Context, songInfoId string, db *sql.DB) string {
-	link := "https://www.melon.com/"
-	info := models.SongInfos(qm.Where("song_info_id = ?", songInfoId))
-	one, err := info.One(c.Request.Context(), db)
-	if err == nil && one.MelonSongID.Valid == true {
-		link = "https://www.melon.com/song/detail.htm?songId=" + one.MelonSongID.String
-	}
-	return link
-}
-
 // ExtractVideoID는 유튜브 URL에서 동영상 ID를 추출합니다.
 // 동영상 ID를 찾을 수 없을 경우 빈 문자열을 반환합니다.
 func ExtractVideoID(inputURL string) string {

@@ -3,7 +3,6 @@ package handler
 import (
 	"SingSong-Server/conf"
 	"SingSong-Server/internal/db/models"
-	"SingSong-Server/internal/pkg"
 	"crypto/rsa"
 	"database/sql"
 	"encoding/base64"
@@ -17,13 +16,11 @@ import (
 	"github.com/redis/go-redis/v9"
 	"github.com/volatiletech/null/v8"
 	"github.com/volatiletech/sqlboiler/v4/boil"
-	"github.com/volatiletech/sqlboiler/v4/queries/qm"
 	"io/ioutil"
 	"log"
 	"math/big"
 	"math/rand"
 	"net/http"
-	"strconv"
 	"time"
 )
 
@@ -79,13 +76,6 @@ type KeyContainer struct {
 	Keys []JsonWebKey `json:"keys"`
 }
 
-type LoginRequest struct {
-	IdToken   string `json:"idToken"`
-	Provider  string `json:"provider"`
-	BirthYear string `json:"birthYear"`
-	Gender    string `json:"gender"`
-}
-
 type LoginResponse struct {
 	AccessToken  string `json:"accessToken"`
 	RefreshToken string `json:"refreshToken"`
@@ -99,95 +89,6 @@ func generateUniqueEmail() string {
 	}
 	// UUID를 기반으로 이메일 생성
 	return fmt.Sprintf("Anonymous+%s@anonymous.com", newUUID.String())
-}
-
-// Login godoc
-// @Summary      회원가입 및 로그인
-// @Description  IdToken을 이용한 회원가입 및 로그인
-// @Tags         Signup and Login
-// @Accept       json
-// @Produce      json
-// @Param        songs   body      LoginRequest  true  "idToken 및 Provider"
-// @Success      200 {object} pkg.BaseResponseStruct{data=LoginResponse} "성공"
-// @Router       /v1/member/login [post]
-func Login(redis *redis.Client, db *sql.DB) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		loginRequest := &LoginRequest{}
-		if err := c.ShouldBindJSON(&loginRequest); err != nil {
-			pkg.BaseResponse(c, http.StatusBadRequest, "error - "+err.Error(), nil)
-			return
-		}
-
-		// provider가 Anonymous인 경우
-		if loginRequest.Provider == "Anonymous" {
-			// DB에 없는 경우 - 회원가입
-			m, err := joinForAnonymous(c, &Claims{Email: generateUniqueEmail()}, 0, "Unknown", loginRequest.Provider, db)
-			if err != nil {
-				pkg.SendToSentryWithStack(c, err)
-				pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
-				return
-			}
-			go CreatePlaylist(db, m.Nickname.String+null.StringFrom("의 플레이리스트").String, m.MemberID)
-
-			accessTokenString, refreshTokenString, tokenErr := createAccessTokenAndRefreshToken(c, redis, &Claims{Email: "Anonymous@anonymous.com"}, "0", "Unknown", m.MemberID)
-			if tokenErr != nil {
-				pkg.SendToSentryWithStack(c, err)
-				pkg.BaseResponse(c, http.StatusInternalServerError, "error - cannot create token "+tokenErr.Error(), nil)
-				return
-			}
-
-			loginResponse := LoginResponse{
-				AccessToken:  accessTokenString,
-				RefreshToken: refreshTokenString,
-			}
-
-			// accessToken, refreshToken 반환
-			pkg.BaseResponse(c, http.StatusOK, "success", loginResponse)
-			return
-		}
-
-		// email 및 nickname 추출
-		payload, err := GetUserEmailFromIdToken(c, redis, loginRequest.IdToken, loginRequest.Provider)
-		if err != nil {
-			pkg.BaseResponse(c, http.StatusBadRequest, "error - "+err.Error(), nil)
-			return
-		}
-
-		// email이 없을 경우 에러 반환
-		if payload.Email == "" {
-			pkg.BaseResponse(c, http.StatusBadRequest, "error - Email is empty", nil)
-			return
-		}
-
-		// email+Provider db에 있는지 확인
-		m, err := models.Members(qm.Where("email = ? AND provider = ? AND deleted_at is null", payload.Email, loginRequest.Provider)).One(c.Request.Context(), db)
-		if err != nil {
-			// DB에 없는 경우 - 회원가입
-			m, err = join(c, payload, loginRequest, m, db)
-			if err != nil {
-				pkg.SendToSentryWithStack(c, err)
-				pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
-				return
-			}
-			go CreatePlaylist(db, m.Nickname.String+null.StringFrom("의 플레이리스트").String, m.MemberID)
-		}
-
-		accessTokenString, refreshTokenString, tokenErr := createAccessTokenAndRefreshToken(c, redis, payload, strconv.Itoa(m.Birthyear.Int), m.Gender.String, m.MemberID)
-
-		if tokenErr != nil {
-			pkg.SendToSentryWithStack(c, tokenErr)
-			pkg.BaseResponse(c, http.StatusInternalServerError, "error - cannot create token "+tokenErr.Error(), nil)
-			return
-		}
-
-		loginResponse := LoginResponse{
-			AccessToken:  accessTokenString,
-			RefreshToken: refreshTokenString,
-		}
-
-		// accessToken, refreshToken 반환
-		pkg.BaseResponse(c, http.StatusOK, "success", loginResponse)
-	}
 }
 
 // GetUserEmailFromIdToken ID 토큰에서 사용자 이메일을 추출하는 함수
@@ -441,30 +342,6 @@ func joinForAnonymous(c *gin.Context, payload *Claims, year int, gender string, 
 	return m, nil
 }
 
-func join(c *gin.Context, payload *Claims, loginRequest *LoginRequest, m *models.Member, db *sql.DB) (*models.Member, error) {
-	// 랜덤 닉네임
-	nickname := generateRandomNickname()
-	nullNickname := null.StringFrom(nickname)
-
-	// Convert the BirthYear to an integer
-	birthYearInt, err := strconv.Atoi(loginRequest.BirthYear)
-	if err != nil {
-		log.Printf("Invalid BirthYear format: %v", err)
-		birthYearInt = 0 // Set to 0 or handle appropriately
-	}
-
-	// Initialize the null.Int from the converted integer
-	nullBrithyear := null.IntFrom(birthYearInt)
-	nullGender := null.StringFrom(loginRequest.Gender)
-
-	m = &models.Member{Provider: loginRequest.Provider, Email: payload.Email, Nickname: nullNickname, Birthyear: nullBrithyear, Gender: nullGender}
-	err = m.Insert(c.Request.Context(), db, boil.Infer())
-	if err != nil {
-		return nil, errors2.Wrap(fmt.Errorf("Error inserting member"), "최초 에러 발생 지점")
-	}
-	return m, nil
-}
-
 // 랜덤 닉네임 제조기
 var (
 	firstPart  = []string{"귀여운", "멋쟁이", "행복한", "슬픈", "도도한", "스윗한", "차가운"}
@@ -475,81 +352,4 @@ func generateRandomNickname() string {
 	first := firstPart[rand.Intn(len(firstPart))]
 	second := secondPart[rand.Intn(len(secondPart))]
 	return first + " " + second
-}
-
-func createAccessTokenAndRefreshToken(c *gin.Context, redis *redis.Client, payload *Claims, birthYear string, gender string, memberId int64) (string, string, error) {
-	jwtAccessValidityStr := JWT_ACCESS_VALIDITY_SECONDS
-	if jwtAccessValidityStr == "" {
-		log.Printf("JWT_ACCESS_VALIDITY_SECONDS 환경 변수가 설정되지 않았습니다.")
-		return "", "", errors2.Wrap(fmt.Errorf("JWT_ACCESS_VALIDITY_SECONDS 환경 변수가 설정되지 않았습니다"), "최초 에러 발생 지점")
-	}
-
-	jwtAccessValidity, err := strconv.ParseInt(jwtAccessValidityStr, 10, 64)
-	if err != nil {
-		log.Printf("환경 변수 변환 실패: %v", err)
-		return "", "", errors2.Wrap(fmt.Errorf("환경 변수 변환 실패: %v", err), "최초 에러 발생 지점")
-	}
-
-	accessTokenExpiresAt := time.Now().Add(time.Duration(jwtAccessValidity) * time.Second).Unix()
-	at := Claims{
-		MemberId:  memberId,
-		Gender:    gender,
-		BirthYear: birthYear,
-		StandardClaims: jwt.StandardClaims{
-			ExpiresAt: accessTokenExpiresAt,
-			Issuer:    JWT_ISSUER,
-			IssuedAt:  time.Now().Unix(),
-			Subject:   "AccessToken",
-		},
-	}
-
-	jwtRefreshValidityStr := JWT_REFRESH_VALIDITY_SECONDS
-	if jwtRefreshValidityStr == "" {
-		log.Printf("JWT_REFRESH_VALIDITY_SECONDS 환경 변수가 설정되지 않았습니다.")
-		return "", "", errors2.Wrap(fmt.Errorf("JWT_REFRESH_VALIDITY_SECONDS 환경 변수가 설정되지 않았습니다"), "최초 에러 발생 지점")
-	}
-
-	jwtRefreshValidity, err := strconv.ParseInt(jwtRefreshValidityStr, 10, 64)
-	if err != nil {
-		log.Printf("환경 변수 변환 실패: %v", err)
-		return "", "", errors2.Wrap(fmt.Errorf("환경 변수 변환 실패: %v", err), "최초 에러 발생 지점")
-	}
-
-	refreshTokenExpiresAt := time.Now().Add(time.Duration(jwtRefreshValidity) * time.Second).Unix()
-	rt := Claims{
-		StandardClaims: jwt.StandardClaims{
-			ExpiresAt: refreshTokenExpiresAt,
-			Issuer:    JWT_ISSUER,
-			IssuedAt:  time.Now().Unix(),
-			Subject:   "RefreshToken",
-		},
-	}
-
-	accessToken := jwt.NewWithClaims(jwt.SigningMethodHS512, at)
-	accessTokenString, err := accessToken.SignedString([]byte(SECRET_KEY))
-	if err != nil {
-		return "", "", errors2.Wrap(err, "최초 에러 발생 지점")
-	}
-
-	refreshToken := jwt.NewWithClaims(jwt.SigningMethodHS512, rt)
-	refreshTokenString, err := refreshToken.SignedString([]byte(SECRET_KEY))
-	if err != nil {
-		return "", "", errors2.Wrap(err, "최초 에러 발생 지점")
-	}
-
-	payload.BirthYear = birthYear
-	payload.Gender = gender
-	payload.MemberId = memberId
-
-	claims, err := json.Marshal(payload)
-	if err != nil {
-		return "", "", errors2.Wrap(err, "최초 에러 발생 지점")
-	}
-
-	_, err = redis.Set(c, refreshTokenString, claims, time.Duration(jwtRefreshValidity)*time.Second).Result()
-	if err != nil {
-		return "", "", errors2.Wrap(err, "최초 에러 발생 지점")
-	}
-
-	return accessTokenString, refreshTokenString, nil
 }

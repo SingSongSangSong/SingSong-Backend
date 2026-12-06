@@ -80,12 +80,6 @@ func SetupRouter(db *sql.DB, rdb *redis.Client, idxConnection *pinecone.IndexCon
 	{
 		recommend.POST("/home", handler.HomeRecommendation(db, rdb, idxConnection))
 		recommend.POST("/refresh", middleware.AuthMiddleware(db), handler.RefreshRecommendation(db, rdb, idxConnection)) //일단 새로고침에만 적용
-		recommend.GET("/recommendation/ai", middleware.AuthMiddleware(db), handler.GetRecommendation(db, rdb))
-		recommend.GET("/recommendation/:pageId", middleware.AuthMiddleware(db), handler.GetRecommendation(db, rdb))
-		recommend.POST("/recommendation/llm", middleware.AuthMiddleware(db), handler.LlmHandler(db))
-		recommend.POST("/recommendation/langchainAgent", middleware.AuthMiddleware(db), handler.LangchainAgentRecommedation(db))
-		recommend.POST("/recommendation/functionCalling", middleware.AuthMiddleware(db), handler.FunctionCallingRecommedation(db))
-		recommend.GET("/recommendation/searchLog", middleware.AuthMiddleware(db), handler.GetSearchResultsForLLM(db))
 	}
 
 	recommendV2 := r.Group("/api/v2/recommend")
@@ -97,22 +91,6 @@ func SetupRouter(db *sql.DB, rdb *redis.Client, idxConnection *pinecone.IndexCon
 		recommendV2.GET("/recommendation/searchLog", middleware.AuthMiddleware(db), handler.GetSearchResultsForLLMV2(db))
 	}
 
-	// 태그 엔드포인트 설정
-	tags := r.Group("/api/v1/tags")
-	{
-		tags.GET("", handler.ListTags())
-	}
-
-	tagsV2 := r.Group("/api/v2/tags")
-	{
-		tagsV2.GET("", handler.ListTagsV2())
-	}
-
-	tagsV3 := r.Group("/api/v3/tags")
-	{
-		tagsV3.GET("", handler.ListTagsV3())
-	}
-
 	tagsV4 := r.Group("/api/v4/tags")
 	{
 		tagsV4.GET("", handler.ListTagsV4())
@@ -120,7 +98,6 @@ func SetupRouter(db *sql.DB, rdb *redis.Client, idxConnection *pinecone.IndexCon
 
 	member := r.Group("/api/v1/member")
 	{
-		member.POST("/login", handler.Login(rdb, db))
 		member.POST("/reissue", handler.Reissue(rdb))
 		member.GET("", middleware.AuthMiddleware(db), handler.GetMemberInfo(db))
 		member.POST("/withdraw", middleware.AuthMiddleware(db), handler.Withdraw(db, rdb))
@@ -160,20 +137,12 @@ func SetupRouter(db *sql.DB, rdb *redis.Client, idxConnection *pinecone.IndexCon
 		songs.PUT("/:songId/reviews", middleware.AuthMiddleware(db), handler.PutSongReview(db))
 		songs.DELETE("/:songId/reviews", middleware.AuthMiddleware(db), handler.DeleteSongReview(db))
 		songs.GET("/:songId/related", middleware.AuthMiddleware(db), handler.RelatedSong(db, idxConnection))
-		songs.GET("/:songId/link", handler.GetLinkBySongInfoId(db))
 		songs.GET("/new", middleware.AuthMiddleware(db), handler.ListNewSongs(db))
-		songs.GET("/:songId/comments/hot", middleware.AuthMiddleware(db), handler.GetHotCommentOfSong(db))
 	}
 
 	songsV2 := r.Group("/api/v2/songs")
 	{
 		songsV2.GET("/:songId/related", middleware.AuthMiddleware(db), handler.RelatedSongV2(db, milvusClient))
-		songsV2.GET("/:songId/comments", middleware.AuthMiddleware(db), handler.GetCommentsOnSongV2(db))
-	}
-
-	songV3 := r.Group("/api/v3/songs")
-	{
-		songV3.GET("/:songId/comments", middleware.AuthMiddleware(db), handler.GetCommentsOnSongV3(db))
 	}
 
 	// 노래 리뷰 선택지 추가/조회
@@ -192,7 +161,6 @@ func SetupRouter(db *sql.DB, rdb *redis.Client, idxConnection *pinecone.IndexCon
 		comment.POST("/:commentId/like", middleware.AuthMiddleware(db), handler.LikeComment(db, firebaseApp))
 		comment.GET("/latest", middleware.AuthMiddleware(db), handler.GetLatestComments(db))
 		comment.DELETE("/:commentId", middleware.AuthMiddleware(db), handler.DeleteComment(db))
-		comment.GET("/my", middleware.AuthMiddleware(db), handler.GetMySongComment(db))
 	}
 
 	blacklist := r.Group("/api/v1/blacklist")
@@ -210,15 +178,6 @@ func SetupRouter(db *sql.DB, rdb *redis.Client, idxConnection *pinecone.IndexCon
 	chartV2 := r.Group("/api/v2/chart")
 	{
 		chartV2.GET("", middleware.AuthMiddleware(db), handler.GetChartV2(rdb))
-	}
-
-	search := r.Group("/api/v1/search")
-	{
-		search.GET("/:searchKeyword", handler.SearchSongs(db))
-		search.GET("/artist-name", handler.SearchSongsByArist(db))
-		search.GET("/song-name", handler.SearchSongsBySongName(db))
-		search.GET("/song-number", handler.SearchSongsBySongNumber(db))
-		search.GET("/posts", middleware.AuthMiddleware(db), handler.SearchPosts(db))
 	}
 
 	searchV2 := r.Group("/api/v2/search")
@@ -240,11 +199,6 @@ func SetupRouter(db *sql.DB, rdb *redis.Client, idxConnection *pinecone.IndexCon
 		post.GET("/:postId/comments", middleware.AuthMiddleware(db), handler.GetCommentOnPost(db))
 	}
 
-	postV2 := r.Group("/api/v2/posts")
-	{
-		postV2.GET("/:postId/comments", middleware.AuthMiddleware(db), handler.GetCommentOnPostV2(db))
-	}
-
 	postComment := r.Group("/api/v1/posts/comments")
 	{
 		postComment.POST("", middleware.AuthMiddleware(db), handler.CommentOnPost(db, firebaseApp))
@@ -259,14 +213,6 @@ func SetupRouter(db *sql.DB, rdb *redis.Client, idxConnection *pinecone.IndexCon
 		recent.GET("/search", handler.GetLatestSearchApi(db))
 		recent.GET("/keep", handler.GetRecentKeepSongs(db))
 		recent.GET("/comment", handler.GetRecentCommentsongs(db))
-	}
-
-	record := r.Group("/api/v1/record")
-	{
-		record.POST("/song", middleware.AuthMiddleware(db), handler.RecordSong(db, s3Client))
-		record.GET("/list", middleware.AuthMiddleware(db), handler.GetMyRecordings(db))
-		record.GET("/:songRecordingId/my", middleware.AuthMiddleware(db), handler.GetDetailRecording(db, s3Client))
-		record.DELETE("/:songRecordingId/my", middleware.AuthMiddleware(db), handler.DeleteMyRecording(db, s3Client))
 	}
 
 	notification := r.Group("/api/v1/notifications")
