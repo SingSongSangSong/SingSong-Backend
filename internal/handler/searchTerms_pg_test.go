@@ -13,7 +13,7 @@ import (
 )
 
 func TestIsBannedSearchText(t *testing.T) {
-	for _, s := range []string{"씨발", "씨 발", "시.발", "ㅅㅂ", "FUCK you", "개새끼야"} {
+	for _, s := range []string{"씨발", "씨 발", "시.발", "ㅅㅂ", "FUCK you", "개새끼야", "fuck하는", "shit이야", "fucking", "shit"} {
 		assert.True(t, isBannedSearchText(s), s)
 	}
 	for _, s := range []string{"아이유", "가시", "Fake Love", "보고싶다", "bts", "Sexy Love", "새끼손가락", "보지 못한", "Wish it"} {

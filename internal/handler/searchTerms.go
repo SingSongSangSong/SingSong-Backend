@@ -12,7 +12,7 @@ import (
 
 var bannedSearchWords = []string{"시발", "씨발", "씨빨", "시빨", "씨팔", "시팔", "ㅅㅂ", "ㅆㅂ", "병신", "븅신", "ㅂㅅ", "좆", "존나", "졸라", "ㅈㄴ", "개새", "개색", "개쌔", "섹스", "fuck", "shit", "bitch", "자지", "니미", "느금", "엠창", "애미", "애비", "ㅗ"}
 
-// isBannedSearchText 한글·자모 금지어는 공백·기호를 지운 글에 들어 있는지, 영어 금지어는 낱말 단위로 맞는지 본다.
+// isBannedSearchText 한글·자모 금지어는 공백·기호를 지운 글에 들어 있는지, 영어 금지어는 낱말 앞부분이 맞는지 본다.
 func isBannedSearchText(text string) bool {
 	lower := strings.ToLower(text)
 	stripped := strings.Map(func(r rune) rune {
@@ -21,11 +21,11 @@ func isBannedSearchText(text string) bool {
 		}
 		return r
 	}, lower)
-	tokens := strings.FieldsFunc(lower, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	tokens := strings.FieldsFunc(lower, func(r rune) bool { return r >= 0x80 || !(unicode.IsLetter(r) || unicode.IsDigit(r)) })
 	for _, w := range bannedSearchWords {
-		if w[0] < 0x80 { // 영어는 "Wish it"의 "shit"처럼 걸리지 않게 낱말만 본다
+		if w[0] < 0x80 { // 영어는 낱말 앞부분만 본다("Wish it"의 "shit"은 안 걸리고 "fucking"은 걸림)
 			for _, t := range tokens {
-				if t == w {
+				if strings.HasPrefix(t, w) {
 					return true
 				}
 			}
