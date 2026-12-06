@@ -470,6 +470,10 @@ create table song_review_option (
 create trigger song_review_option_set_updated_at before update on song_review_option
     for each row execute function set_updated_at();
 
+-- 앱은 1=쉬워요, 2=어려워요로 가정한다. 새 선택지는 3부터 받도록 시퀀스를 맞춘다
+insert into song_review_option (song_review_option_id, title, enum) values (1, '쉬워요', 'EASY'), (2, '어려워요', 'HARD');
+select setval(pg_get_serial_sequence('song_review_option', 'song_review_option_id'), 2);
+
 
 -- foreign keys
 alter table comment add constraint fk_member_id foreign key (member_id) references member(member_id) on delete cascade on update cascade;
