@@ -35,7 +35,6 @@ func main() {
 	}
 	time.Local = loc // 서버 전역에서 KST로 처리
 	logrus.SetFormatter(&logrus.JSONFormatter{})
-	// Instantiate a new slog logger
 	ctx := context.Background()
 
 	var db *sql.DB

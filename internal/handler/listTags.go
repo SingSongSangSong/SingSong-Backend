@@ -24,27 +24,11 @@ var tagMapToEnglish = map[string]string{
 	"내가바로팝스타":              "PopStar", //pop songs which are famous
 }
 
-var tagMapToKorean = make(map[string]string)
-
-// tagMapToEnglish를 기반으로 tagMapToKorean을 초기화. 프로그램 시작 시 자동실행
-func init() {
-	for korean, english := range tagMapToEnglish {
-		tagMapToKorean[english] = korean
-	}
-}
-
 func MapTagKoreanToEnglish(koreanTag string) (string, error) {
 	if englishTag, exists := tagMapToEnglish[koreanTag]; exists {
 		return englishTag, nil
 	}
 	return "", errors.Wrap(fmt.Errorf("tag not found, tag cannot convert to english: %s", koreanTag), "최초 에러 발생 지점")
-}
-
-func MapTagEnglishToKorean(englishTag string) (string, error) {
-	if koreanTag, exists := tagMapToKorean[englishTag]; exists {
-		return koreanTag, nil
-	}
-	return "", errors.Wrap(fmt.Errorf("tag not found, tag cannot convert to korean: %s", englishTag), "최초 에러 발생 지점")
 }
 
 func MapTagsKoreanToEnglish(koreanTags []string) ([]string, error) {
@@ -57,16 +41,4 @@ func MapTagsKoreanToEnglish(koreanTags []string) ([]string, error) {
 		englishTags[i] = englishTag
 	}
 	return englishTags, nil
-}
-
-func MapTagsEnglishToKorean(englishTags []string) ([]string, error) {
-	koreanTags := make([]string, len(englishTags))
-	for i, tag := range englishTags {
-		koreanTag, err := MapTagEnglishToKorean(tag)
-		if err != nil {
-			return nil, err
-		}
-		koreanTags[i] = koreanTag
-	}
-	return koreanTags, nil
 }
