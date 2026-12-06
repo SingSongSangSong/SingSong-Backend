@@ -74,7 +74,7 @@ func queryVector(ctx context.Context, d Deps, text string) []float32 {
 	ectx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
 	defer cancel()
 	vs, err := d.Gemini.Embed(ectx, []string{text}, "RETRIEVAL_QUERY")
-	if err != nil || len(vs) != 1 {
+	if err != nil || len(vs) != 1 || len(vs[0]) != embedDim {
 		log.Printf("airec embed failed: %v", err) // error text carries status/URL only, never the sentence
 		return nil
 	}
@@ -123,7 +123,7 @@ func Recommend(ctx context.Context, d Deps, u User, text string) (Result, error)
 		return Result{}, err
 	}
 	if len(p) > 0 {
-		if err := enrich(ctx, d.DB, p, u, now(), pv); err != nil {
+		if err := enrich(ctx, d.DB, p, q, u, now(), pv); err != nil {
 			return Result{}, err
 		}
 	}

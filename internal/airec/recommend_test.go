@@ -234,19 +234,73 @@ func TestRecommendEnrichesActionsAndPersonalSim(t *testing.T) {
 		ids = append(ids, id)
 	}
 	for _, id := range ids[:3] { // the user's own actions, plus one same-age peer action on song 3
-		db.Exec(`insert into member_action (member_id, gender, birthyear, song_info_id, action_type, action_score) values (7,'MALE',1995,$1,'x',2)`, id)
+		mustExec(t, db, `insert into member_action (member_id, gender, birthyear, song_info_id, action_type, action_score) values (7,'MALE',1995,$1,'x',2)`, id)
 	}
-	db.Exec(`insert into member_action (member_id, gender, birthyear, song_info_id, action_type, action_score) values (8,'MALE',1998,$1,'x',3)`, ids[3])
-	db.Exec(`insert into member_action (member_id, gender, birthyear, song_info_id, action_type, action_score) values (9,'FEMALE',1995,$1,'x',9)`, ids[3])
+	mustExec(t, db, `insert into member_action (member_id, gender, birthyear, song_info_id, action_type, action_score) values (8,'MALE',1998,$1,'x',3)`, ids[3])
+	mustExec(t, db, `insert into member_action (member_id, gender, birthyear, song_info_id, action_type, action_score) values (9,'FEMALE',1995,$1,'x',9)`, ids[3])
 	g, stop := fakeGemini(`{}`, 0)
 	defer stop()
 	res, err := Recommend(context.Background(), deps(db, g), User{MemberID: 7, Gender: "MALE", BirthYear: 1995}, "하이")
 	if err != nil {
 		t.Fatal(err)
 	}
+	found := false
 	for _, s := range res.Songs {
-		if s.SongInfoID == ids[3] && (s.Actions != 12 || s.GroupActions != 3 || s.PersonalSim < 0.99) {
-			t.Fatalf("%+v", s.Candidate)
+		if s.SongInfoID == ids[3] {
+			found = true
+			if s.Actions != 12 || s.GroupActions != 3 || s.PersonalSim < 0.99 {
+				t.Fatalf("%+v", s.Candidate)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("song 3 missing from result")
+	}
+}
+
+func mustExec(t *testing.T, db *sql.DB, q string, args ...any) {
+	t.Helper()
+	if _, err := db.Exec(q, args...); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRecommendHardConditionsWithEmbeddings(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	addMany(t, db, 25, "발라드", "남성")
+	f := addSong(t, db, tsong{name: "여자댄스", artist: "여가수", genre: "댄스", gender: "여성", tj: 1})
+	addEmb(t, db, f, axisVec(5, 6, 0)) // identical to the fake query vector
+	g, stop := fakeGemini(`{"genres":["발라드"],"gender":"male"}`, 0)
+	defer stop()
+	res, err := Recommend(context.Background(), deps(db, g), User{}, "남자 발라드")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range res.Songs {
+		if s.Title == "여자댄스" {
+			t.Fatalf("female dance song ranked among %d results", len(res.Songs))
+		}
+	}
+}
+
+func TestRecommendRelaxesHardConditions(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	addMany(t, db, 5, "발라드", "남성")
+	for i := 0; i < 30; i++ {
+		addSong(t, db, tsong{name: fmt.Sprintf("댄스%d", i), artist: fmt.Sprintf("댄서%d", i), genre: "댄스", gender: "여성", tj: float64(100 + i)})
+	}
+	g, stop := fakeGemini(`{"genres":["발라드"],"gender":"male"}`, 0)
+	defer stop()
+	res, err := Recommend(context.Background(), deps(db, g), User{}, "남자 발라드")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Songs) != 20 {
+		t.Fatalf("n=%d", len(res.Songs))
+	}
+	for _, s := range res.Songs[:5] {
+		if s.Genre != "발라드" {
+			t.Fatalf("filler outranked a true match: %+v", s.Candidate)
 		}
 	}
 }

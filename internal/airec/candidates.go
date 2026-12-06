@@ -90,7 +90,7 @@ func conditionQuery(ctx context.Context, db *sql.DB, p pool, q Query, allHard bo
 			where += " and s.genre = any(" + arg(q.Genres) + ")"
 		}
 	}
-	soft := []string{} // each is a boolean SQL expression; matched = how many are true
+	soft := []string{} // ordering only; CondMatched/CondTotal are computed in Go by condCounts
 	for _, t := range q.Tags {
 		if slices.Contains(Tags, t) { // column names come only from the Tags constant
 			soft = append(soft, "s."+t+" is true")
@@ -99,27 +99,20 @@ func conditionQuery(ctx context.Context, db *sql.DB, p pool, q Query, allHard bo
 	if q.Vocal == "high" || q.Vocal == "low" {
 		soft = append(soft, "s."+q.Vocal+" is true")
 	}
-	if q.Difficulty != "" {
-		opt := map[string]string{"easy": "1", "hard": "2"}[q.Difficulty]
-		soft = append(soft, `coalesce((select count(*) filter (where r.song_review_option_id = `+opt+`)::float / count(*) >= 0.6
-			from song_review r where r.song_info_id = s.song_info_id and r.deleted_at is null having count(*) >= 3), false)`)
-	}
-	matched := "0"
+	matched := ""
 	if len(soft) > 0 {
 		parts := make([]string, len(soft))
 		for i, e := range soft {
 			parts[i] = "(case when " + e + " then 1 else 0 end)"
 		}
-		matched = strings.Join(parts, " + ")
+		matched = "(" + strings.Join(parts, " + ") + ") desc,"
 	}
 	var id int64
-	var m int
 	n := 0
-	err := scan(ctx, db, `select s.song_info_id, `+matched+` from song_info s where `+where+
-		` order by 2 desc, coalesce(s.tj_score,0) + s.popularity desc, coalesce(s.melon_likes,0) desc limit `+strconv.Itoa(condLimit),
-		args, func() []any { return []any{&id, &m} }, func() {
-			c := p.get(id)
-			c.CondMatched, c.CondTotal = m, len(soft)
+	err := scan(ctx, db, `select s.song_info_id from song_info s where `+where+
+		` order by `+matched+` coalesce(s.tj_score,0) + s.popularity desc, coalesce(s.melon_likes,0) desc limit `+strconv.Itoa(condLimit),
+		args, func() []any { return []any{&id} }, func() {
+			p.get(id)
 			n++
 		})
 	return n, err
@@ -180,19 +173,21 @@ func tagSelect() string {
 }
 
 // enrich fills song fields, popularity inputs, reviews and personal similarity with one query each over the whole pool.
-func enrich(ctx context.Context, db *sql.DB, p pool, u User, now time.Time, pv []float32) error {
+func enrich(ctx context.Context, db *sql.DB, p pool, q Query, u User, now time.Time, pv []float32) error {
 	ids := p.ids()
 	var id int64
 	var f float64
-	var tags string
+	var tags, country string
+	countries := map[int64]string{}
 	c := &Candidate{}
 	if err := scan(ctx, db, `select s.song_info_id, s.song_name, s.artist_name, coalesce(s.genre,''), coalesce(s.artist_gender,''), coalesce(s.year,0),
-		coalesce(s.is_mr,false), coalesce(s.is_live,false), coalesce(s.tj_score,0), coalesce(s.melon_likes,0), `+tagSelect()+`
+		coalesce(s.is_mr,false), coalesce(s.is_live,false), coalesce(s.tj_score,0), coalesce(s.melon_likes,0), coalesce(s.country,''), `+tagSelect()+`
 		from song_info s where s.song_info_id = any($1)`, []any{ids},
 		func() []any {
-			return []any{&id, &c.Title, &c.Artist, &c.Genre, &c.Gender, &c.Year, &c.IsMR, &c.IsLive, &c.TJ, &c.MelonLikes, &tags}
+			return []any{&id, &c.Title, &c.Artist, &c.Genre, &c.Gender, &c.Year, &c.IsMR, &c.IsLive, &c.TJ, &c.MelonLikes, &country, &tags}
 		}, func() {
 			d := p[id]
+			countries[id] = country
 			d.Title, d.Artist, d.Genre, d.Gender, d.Year, d.IsMR, d.IsLive, d.TJ, d.MelonLikes = c.Title, c.Artist, c.Genre, c.Gender, c.Year, c.IsMR, c.IsLive, c.TJ, c.MelonLikes
 			d.Tags = nil
 			if tags != "" {
@@ -211,6 +206,9 @@ func enrich(ctx context.Context, db *sql.DB, p pool, u User, now time.Time, pv [
 		from song_review where song_info_id = any($1) and deleted_at is null group by 1`,
 		[]any{ids}, func() []any { return []any{&id, &e, &h} }, func() { p[id].EasyReviews, p[id].HardReviews = e, h }); err != nil {
 		return err
+	}
+	for id, c := range p {
+		c.CondMatched, c.CondTotal = condCounts(q, *c, countries[id])
 	}
 	if u.anonymous() {
 		return nil
@@ -268,4 +266,45 @@ func personalVector(ctx context.Context, db *sql.DB, u User) ([]float32, error) 
 		out[i] = float32(x / math.Sqrt(norm))
 	}
 	return out, nil
+}
+
+// condCounts counts every stated condition (hard and soft) and how many the candidate meets.
+func condCounts(q Query, c Candidate, country string) (matched, total int) {
+	chk := func(ok bool) {
+		total++
+		if ok {
+			matched++
+		}
+	}
+	if len(q.Artists) > 0 {
+		chk(slices.Contains(q.Artists, c.Artist))
+	}
+	if g := map[string]string{"male": "남성", "female": "여성", "mixed": "혼성"}[q.Gender]; g != "" {
+		chk(c.Gender == g)
+	}
+	if q.YearFrom != 0 || q.YearTo != 0 {
+		chk(c.Year != 0 && (q.YearFrom == 0 || c.Year >= q.YearFrom) && (q.YearTo == 0 || c.Year <= q.YearTo))
+	}
+	if len(q.Genres) > 0 {
+		chk(slices.Contains(q.Genres, c.Genre))
+	}
+	if q.Country != "" {
+		chk(country == q.Country)
+	}
+	for _, t := range q.Tags {
+		if slices.Contains(Tags, t) {
+			chk(slices.Contains(c.Tags, t))
+		}
+	}
+	if q.Vocal == "high" || q.Vocal == "low" {
+		chk(slices.Contains(c.Tags, q.Vocal))
+	}
+	if n := c.EasyReviews + c.HardReviews; q.Difficulty != "" {
+		r := c.EasyReviews
+		if q.Difficulty == "hard" {
+			r = c.HardReviews
+		}
+		chk(n >= 3 && float64(r)/float64(n) >= 0.6)
+	}
+	return
 }
