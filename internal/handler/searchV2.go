@@ -7,7 +7,6 @@ import (
 	"database/sql"
 	"fmt"
 	"github.com/gin-gonic/gin"
-	"github.com/volatiletech/sqlboiler/v4/boil"
 	"github.com/volatiletech/sqlboiler/v4/queries/qm"
 	"log"
 	"net/http"
@@ -160,8 +159,7 @@ func SearchSongsV2(db *sql.DB) gin.HandlerFunc {
 		appendSongs(&response.SongNumber, songsWithNumber)
 
 		go func() {
-			searchLog := models.SearchLog{MemberID: memberId.(int64), SearchText: searchKeyword}
-			if err := searchLog.Insert(context.Background(), db, boil.Infer()); err != nil {
+			if err := logSearch(context.Background(), db, memberId.(int64), searchKeyword, len(songsWithName)+len(songsWithArtist)+len(songsWithNumber)); err != nil {
 				log.Printf("Error inserting Search Log: %v", err)
 			}
 		}()
