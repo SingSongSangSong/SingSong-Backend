@@ -74,7 +74,7 @@ func conditionQuery(ctx context.Context, db *sql.DB, p pool, q Query, allHard bo
 		where += " and s.artist_name = any(" + arg(q.Artists) + ")"
 	}
 	if allHard {
-		if g := map[string]string{"male": "남성", "female": "여성", "mixed": "혼성"}[q.Gender]; g != "" {
+		if g := genderName[q.Gender]; g != "" {
 			where += " and s.artist_gender = " + arg(g)
 		}
 		if q.YearFrom != 0 {
@@ -87,7 +87,8 @@ func conditionQuery(ctx context.Context, db *sql.DB, p pool, q Query, allHard bo
 			where += " and s.country = " + arg(q.Country)
 		}
 		if len(q.Genres) > 0 {
-			where += " and s.genre = any(" + arg(q.Genres) + ")"
+			// Melon stores compound genres like "발라드, 국내드라마"; match any part.
+			where += " and exists (select 1 from unnest(string_to_array(s.genre, ',')) g where trim(g) = any(" + arg(q.Genres) + "))"
 		}
 	}
 	soft := []string{} // ordering only; CondMatched/CondTotal are computed in Go by condCounts
@@ -129,6 +130,12 @@ func addSemanticCandidates(ctx context.Context, db *sql.DB, p pool, q Query, vec
 
 // addSeedCandidates finds each named song by trigram match, then adds its vector neighbours and the same artist's songs.
 func addSeedCandidates(ctx context.Context, db *sql.DB, p pool, q Query) error {
+	var seeds []int64
+	defer func() { // the named songs themselves are never recommended back
+		for _, id := range seeds {
+			delete(p, id)
+		}
+	}()
 	for _, ref := range q.Songs[:min(len(q.Songs), 3)] {
 		var seedID int64
 		var title, artist string
@@ -140,11 +147,14 @@ func addSeedCandidates(ctx context.Context, db *sql.DB, p pool, q Query) error {
 		} else if err != nil {
 			return err
 		}
+		seeds = append(seeds, seedID)
 		var id int64
 		var sim float64
-		if err := scan(ctx, db, `select s.song_info_id, 1 - (n.embedding <=> e.embedding) from song_embedding e
-			join song_embedding n on n.song_info_id <> e.song_info_id join song_info s on s.song_info_id = n.song_info_id
-			where e.song_info_id = $3 and s.deleted_at is null`+mrLive+` order by n.embedding <=> e.embedding limit `+strconv.Itoa(semLimit),
+		// The seed vector is a scalar subquery so the order-by can use the HNSW index.
+		const seedVec = `(select embedding from song_embedding where song_info_id = $3)`
+		if err := scan(ctx, db, `select s.song_info_id, 1 - (n.embedding <=> `+seedVec+`) from song_embedding n
+			join song_info s on s.song_info_id = n.song_info_id
+			where n.song_info_id <> $3 and s.deleted_at is null`+mrLive+` order by n.embedding <=> `+seedVec+` limit `+strconv.Itoa(semLimit),
 			[]any{q.WantMR, q.WantLive, seedID}, func() []any { return []any{&id, &sim} }, func() {
 				c := p.get(id)
 				c.SeedSim, c.SeedTitle = max(c.SeedSim, sim), title
@@ -181,7 +191,7 @@ func enrich(ctx context.Context, db *sql.DB, p pool, q Query, u User, now time.T
 	countries := map[int64]string{}
 	c := &Candidate{}
 	if err := scan(ctx, db, `select s.song_info_id, s.song_name, s.artist_name, coalesce(s.genre,''), coalesce(s.artist_gender,''), coalesce(s.year,0),
-		coalesce(s.is_mr,false), coalesce(s.is_live,false), coalesce(s.tj_score,0), coalesce(s.melon_likes,0), coalesce(s.country,''), `+tagSelect()+`
+		coalesce(s.is_mr,false), coalesce(s.is_live,false), coalesce(s.tj_score,0) + coalesce(s.popularity,0), coalesce(s.melon_likes,0), coalesce(s.country,''), `+tagSelect()+`
 		from song_info s where s.song_info_id = any($1)`, []any{ids},
 		func() []any {
 			return []any{&id, &c.Title, &c.Artist, &c.Genre, &c.Gender, &c.Year, &c.IsMR, &c.IsLive, &c.TJ, &c.MelonLikes, &country, &tags}
@@ -268,6 +278,31 @@ func personalVector(ctx context.Context, db *sql.DB, u User) ([]float32, error) 
 	return out, nil
 }
 
+var genderName = map[string]string{"male": "남성", "female": "여성", "mixed": "혼성"}
+
+// The three checks below are shared by condCounts and reasons so labels cannot claim more than the score counted.
+// stated reports whether the query names the condition at all.
+
+func genderCheck(q Query, c Candidate) (stated, ok bool) {
+	g := genderName[q.Gender]
+	return g != "", c.Gender == g
+}
+
+func yearCheck(q Query, c Candidate) (stated, ok bool) {
+	return q.YearFrom != 0 || q.YearTo != 0,
+		c.Year != 0 && (q.YearFrom == 0 || c.Year >= q.YearFrom) && (q.YearTo == 0 || c.Year <= q.YearTo)
+}
+
+// genreCheck returns the first part of the candidate's (possibly comma-joined) genre that the query names.
+func genreCheck(q Query, c Candidate) (stated bool, hit string) {
+	for _, g := range strings.Split(c.Genre, ",") {
+		if g = strings.TrimSpace(g); slices.Contains(q.Genres, g) {
+			return len(q.Genres) > 0, g
+		}
+	}
+	return len(q.Genres) > 0, ""
+}
+
 // condCounts counts every stated condition (hard and soft) and how many the candidate meets.
 func condCounts(q Query, c Candidate, country string) (matched, total int) {
 	chk := func(ok bool) {
@@ -279,14 +314,20 @@ func condCounts(q Query, c Candidate, country string) (matched, total int) {
 	if len(q.Artists) > 0 {
 		chk(slices.Contains(q.Artists, c.Artist))
 	}
-	if g := map[string]string{"male": "남성", "female": "여성", "mixed": "혼성"}[q.Gender]; g != "" {
-		chk(c.Gender == g)
+	if st, ok := genderCheck(q, c); st {
+		chk(ok)
 	}
-	if q.YearFrom != 0 || q.YearTo != 0 {
-		chk(c.Year != 0 && (q.YearFrom == 0 || c.Year >= q.YearFrom) && (q.YearTo == 0 || c.Year <= q.YearTo))
+	if st, ok := yearCheck(q, c); st {
+		chk(ok)
 	}
-	if len(q.Genres) > 0 {
-		chk(slices.Contains(q.Genres, c.Genre))
+	if st, hit := genreCheck(q, c); st {
+		chk(hit != "")
+	}
+	if q.WantMR {
+		chk(c.IsMR)
+	}
+	if q.WantLive {
+		chk(c.IsLive)
 	}
 	if q.Country != "" {
 		chk(country == q.Country)

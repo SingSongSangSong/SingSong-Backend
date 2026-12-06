@@ -129,11 +129,11 @@ func reasons(q Query, c Candidate, pop, nTJ float64) []string {
 		r = append(r, "저음")
 	}
 	var g []string
-	if w := genderWord[q.Gender]; w != "" {
-		g = append(g, w)
+	if st, ok := genderCheck(q, c); st && ok {
+		g = append(g, genderWord[q.Gender])
 	}
-	if len(q.Genres) > 0 && c.Genre != "" {
-		g = append(g, c.Genre)
+	if _, hit := genreCheck(q, c); hit != "" {
+		g = append(g, hit)
 	}
 	if len(g) > 0 {
 		r = append(r, strings.Join(g, " "))
@@ -144,8 +144,8 @@ func reasons(q Query, c Candidate, pop, nTJ float64) []string {
 			break
 		}
 	}
-	if y := cmpOr(q.YearFrom, q.YearTo); y != 0 {
-		r = append(r, strconv.Itoa(y/10*10)+"년대")
+	if st, ok := yearCheck(q, c); st && ok {
+		r = append(r, strconv.Itoa(c.Year/10*10)+"년대")
 	}
 	return r[:min(len(r), 3)]
 }
@@ -164,8 +164,8 @@ func dedupeKey(title, artist string) string {
 	return f(title) + "|" + f(artist)
 }
 
-// Select sorts by score, shuffles runs of near-equal scores, then dedupes and caps per artist.
-func Select(scored []Scored, n int, rnd *rand.Rand) []Scored {
+// Select sorts by score, shuffles runs of near-equal scores, then dedupes and caps per artist (artists named in the query are uncapped).
+func Select(scored []Scored, n int, rnd *rand.Rand, artists []string) []Scored {
 	s := slices.Clone(scored)
 	sort.SliceStable(s, func(i, j int) bool { return s[i].Score > s[j].Score })
 	for i := 0; i < len(s) && rnd != nil; {
@@ -181,7 +181,7 @@ func Select(scored []Scored, n int, rnd *rand.Rand) []Scored {
 	var out []Scored
 	for _, c := range s {
 		k := dedupeKey(c.Title, c.Artist)
-		if len(out) >= n || seen[k] || perArtist[c.Artist] >= 3 {
+		if len(out) >= n || seen[k] || perArtist[c.Artist] >= 3 && !slices.Contains(artists, c.Artist) {
 			continue
 		}
 		seen[k] = true
@@ -189,11 +189,4 @@ func Select(scored []Scored, n int, rnd *rand.Rand) []Scored {
 		out = append(out, c)
 	}
 	return out
-}
-
-func cmpOr(a, b int) int {
-	if a != 0 {
-		return a
-	}
-	return b
 }
