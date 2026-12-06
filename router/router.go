@@ -47,11 +47,14 @@ func SetupRouter(db *sql.DB, rdb *redis.Client, idxConnection *pinecone.IndexCon
 	r.Use(middleware.CORSMiddleware())
 
 	// 버전 확인
+	// 관리용 쓰기 API(버전 갱신, 평가 선택지 추가, 전체 공지, 시험 푸시)는 X-Admin-Token이 맞을 때만
+	admin := middleware.AdminMiddleware(conf.AuthConfigInstance.ADMIN_TOKEN)
+
 	version := r.Group("/api/v1/version")
 	{
 		version.GET("/", handler.AllVersion(db))
 		version.POST("/check", handler.VersionCheck(db))
-		version.POST("/update", handler.VersionUpdate(db))
+		version.POST("/update", admin, handler.VersionUpdate(db))
 	}
 
 	r.GET("/", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"message": "Welcome to SingSong-Server"}) })
@@ -177,7 +180,7 @@ func SetupRouter(db *sql.DB, rdb *redis.Client, idxConnection *pinecone.IndexCon
 	songReviewOptions := r.Group("/api/v1/song-review-options")
 	{
 		songReviewOptions.GET("", handler.ListSongReviewOptions(db))
-		songReviewOptions.POST("", handler.AddSongReviewOption(db))
+		songReviewOptions.POST("", admin, handler.AddSongReviewOption(db))
 	}
 
 	comment := r.Group("/api/v1/comment")
@@ -268,9 +271,9 @@ func SetupRouter(db *sql.DB, rdb *redis.Client, idxConnection *pinecone.IndexCon
 
 	notification := r.Group("/api/v1/notifications")
 	{
-		notification.POST("/announcements", handler.SendAnnouncement(db, firebaseApp))
+		notification.POST("/announcements", admin, handler.SendAnnouncement(db, firebaseApp))
 		notification.GET("/my", middleware.AuthMiddleware(db), handler.ListNotifications(db))
-		notification.POST("/test", handler.TestNotification(db, firebaseApp))
+		notification.POST("/test", admin, handler.TestNotification(db, firebaseApp))
 	}
 
 	// 스웨거 설정

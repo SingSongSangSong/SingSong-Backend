@@ -52,6 +52,7 @@ type SentryConfig struct {
 
 type AuthConfig struct {
 	SECRET_KEY                   string
+	ADMIN_TOKEN                  string // 관리용 쓰기 API(X-Admin-Token). 비어 있으면 그 API들은 늘 403
 	KAKAO_REST_API_KEY           string
 	KAKAO_ISSUER                 string
 	APPLE_CLIENT_ID              string
@@ -111,6 +112,7 @@ func init() {
 
 	AuthConfigInstance = &AuthConfig{
 		SECRET_KEY:                   os.Getenv("SECRET_KEY"),
+		ADMIN_TOKEN:                  os.Getenv("ADMIN_TOKEN"),
 		KAKAO_REST_API_KEY:           os.Getenv("KAKAO_REST_API_KEY"),
 		KAKAO_ISSUER:                 os.Getenv("KAKAO_ISSUER"),
 		APPLE_CLIENT_ID:              os.Getenv("APPLE_CLIENT_ID"),
