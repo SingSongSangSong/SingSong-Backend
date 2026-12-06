@@ -154,7 +154,7 @@ func addSeedCandidates(ctx context.Context, db *sql.DB, p pool, q Query) error {
 		const seedVec = `(select embedding from song_embedding where song_info_id = $3)`
 		if err := scan(ctx, db, `select s.song_info_id, 1 - (n.embedding <=> `+seedVec+`) from song_embedding n
 			join song_info s on s.song_info_id = n.song_info_id
-			where n.song_info_id <> $3 and s.deleted_at is null`+mrLive+` order by n.embedding <=> `+seedVec+` limit `+strconv.Itoa(semLimit),
+			where n.song_info_id <> $3 and exists (select 1 from song_embedding where song_info_id = $3) and s.deleted_at is null`+mrLive+` order by n.embedding <=> `+seedVec+` limit `+strconv.Itoa(semLimit),
 			[]any{q.WantMR, q.WantLive, seedID}, func() []any { return []any{&id, &sim} }, func() {
 				c := p.get(id)
 				c.SeedSim, c.SeedTitle = max(c.SeedSim, sim), title

@@ -380,3 +380,40 @@ func TestRecommendPopularityColumnCountsInTJ(t *testing.T) {
 		t.Fatalf("err=%v %v", err, titlesOf(res))
 	}
 }
+
+func TestRecommendSeedWithoutEmbedding(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	addSong(t, db, tsong{name: "동경", artist: "박효신", genre: "발라드", gender: "남성", tj: 5})
+	other := addSong(t, db, tsong{name: "소야곡", artist: "이문세", genre: "발라드", gender: "남성", tj: 5})
+	addEmb(t, db, other, axisVec(0, 1, 0))
+	g, stop := fakeGemini(`{"songs":[{"title":"동경","artist":"박효신"}]}`, 0)
+	defer stop()
+	res, err := Recommend(context.Background(), deps(db, g), User{}, "동경 같은 노래")
+	if err != nil || len(res.Songs) == 0 {
+		t.Fatalf("err=%v n=%d", err, len(res.Songs))
+	}
+}
+
+func TestRecommendSongAndArtistStaysCapped(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	addSong(t, db, tsong{name: "동경", artist: "박효신", genre: "발라드", gender: "남성", tj: 5})
+	for i := 0; i < 25; i++ {
+		addSong(t, db, tsong{name: fmt.Sprintf("곡%d", i), artist: "박효신", genre: "발라드", gender: "남성", tj: 5})
+	}
+	addMany(t, db, 25, "발라드", "남성")
+	g, stop := fakeGemini(`{"songs":[{"title":"동경","artist":"박효신"}],"artists":["박효신"]}`, 0)
+	defer stop()
+	res, err := Recommend(context.Background(), deps(db, g), User{}, "박효신 동경 같은 노래")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, s := range res.Songs {
+		if s.Artist == "박효신" {
+			n++
+		}
+	}
+	if n > 3 {
+		t.Fatalf("박효신 flooded: %d", n)
+	}
+}

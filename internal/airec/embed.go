@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -19,6 +20,9 @@ var embedPause = defaultEmbedPause
 // ConfigureEmbedPause sets embedPause from a Go duration string (the EMBED_PAUSE env); empty or invalid means 60s.
 func ConfigureEmbedPause(s string) time.Duration {
 	embedPause = defaultEmbedPause
+	if n, err := strconv.Atoi(s); err == nil { // bare number = seconds
+		s = strconv.Itoa(n) + "s"
+	}
 	if d, err := time.ParseDuration(s); err == nil && d > 0 {
 		embedPause = d
 	}

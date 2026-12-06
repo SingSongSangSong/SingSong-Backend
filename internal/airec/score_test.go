@@ -164,3 +164,20 @@ func TestCondCountsMRLiveAndCompoundGenre(t *testing.T) {
 		t.Fatalf("matched %d of %d", m, n)
 	}
 }
+
+func TestSelectMultiArtistSharesCap(t *testing.T) {
+	var in []Scored
+	for i := 0; i < 25; i++ {
+		in = append(in, scored(fmt.Sprintf("a%d", i), "A", 1-float64(i)*0.01), scored(fmt.Sprintf("b%d", i), "B", 0.5-float64(i)*0.01))
+	}
+	out := Select(in, 20, nil, []string{"A", "B"})
+	a := 0
+	for _, s := range out {
+		if s.Artist == "A" {
+			a++
+		}
+	}
+	if len(out) != 20 || a != 10 {
+		t.Fatalf("n=%d A=%d", len(out), a)
+	}
+}

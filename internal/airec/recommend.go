@@ -142,7 +142,11 @@ func Recommend(ctx context.Context, d Deps, u User, text string) (Result, error)
 	for _, c := range p {
 		cs = append(cs, *c)
 	}
-	res := Result{Songs: Select(ScoreAll(q, pref, cs), 20, d.Rand, q.Artists), Path: path, Candidates: len(cs)}
+	var uncapped []string // "similar to <song>" queries keep the cap even when an artist is named
+	if len(q.Songs) == 0 {
+		uncapped = q.Artists
+	}
+	res := Result{Songs: Select(ScoreAll(q, pref, cs), 20, d.Rand, uncapped), Path: path, Candidates: len(cs)}
 	switch {
 	case len(res.Songs) == 0:
 		res.Message = "검색 결과가 없습니다."

@@ -178,10 +178,11 @@ func Select(scored []Scored, n int, rnd *rand.Rand, artists []string) []Scored {
 		i = j
 	}
 	seen, perArtist := map[string]bool{}, map[string]int{}
+	named := max(3, (n+len(artists)-1)/max(len(artists), 1)) // named artists share the list
 	var out []Scored
 	for _, c := range s {
 		k := dedupeKey(c.Title, c.Artist)
-		if len(out) >= n || seen[k] || perArtist[c.Artist] >= 3 && !slices.Contains(artists, c.Artist) {
+		if len(out) >= n || seen[k] || perArtist[c.Artist] >= map[bool]int{true: named, false: 3}[slices.Contains(artists, c.Artist)] {
 			continue
 		}
 		seen[k] = true

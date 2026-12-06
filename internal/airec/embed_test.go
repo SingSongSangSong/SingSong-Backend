@@ -130,7 +130,7 @@ func TestRunEmbedNoKey(t *testing.T) {
 
 func TestEmbedPauseFromEnv(t *testing.T) {
 	defer func(d time.Duration) { embedPause = d }(embedPause)
-	for in, want := range map[string]time.Duration{"": time.Minute, "abc": time.Minute, "-5s": time.Minute, "7s": 7 * time.Second} {
+	for in, want := range map[string]time.Duration{"": time.Minute, "abc": time.Minute, "-5s": time.Minute, "7s": 7 * time.Second, "30": 30 * time.Second} {
 		if got := ConfigureEmbedPause(in); got != want || embedPause != want {
 			t.Fatalf("%q: %v", in, got)
 		}
