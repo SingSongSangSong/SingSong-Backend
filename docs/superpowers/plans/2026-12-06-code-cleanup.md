@@ -32,8 +32,8 @@
 
 **Files:** `router/router.go`, `router/removed_routes_test.go`(새로), `internal/handler/*`(지울 핸들러와 그 테스트), 필요하면 `internal/repository/*`
 
-- [ ] **Step 1: 실패하는 테스트** `router/removed_routes_test.go`: 설계 문서 "지울 API"의 메서드·경로 전부(경로 변수는 `1`로)를 `router.SetupRouter(nil, nil, nil, nil, nil, nil)`(지금 인자 수)에 보내 `404`인지 본다. 테스트 이름 `TestRemovedRoutesAre404`. 인증 미들웨어가 먼저 401을 주지 않도록 404 판정은 라우트가 없을 때만 나온다는 점을 이용한다(라우트가 있으면 401/500이 나온다).
-- [ ] **Step 2:** `go test ./router -run TestRemovedRoutesAre404 -count=1` → FAIL(대부분 401).
+- [ ] **Step 1: 실패하는 테스트** `router/removed_routes_test.go` `TestRemovedRoutesAreGone`: `router.SetupRouter(nil, nil, nil, nil, nil, nil)`(지금 인자 수)의 `r.Routes()`에 설계 문서 "지울 API"의 (메서드, 경로 패턴) 쌍이 하나도 없는지 본다(녹음 4개는 `/api/v1/record/song`, `/api/v1/record/list`, `/api/v1/record/:songRecordingId/my` GET·DELETE). 요청을 보내는 대신 등록 목록을 보는 이유: `/api/v1/comment/my`는 지운 뒤에도 남는 `/api/v1/comment/:songId`에 걸린다. 같은 테스트에서 `smokeReqs`가 부르는 대표 경로 몇 개(`GET /api/v4/tags`, `GET /api/v2/search/:searchKeyword`, `GET /api/v1/comment/:songId`, `POST /api/v2/recommend/recommendation/functionCallingWithTypes`)는 있어야 한다.
+- [ ] **Step 2:** `go test ./router -run TestRemovedRoutesAreGone -count=1` → FAIL(지울 라우트가 아직 있다).
 - [ ] **Step 3:** router.go에서 그 라우트를 지우고, 그 때문에 아무도 안 부르게 된 핸들러·함수·파일·테스트를 지운다(`go vet ./...`와 grep으로 확인). 한 파일에 남는 핸들러가 있으면 그 파일은 남긴다.
 - [ ] **Step 4:** `go vet ./...` 통과, 전체 테스트(`-p 1`) 통과.
 - [ ] **Step 5: 커밋** `refactor: remove API routes no app version calls`
