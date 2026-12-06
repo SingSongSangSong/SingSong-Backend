@@ -493,6 +493,17 @@ alter table song_recording add foreign key (song_info_id) references song_info(s
 alter table song_recording add foreign key (member_id) references member(member_id) on delete cascade;
 alter table member_device_token add constraint fk_member_device_token_member_id foreign key (member_id) references member(member_id);
 
+-- 크롤러(SingSong-TJCrawl `melon` 명령)만 쓰는 표. 서버 코드는 모른다. 크롤러가 시작할 때 create table if not exists로도 만든다
+create table if not exists melon_search (
+    search_key text primary key,  -- "정리한 제목\t정리한 가수", 막힘은 '!blocked'
+    found boolean not null,
+    melon_song_id text,
+    album_id text,
+    image text,
+    rows jsonb not null default '[]',  -- 검색 결과 앞 5줄 (규칙 바꾸면 다시 맞춤)
+    searched_at timestamptz not null default now()
+);
+
 -- seed
 insert into board (name) values ('자유 게시판');
 
