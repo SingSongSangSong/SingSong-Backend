@@ -3,6 +3,7 @@ package main
 import (
 	"SingSong-Server/conf"
 	_ "SingSong-Server/docs"
+	"SingSong-Server/internal/airec"
 	"SingSong-Server/internal/handler"
 	"SingSong-Server/router"
 	"context"
@@ -16,6 +17,7 @@ import (
 	_ "net/http/pprof"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 	_ "time/tzdata" // distroless에는 zoneinfo가 없다
@@ -52,6 +54,26 @@ func main() {
 			log.Printf("chart job failed: %+v", err)
 			os.Exit(1)
 		}
+		os.Exit(0)
+	}
+
+	// k8s CronJob: `server embed` — 바뀐 곡의 벡터를 하루 요청 예산만큼 만들고 종료한다.
+	if len(os.Args) > 1 && os.Args[1] == "embed" {
+		g := airec.NewGeminiFromEnv()
+		if g == nil {
+			log.Print("embed skipped: GEMINI_API_KEY is empty")
+			os.Exit(0)
+		}
+		budget, _ := strconv.Atoi(os.Getenv("EMBED_DAILY_REQUESTS"))
+		if budget <= 0 {
+			budget = 100
+		}
+		n, err := airec.RunEmbed(ctx, db, g, budget)
+		if err != nil {
+			log.Printf("embed failed after %d songs: %v", n, err)
+			os.Exit(1)
+		}
+		log.Printf("embed done: %d songs", n)
 		os.Exit(0)
 	}
 

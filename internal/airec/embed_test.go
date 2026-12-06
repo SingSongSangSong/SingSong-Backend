@@ -1,0 +1,128 @@
+package airec
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"net/http"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"SingSong-Server/internal/pkg"
+)
+
+// embedGemini answers every embed request with one unit vector per request item; the failOn-th call (1-based, 0 = never) gets 429.
+func embedGemini(failOn int32) (*Gemini, *atomic.Int32, func()) {
+	var calls atomic.Int32
+	g, srv := newTestGemini(func(w http.ResponseWriter, r *http.Request) {
+		n := calls.Add(1)
+		if n == failOn {
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		var body struct{ Requests []any }
+		json.NewDecoder(r.Body).Decode(&body)
+		if !strings.Contains(r.URL.Path, "batchEmbedContents") {
+			json.NewEncoder(w).Encode(map[string]any{"embedding": map[string]any{"values": axisVec(1, 2, 0)}})
+			return
+		}
+		out := make([]any, len(body.Requests))
+		for i := range out {
+			out[i] = map[string]any{"values": axisVec(1, 2, 0)}
+		}
+		json.NewEncoder(w).Encode(map[string]any{"embeddings": out})
+	})
+	return g, &calls, srv.Close
+}
+
+func countEmb(t *testing.T, db *sql.DB) (n int) {
+	t.Helper()
+	if err := db.QueryRow(`select count(*) from song_embedding`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return
+}
+
+func TestSongTextHasNoLyricsAndKoreanTags(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	var id int64
+	if err := db.QueryRow(`insert into song_info (song_name, artist_name, genre, song_number, breakup, ballads, lyrics_summary, year)
+		values ('노래','가수','발라드',7001,true,true,'이별 노래',2011) returning song_info_id`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`insert into raw_song_info (song_number, song_name, artist_name, lyrics, song_info_id) values (7001,'노래','가수','절대나오면안되는가사원문',$1)`, id); err != nil {
+		t.Fatal(err)
+	}
+	jobs, err := pendingSongs(context.Background(), db)
+	if err != nil || len(jobs) != 1 {
+		t.Fatalf("jobs=%d err=%v", len(jobs), err)
+	}
+	txt := jobs[0].text
+	if !strings.Contains(txt, "상황: 이별, 발라드") || !strings.Contains(txt, "제목: 노래") || !strings.Contains(txt, "발매: 2011년") || !strings.Contains(txt, "가사 요약: 이별 노래") {
+		t.Fatalf("text=%q", txt)
+	}
+	if strings.Contains(txt, "가사원문") || strings.Contains(txt, "장르: \n") {
+		t.Fatalf("text=%q", txt)
+	}
+}
+
+func TestRunEmbedOnlyChanged(t *testing.T) {
+	embedPause = 0
+	db := pkg.NewTestPG(t)
+	addMany(t, db, 3, "발라드", "남성")
+	g, calls, stop := embedGemini(0)
+	defer stop()
+	n, err := RunEmbed(context.Background(), db, g, 10)
+	if err != nil || n != 3 || countEmb(t, db) != 3 || calls.Load() != 1 {
+		t.Fatalf("n=%d err=%v calls=%d", n, err, calls.Load())
+	}
+	n, err = RunEmbed(context.Background(), db, g, 10)
+	if err != nil || n != 0 || calls.Load() != 1 {
+		t.Fatalf("unchanged: n=%d err=%v calls=%d", n, err, calls.Load())
+	}
+	if _, err := db.Exec(`update song_info set genre='댄스' where song_name='발라드곡2'`); err != nil {
+		t.Fatal(err)
+	}
+	n, err = RunEmbed(context.Background(), db, g, 10)
+	if err != nil || n != 1 || calls.Load() != 2 {
+		t.Fatalf("changed: n=%d err=%v calls=%d", n, err, calls.Load())
+	}
+	var h string
+	if err := db.QueryRow(`select text_hash from song_embedding e join song_info s using (song_info_id) where s.song_name='발라드곡2'`).Scan(&h); err != nil || len(h) != 40 {
+		t.Fatalf("hash=%q err=%v", h, err)
+	}
+}
+
+func TestRunEmbedBudget(t *testing.T) {
+	embedPause = 0
+	db := pkg.NewTestPG(t)
+	addMany(t, db, 250, "발라드", "남성")
+	g, calls, stop := embedGemini(0)
+	defer stop()
+	n, err := RunEmbed(context.Background(), db, g, 2)
+	if err != nil || n != 200 || calls.Load() != 2 || countEmb(t, db) != 200 {
+		t.Fatalf("n=%d err=%v calls=%d", n, err, calls.Load())
+	}
+}
+
+func TestRunEmbedStopsOn429(t *testing.T) {
+	embedPause = 0
+	db := pkg.NewTestPG(t)
+	addMany(t, db, 250, "발라드", "남성")
+	g, calls, stop := embedGemini(2)
+	defer stop()
+	n, err := RunEmbed(context.Background(), db, g, 10)
+	if err != nil || n != 100 || calls.Load() != 2 || countEmb(t, db) != 100 {
+		t.Fatalf("n=%d err=%v calls=%d", n, err, calls.Load())
+	}
+}
+
+func TestRunEmbedNoKey(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	addMany(t, db, 2, "발라드", "남성")
+	n, err := RunEmbed(context.Background(), db, nil, 10)
+	if n != 0 || err != nil || countEmb(t, db) != 0 {
+		t.Fatalf("n=%d err=%v", n, err)
+	}
+}
