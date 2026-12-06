@@ -10,7 +10,7 @@ import (
 	"github.com/volatiletech/sqlboiler/v4/boil"
 )
 
-var bannedSearchWords = []string{"시발", "씨발", "씨빨", "시빨", "씨팔", "시팔", "ㅅㅂ", "ㅆㅂ", "병신", "븅신", "ㅂㅅ", "좆", "존나", "졸라", "ㅈㄴ", "개새", "개색", "개쌔", "섹스", "fuck", "shit", "bitch", "자지", "니미", "느금", "엠창", "애미", "애비", "ㅗ"}
+var bannedSearchWords = []string{"시발", "씨발", "씨빨", "시빨", "씨팔", "시팔", "ㅅㅂ", "ㅆㅂ", "병신", "븅신", "ㅂㅅ", "좆", "존나", "ㅈㄴ", "개새", "개색", "개쌔", "섹스", "fuck", "shit", "bitch", "니미", "느금", "엠창", "애미", "애비", "ㅗ"}
 
 // isBannedSearchText 한글·자모 금지어는 공백·기호를 지운 글에 들어 있는지, 영어 금지어는 낱말 앞부분이 맞는지 본다.
 func isBannedSearchText(text string) bool {
