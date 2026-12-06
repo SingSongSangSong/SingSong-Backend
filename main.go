@@ -8,14 +8,10 @@ import (
 	"context"
 	"database/sql"
 	firebase "firebase.google.com/go/v4"
-	"github.com/aws/aws-sdk-go-v2/service/s3"
-	"github.com/milvus-io/milvus-sdk-go/v2/client"
-	"github.com/pinecone-io/go-pinecone/pinecone"
 	"github.com/redis/go-redis/v9"
 	"github.com/sirupsen/logrus"
 	"github.com/volatiletech/sqlboiler/v4/boil"
 	"log"
-	"log/slog"
 	"net/http"
 	_ "net/http/pprof"
 	"os"
@@ -24,16 +20,6 @@ import (
 	"time"
 	_ "time/tzdata" // distroless에는 zoneinfo가 없다
 )
-
-// main.go 상단 어딘가에 선언 (main 밖)
-type otelLogWriter struct {
-	logger *slog.Logger
-}
-
-func (w *otelLogWriter) Write(p []byte) (n int, err error) {
-	w.logger.Info(string(p), "message", string(p))
-	return len(p), nil
-}
 
 // @title           싱송생송 API
 // @version         1.0
@@ -52,26 +38,11 @@ func main() {
 	// Instantiate a new slog logger
 	ctx := context.Background()
 
-	//otelShutdown, err := conf.SetupOTelSDK(ctx)
-	//if err != nil {
-	//	return
-	//}
-	//// Handle shutdown properly so nothing leaks.
-	//defer func() {
-	//	err = errors.Join(err, otelShutdown(context.Background()))
-	//}()
-
-	//logger := otelslog.NewLogger("Singsong")
-	//logger.Info("Hello from OpenTelemetry logs!", "orderID", 12345)
-
 	var db *sql.DB
 	var rdb *redis.Client
-	var idxConnection *pinecone.IndexConnection
-	var milvusClient client.Client
-	var s3Client *s3.Client
 	var firebaseApp *firebase.App
 
-	conf.SetupConfig(ctx, &db, &rdb, &idxConnection, &milvusClient, &firebaseApp, &s3Client)
+	conf.SetupConfig(ctx, &db, &rdb, &firebaseApp)
 
 	boil.SetDB(db)
 	boil.DebugMode = conf.Env == conf.LocalMode
@@ -90,25 +61,12 @@ func main() {
 	}
 
 	var off []string
-	if conf.GrpcConfigInstance.Addr == "" {
-		off = append(off, "GRPC_ADDR empty: AI endpoints return empty")
-	}
-	if idxConnection == nil {
-		off = append(off, "pinecone off: home/refresh use tag columns")
-	}
-	if milvusClient == nil {
-		off = append(off, "milvus off")
-	}
 	if firebaseApp == nil {
 		off = append(off, "firebase off: push skipped")
 	}
 	log.Printf("disabled deps: %v", off)
 
-	// GIN 로그를 OTel 로그로 redirect
-	//gin.DefaultWriter = io.MultiWriter(&otelLogWriter{logger: logger}, os.Stdout, boil.DebugWriter)
-	//gin.DefaultErrorWriter = io.MultiWriter(&otelLogWriter{logger: logger}, os.Stderr, boil.DebugWriter)
-
-	r := router.SetupRouter(db, rdb, idxConnection, &milvusClient, firebaseApp, s3Client)
+	r := router.SetupRouter(db, rdb, firebaseApp)
 	log.Println("router setup complete")
 
 	pprofServer := &http.Server{
@@ -123,10 +81,6 @@ func main() {
 	}()
 
 	// 메인 서버 실행
-	//srv := &http.Server{
-	//	Addr:    ":8080",
-	//	Handler: otelhttp.NewHandler(r.Handler(), "singsong-server"),
-	//}
 	srv := &http.Server{
 		Addr:    ":8080",
 		Handler: r,

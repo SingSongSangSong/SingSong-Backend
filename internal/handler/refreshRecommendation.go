@@ -1,19 +1,15 @@
 package handler
 
 import (
-	"SingSong-Server/conf"
 	"SingSong-Server/internal/db/models"
 	"SingSong-Server/internal/pkg"
 	"database/sql"
 	"encoding/json"
 	"fmt"
 	"github.com/gin-gonic/gin"
-	"github.com/pinecone-io/go-pinecone/pinecone"
 	"github.com/redis/go-redis/v9"
 	"github.com/volatiletech/sqlboiler/v4/queries/qm"
-	"google.golang.org/protobuf/types/known/structpb"
 	"log"
-	"math/rand"
 	"net/http"
 	"strconv"
 	"time"
@@ -55,7 +51,7 @@ var (
 // @Success      200 {object} pkg.BaseResponseStruct{data=[]refreshResponse} "성공"
 // @Router       /v1/recommend/refresh [post]
 // @Security BearerAuth
-func RefreshRecommendation(db *sql.DB, redisClient *redis.Client, idxConnection *pinecone.IndexConnection) gin.HandlerFunc {
+func RefreshRecommendation(db *sql.DB, redisClient *redis.Client) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		value, exists := c.Get("memberId")
 		if !exists {
@@ -85,23 +81,12 @@ func RefreshRecommendation(db *sql.DB, redisClient *redis.Client, idxConnection 
 
 		historySongs := getRefreshHistory(c, redisClient, memberId, englishTag)
 		vectorQuerySize := pageSize + len(historySongs)
-		var querySongs []refreshResponse
-		if idxConnection == nil {
-			// 벡터 DB가 꺼져 있으면 태그 컬럼 인기순으로 대신한다
-			querySongs, err = querySongsByTag(c.Request.Context(), db, memberId, englishTagToColumn[englishTag], vectorQuerySize, 0)
-			if err != nil {
-				pkg.SendToSentryWithStack(c, err)
-				pkg.BaseResponse(c, http.StatusInternalServerError, "error - failed to query", nil)
-				return
-			}
-		} else {
-			values, err := queryVectorByTag(c, englishTag, idxConnection, vectorQuerySize)
-			if err != nil {
-				pkg.SendToSentryWithStack(c, err)
-				pkg.BaseResponse(c, http.StatusInternalServerError, "error - failed to query", nil)
-				return
-			}
-			querySongs = extractSongInfo(vectorQuerySize, values)
+		// 태그 컬럼 인기순
+		querySongs, err := querySongsByTag(c.Request.Context(), db, memberId, englishTagToColumn[englishTag], vectorQuerySize, 0)
+		if err != nil {
+			pkg.SendToSentryWithStack(c, err)
+			pkg.BaseResponse(c, http.StatusInternalServerError, "error - failed to query", nil)
+			return
 		}
 
 		// 이전에 조회한 노래 빼고 상위 pageSize개 선택
@@ -244,45 +229,6 @@ func getRefreshHistory(c *gin.Context, redisClient *redis.Client, memberId int64
 
 func generateRefreshKey(memberId int64, englishTag string) string {
 	return "refresh:" + strconv.FormatInt(memberId, 10) + ":" + englishTag
-}
-
-func queryVectorByTag(c *gin.Context, englishTag string, idxConnection *pinecone.IndexConnection, vectorQuerySize int) (*pinecone.QueryVectorsResponse, error) {
-	dummyVector := make([]float32, conf.VectorDBConfigInstance.PINECONE_DIMENSION)
-	for i := range dummyVector {
-		dummyVector[i] = rand.Float32()*2 - 1 // -1 ~ 1
-	}
-
-	filterStruct := &structpb.Struct{
-		Fields: map[string]*structpb.Value{
-			"ssss": structpb.NewStringValue(englishTag),
-			"MR":   structpb.NewBoolValue(false),
-		},
-	}
-	values, err := idxConnection.QueryByVectorValues(c, &pinecone.QueryByVectorValuesRequest{
-		Vector:          dummyVector,
-		TopK:            uint32(vectorQuerySize),
-		Filter:          filterStruct,
-		SparseValues:    nil,
-		IncludeValues:   false,
-		IncludeMetadata: false,
-	})
-	return values, err
-}
-
-func extractSongInfo(vectorQuerySize int, values *pinecone.QueryVectorsResponse) []refreshResponse {
-	querySongs := make([]refreshResponse, 0, vectorQuerySize)
-	for _, match := range values.Matches {
-		v := match.Vector
-		songInfoId, err := strconv.Atoi(v.Id)
-		if err != nil {
-			log.Printf("Failed to convert ID to int, error: %+v", err)
-		}
-
-		querySongs = append(querySongs, refreshResponse{
-			SongInfoId: int64(songInfoId),
-		})
-	}
-	return querySongs
 }
 
 func getTopSongsWithoutHistory(historySongs []int64, querySongs []refreshResponse) []refreshResponse {

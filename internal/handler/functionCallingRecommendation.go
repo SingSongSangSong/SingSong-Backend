@@ -1,7 +1,5 @@
 package handler
 
-import ()
-
 type FunctionCallingDetailResponse struct {
 	SongNumber        int    `json:"songNumber"`
 	SongName          string `json:"songName"`

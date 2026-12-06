@@ -7,22 +7,18 @@ import (
 	"context"
 	"database/sql"
 	firebase "firebase.google.com/go/v4"
-	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/getsentry/sentry-go"
 	sentrygin "github.com/getsentry/sentry-go/gin"
 	"github.com/gin-gonic/gin"
-	"github.com/milvus-io/milvus-sdk-go/v2/client"
-	"github.com/pinecone-io/go-pinecone/pinecone"
 	"github.com/redis/go-redis/v9"
 	swaggerFiles "github.com/swaggo/files"
 	ginSwagger "github.com/swaggo/gin-swagger"
-	"go.opentelemetry.io/contrib/instrumentation/github.com/gin-gonic/gin/otelgin"
 	"log"
 	"net/http"
 	"time"
 )
 
-func SetupRouter(db *sql.DB, rdb *redis.Client, idxConnection *pinecone.IndexConnection, milvusClient *client.Client, firebaseApp *firebase.App, s3Client *s3.Client) *gin.Engine {
+func SetupRouter(db *sql.DB, rdb *redis.Client, firebaseApp *firebase.App) *gin.Engine {
 	if err := sentry.Init(sentry.ClientOptions{
 		Dsn:              conf.SentryConfigInstance.Dsn,
 		EnableTracing:    false, // 무료 플랜이므로 trace 비활성화
@@ -39,9 +35,6 @@ func SetupRouter(db *sql.DB, rdb *redis.Client, idxConnection *pinecone.IndexCon
 	r.Use(sentrygin.New(sentrygin.Options{
 		Repanic: true,
 	}))
-
-	// Otel Tracer
-	r.Use(otelgin.Middleware("singsong-service"))
 
 	// CORS 설정 추가
 	r.Use(middleware.CORSMiddleware())
@@ -78,14 +71,14 @@ func SetupRouter(db *sql.DB, rdb *redis.Client, idxConnection *pinecone.IndexCon
 	recommend := r.Group("/api/v1/recommend")
 	//recommend.Use(middleware.AuthMiddleware()) // 추천 엔드포인트 전체에서 인증을 쓴다면 이렇게도 가능
 	{
-		recommend.POST("/home", handler.HomeRecommendation(db, rdb, idxConnection))
-		recommend.POST("/refresh", middleware.AuthMiddleware(db), handler.RefreshRecommendation(db, rdb, idxConnection)) //일단 새로고침에만 적용
+		recommend.POST("/home", handler.HomeRecommendation(db, rdb))
+		recommend.POST("/refresh", middleware.AuthMiddleware(db), handler.RefreshRecommendation(db, rdb)) //일단 새로고침에만 적용
 	}
 
 	recommendV2 := r.Group("/api/v2/recommend")
 	{
-		recommendV2.GET("recommendation/ai", middleware.AuthMiddleware(db), handler.GetRecommendationV2(db, rdb, milvusClient))
-		recommendV2.GET("recommendation/:pageId", middleware.AuthMiddleware(db), handler.GetRecommendationV2(db, rdb, milvusClient))
+		recommendV2.GET("recommendation/ai", middleware.AuthMiddleware(db), handler.GetRecommendationV2(db, rdb))
+		recommendV2.GET("recommendation/:pageId", middleware.AuthMiddleware(db), handler.GetRecommendationV2(db, rdb))
 		recommendV2.POST("/refresh", middleware.AuthMiddleware(db), handler.RefreshRecommendationV2(db))
 		recommendV2.POST("/recommendation/functionCallingWithTypes", middleware.AuthMiddleware(db), handler.FunctionCallingWithTypesRecommedation(db))
 		recommendV2.GET("/recommendation/searchLog", middleware.AuthMiddleware(db), handler.GetSearchResultsForLLMV2(db))
@@ -136,13 +129,13 @@ func SetupRouter(db *sql.DB, rdb *redis.Client, idxConnection *pinecone.IndexCon
 		songs.GET("/:songId/reviews", middleware.AuthMiddleware(db), handler.GetSongReview(db))
 		songs.PUT("/:songId/reviews", middleware.AuthMiddleware(db), handler.PutSongReview(db))
 		songs.DELETE("/:songId/reviews", middleware.AuthMiddleware(db), handler.DeleteSongReview(db))
-		songs.GET("/:songId/related", middleware.AuthMiddleware(db), handler.RelatedSong(db, idxConnection))
+		songs.GET("/:songId/related", middleware.AuthMiddleware(db), handler.RelatedSong(db))
 		songs.GET("/new", middleware.AuthMiddleware(db), handler.ListNewSongs(db))
 	}
 
 	songsV2 := r.Group("/api/v2/songs")
 	{
-		songsV2.GET("/:songId/related", middleware.AuthMiddleware(db), handler.RelatedSongV2(db, milvusClient))
+		songsV2.GET("/:songId/related", middleware.AuthMiddleware(db), handler.RelatedSongV2(db))
 	}
 
 	// 노래 리뷰 선택지 추가/조회

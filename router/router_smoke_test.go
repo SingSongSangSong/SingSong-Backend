@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt"
-	"github.com/milvus-io/milvus-sdk-go/v2/client"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 )
@@ -133,8 +132,8 @@ func memberToken(t *testing.T, memberId int64) string {
 }
 
 func runSmoke(t *testing.T, db *sql.DB, rdb *redis.Client, seeded bool, fbApp *firebase.App) {
-	// main과 같은 배선: milvus는 nil 인터페이스를 가리키는 non-nil 포인터
-	r := router.SetupRouter(db, rdb, nil, new(client.Client), fbApp, nil)
+	// main과 같은 배선
+	r := router.SetupRouter(db, rdb, fbApp)
 	token := memberToken(t, 1)
 	for _, q := range smokeReqs {
 		if q.needsRows && !seeded {
@@ -202,7 +201,7 @@ func TestSmokeSeededNilFirebase(t *testing.T) {
 // 인증 없이 DB·Redis 연결을 확인한다. 응답은 {"data":..} 래퍼 없이 {"status":"ok"}.
 func TestSmokeHealth(t *testing.T) {
 	db, rdb := pkg.NewTestPG(t), pkg.NewTestRedis(t)
-	r := router.SetupRouter(db, rdb, nil, nil, nil, nil)
+	r := router.SetupRouter(db, rdb, nil)
 	t.Run("GET /health", func(t *testing.T) {
 		rec := httptest.NewRecorder()
 		r.ServeHTTP(rec, httptest.NewRequest("GET", "/health", nil))

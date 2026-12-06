@@ -10,7 +10,7 @@ import (
 // 어떤 앱 버전도 부르지 않아 지운 API. 요청 대신 등록 목록을 본다:
 // /api/v1/comment/my는 지운 뒤에도 남는 /api/v1/comment/:songId에 걸리기 때문이다.
 func TestRemovedRoutesAreGone(t *testing.T) {
-	r := router.SetupRouter(nil, nil, nil, nil, nil, nil)
+	r := router.SetupRouter(nil, nil, nil)
 	registered := map[string]bool{}
 	for _, ri := range r.Routes() {
 		registered[ri.Method+" "+ri.Path] = true
