@@ -1,0 +1,167 @@
+package airec
+
+import (
+	"context"
+	"crypto/sha1"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/redis/go-redis/v9"
+)
+
+type SongRef struct{ Title, Artist string }
+
+type Query struct {
+	Songs                      []SongRef
+	Artists, Genres, Tags      []string
+	Gender                     string // male|female|mixed|""
+	YearFrom, YearTo           int
+	Country, Difficulty, Vocal string // difficulty easy|hard, vocal high|low
+	Popular, WantMR, WantLive  bool
+}
+
+func (q Query) HasConditions() bool {
+	return len(q.Songs)+len(q.Artists)+len(q.Genres)+len(q.Tags) > 0 || q.Gender != "" ||
+		q.YearFrom != 0 || q.YearTo != 0 || q.Country != "" || q.Difficulty != "" || q.Vocal != "" ||
+		q.Popular || q.WantMR || q.WantLive
+}
+
+type Vocab struct{ Genres, Countries []string }
+
+var Tags = []string{"classics", "finale", "high", "low", "rnb", "breakup", "ballads", "dance", "duet", "ssum", "carol", "rainy", "pop", "office", "wedding", "military", "hiphop", "jpop", "musical", "band"}
+
+var TagLabel = map[string]string{
+	"breakup": "이별", "ballads": "발라드", "ssum": "썸", "carol": "캐롤", "duet": "듀엣", "rainy": "비 오는 날",
+	"wedding": "축가", "military": "군대", "office": "회식", "finale": "마무리", "classics": "명곡", "dance": "신나는",
+	"high": "고음", "low": "저음", "rnb": "알앤비", "pop": "팝", "hiphop": "힙합", "jpop": "J-POP", "musical": "뮤지컬", "band": "밴드",
+}
+
+func LoadVocab(ctx context.Context, db *sql.DB) (Vocab, error) {
+	col := func(c string) ([]string, error) {
+		rows, err := db.QueryContext(ctx, "select distinct "+c+" from song_info where "+c+" is not null and "+c+" <> '' and deleted_at is null")
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		var out []string
+		for rows.Next() {
+			var s string
+			if err := rows.Scan(&s); err != nil {
+				return nil, err
+			}
+			out = append(out, s)
+		}
+		return out, rows.Err()
+	}
+	var v Vocab
+	var err error
+	if v.Genres, err = col("genre"); err != nil {
+		return v, err
+	}
+	v.Countries, err = col("country")
+	return v, err
+}
+
+func Normalize(text string) string {
+	r := []rune(strings.Join(strings.Fields(text), " "))
+	if len(r) > 255 {
+		r = r[:255]
+	}
+	return string(r)
+}
+
+func str() map[string]any { return map[string]any{"type": "STRING"} }
+func strs() map[string]any {
+	return map[string]any{"type": "ARRAY", "items": map[string]any{"type": "STRING"}}
+}
+
+var querySchema = map[string]any{"type": "OBJECT", "properties": map[string]any{
+	"songs": map[string]any{"type": "ARRAY", "items": map[string]any{"type": "OBJECT", "properties": map[string]any{
+		"title": str(), "artist": str()}}},
+	"artists": strs(), "genres": strs(), "tags": strs(),
+	"gender": str(), "year_from": map[string]any{"type": "INTEGER"}, "year_to": map[string]any{"type": "INTEGER"},
+	"country": str(), "difficulty": str(), "vocal": str(),
+	"popular": map[string]any{"type": "BOOLEAN"}, "want_mr": map[string]any{"type": "BOOLEAN"}, "want_live": map[string]any{"type": "BOOLEAN"},
+}}
+
+func ParseWithGemini(ctx context.Context, g *Gemini, v Vocab, text string) (Query, error) {
+	sys := "You turn a Korean karaoke song request into search conditions. Leave anything not stated empty. " +
+		"genres must come from: " + strings.Join(v.Genres, ", ") + ". countries must come from: " + strings.Join(v.Countries, ", ") +
+		". tags must come from: " + strings.Join(Tags, ", ") +
+		". gender is male, female or mixed (singer gender). difficulty is easy or hard. vocal is high or low. " +
+		"songs are specific titles with artist; artists are singer names."
+	raw, err := g.GenerateJSON(ctx, sys, text, querySchema)
+	if err != nil {
+		return Query{}, err
+	}
+	var r struct {
+		Songs                              []struct{ Title, Artist string }
+		Artists, Genres, Tags              []string
+		Gender, Country, Difficulty, Vocal string
+		YearFrom                           int `json:"year_from"`
+		YearTo                             int `json:"year_to"`
+		Popular                            bool
+		WantMR                             bool `json:"want_mr"`
+		WantLive                           bool `json:"want_live"`
+	}
+	if err := json.Unmarshal(raw, &r); err != nil {
+		return Query{}, err
+	}
+	q := Query{Artists: r.Artists, Popular: r.Popular, WantMR: r.WantMR, WantLive: r.WantLive, YearFrom: r.YearFrom, YearTo: r.YearTo}
+	for _, s := range r.Songs {
+		if s.Title != "" || s.Artist != "" {
+			q.Songs = append(q.Songs, SongRef{s.Title, s.Artist})
+		}
+	}
+	keep := func(vals, allowed []string) (out []string) {
+		for _, x := range vals {
+			if slices.Contains(allowed, x) && !slices.Contains(out, x) {
+				out = append(out, x)
+			}
+		}
+		return
+	}
+	one := func(x string, allowed ...string) string {
+		if slices.Contains(allowed, x) {
+			return x
+		}
+		return ""
+	}
+	q.Genres, q.Tags = keep(r.Genres, v.Genres), keep(r.Tags, Tags)
+	q.Country = one(r.Country, v.Countries...)
+	q.Gender = one(r.Gender, "male", "female", "mixed")
+	q.Difficulty = one(r.Difficulty, "easy", "hard")
+	q.Vocal = one(r.Vocal, "high", "low")
+	if q.YearFrom > q.YearTo && q.YearTo != 0 || q.YearFrom < 0 || q.YearTo < 0 {
+		q.YearFrom, q.YearTo = 0, 0
+	}
+	return q, nil
+}
+
+// ParseCached returns path "cache", "gemini" or "fallback". Gemini failure is never an error.
+func ParseCached(ctx context.Context, rdb *redis.Client, g *Gemini, db *sql.DB, v Vocab, text string) (q Query, path string) {
+	text = Normalize(text)
+	sum := sha1.Sum([]byte(text))
+	key := "airec:q:" + hex.EncodeToString(sum[:])
+	if rdb != nil {
+		if b, err := rdb.Get(ctx, key).Bytes(); err == nil && json.Unmarshal(b, &q) == nil {
+			return q, "cache"
+		}
+	}
+	if g != nil {
+		gctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		gq, err := ParseWithGemini(gctx, g, v, text)
+		cancel()
+		if err == nil {
+			if b, err := json.Marshal(gq); err == nil && rdb != nil {
+				rdb.Set(ctx, key, b, 24*time.Hour) // cache errors are ignored
+			}
+			return gq, "gemini"
+		}
+	}
+	return ParseFallback(ctx, db, v, text), "fallback"
+}

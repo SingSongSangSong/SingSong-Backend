@@ -1,0 +1,103 @@
+package airec
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"reflect"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"SingSong-Server/internal/pkg"
+)
+
+func geminiReply(w http.ResponseWriter, js string) {
+	b, _ := json.Marshal(js)
+	fmt.Fprintf(w, `{"candidates":[{"content":{"parts":[{"text":%s}]}}]}`, b)
+}
+
+func TestParseWithGeminiDropsUnknownValues(t *testing.T) {
+	g, srv := newTestGemini(func(w http.ResponseWriter, r *http.Request) {
+		geminiReply(w, `{"genres":["발라드","없는장르"],"tags":["breakup","nope"],"gender":"male","difficulty":"medium"}`)
+	})
+	defer srv.Close()
+	q, err := ParseWithGemini(context.Background(), g, testVocab, "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(q.Genres, []string{"발라드"}) || !reflect.DeepEqual(q.Tags, []string{"breakup"}) || q.Gender != "male" || q.Difficulty != "" {
+		t.Fatalf("%+v", q)
+	}
+}
+
+func TestParseWithGeminiBadYearRange(t *testing.T) {
+	g, srv := newTestGemini(func(w http.ResponseWriter, r *http.Request) { geminiReply(w, `{"year_from":2010,"year_to":2000}`) })
+	defer srv.Close()
+	q, _ := ParseWithGemini(context.Background(), g, testVocab, "x")
+	if q.YearFrom != 0 || q.YearTo != 0 {
+		t.Fatalf("%+v", q)
+	}
+}
+
+func TestParseCachedFallsBackOn429(t *testing.T) {
+	rdb := pkg.NewTestRedis(t)
+	g, srv := newTestGemini(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(429) })
+	defer srv.Close()
+	q, path := ParseCached(context.Background(), rdb, g, nil, testVocab, "쉬운 발라드")
+	if path != "fallback" || q.Difficulty != "easy" {
+		t.Fatalf("path=%s %+v", path, q)
+	}
+	if keys, _ := rdb.Keys(context.Background(), "airec:q:*").Result(); len(keys) != 0 {
+		t.Fatalf("cached: %v", keys)
+	}
+}
+
+func TestParseCachedUsesCache(t *testing.T) {
+	rdb := pkg.NewTestRedis(t)
+	var n atomic.Int32
+	g, srv := newTestGemini(func(w http.ResponseWriter, r *http.Request) {
+		n.Add(1)
+		geminiReply(w, `{"genres":["발라드"]}`)
+	})
+	defer srv.Close()
+	_, p1 := ParseCached(context.Background(), rdb, g, nil, testVocab, "발라드  추천")
+	q, p2 := ParseCached(context.Background(), rdb, g, nil, testVocab, "발라드 추천 ")
+	if p1 != "gemini" || p2 != "cache" || n.Load() != 1 || !reflect.DeepEqual(q.Genres, []string{"발라드"}) {
+		t.Fatalf("%s %s %d %+v", p1, p2, n.Load(), q)
+	}
+}
+
+func TestParseCachedSlowGemini(t *testing.T) {
+	rdb := pkg.NewTestRedis(t)
+	g, srv := newTestGemini(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-time.After(3 * time.Second):
+		case <-r.Context().Done():
+		}
+	})
+	defer srv.Close()
+	start := time.Now()
+	_, path := ParseCached(context.Background(), rdb, g, nil, testVocab, "발라드")
+	if path != "fallback" || time.Since(start) > 2200*time.Millisecond {
+		t.Fatalf("path=%s took %v", path, time.Since(start))
+	}
+}
+
+func TestParseCachedNilGemini(t *testing.T) {
+	_, path := ParseCached(context.Background(), nil, nil, nil, testVocab, "발라드")
+	if path != "fallback" {
+		t.Fatal(path)
+	}
+}
+
+func TestNormalize(t *testing.T) {
+	if got := Normalize("  쉬운   발라드 "); got != "쉬운 발라드" {
+		t.Fatal(got)
+	}
+	if n := len([]rune(Normalize(strings.Repeat("가", 300)))); n != 255 {
+		t.Fatal(n)
+	}
+}
