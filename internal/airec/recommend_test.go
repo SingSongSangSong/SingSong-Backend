@@ -1,0 +1,252 @@
+package airec
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"math"
+	"net/http"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"SingSong-Server/internal/pkg"
+)
+
+var songSeq atomic.Int32
+
+type tsong struct {
+	name, artist, genre, gender string
+	tj                          float64
+	mr, live, high              bool
+}
+
+func addSong(t *testing.T, db *sql.DB, s tsong) int64 {
+	t.Helper()
+	var id int64
+	err := db.QueryRow(`insert into song_info (song_name, artist_name, genre, artist_gender, tj_score, is_mr, is_live, high, song_number)
+		values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning song_info_id`,
+		s.name, s.artist, s.genre, s.gender, s.tj, s.mr, s.live, s.high, 1000+int(songSeq.Add(1))).Scan(&id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// addMany inserts n ballad songs by distinct artists with tj_score 1..n.
+func addMany(t *testing.T, db *sql.DB, n int, genre, gender string) {
+	for i := 1; i <= n; i++ {
+		addSong(t, db, tsong{name: fmt.Sprintf("%s곡%d", genre, i), artist: fmt.Sprintf("%s가수%d", genre, i), genre: genre, gender: gender, tj: float64(i)})
+	}
+}
+
+// axisVec is a unit vector along axis a, tilted toward axis b by weight w (0 = pure axis a).
+func axisVec(a, b int, w float32) []float32 {
+	v := make([]float32, embedDim)
+	v[a], v[b] = 1-w, w
+	var n float32
+	for _, x := range v {
+		n += x * x
+	}
+	n = float32(math.Sqrt(float64(n)))
+	for i := range v {
+		v[i] /= n
+	}
+	return v
+}
+
+func addEmb(t *testing.T, db *sql.DB, id int64, v []float32) {
+	t.Helper()
+	if _, err := db.Exec(`insert into song_embedding (song_info_id, embedding, text_hash) values ($1,$2::vector,'x')`, id, VectorLiteral(v)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// fakeGemini answers generateContent with queryJSON and embeds every text as axis 5; delay applies to every request.
+func fakeGemini(queryJSON string, delay time.Duration) (*Gemini, func()) {
+	g, srv := newTestGemini(func(w http.ResponseWriter, r *http.Request) {
+		if delay > 0 {
+			select {
+			case <-time.After(delay):
+			case <-r.Context().Done():
+				return
+			}
+		}
+		if strings.Contains(r.URL.Path, "embedContent") {
+			json.NewEncoder(w).Encode(map[string]any{"embedding": map[string]any{"values": axisVec(5, 6, 0)}})
+			return
+		}
+		geminiReply(w, queryJSON)
+	})
+	return g, srv.Close
+}
+
+func deps(db *sql.DB, g *Gemini) Deps {
+	return Deps{DB: db, RDB: nil, Gemini: g, Now: time.Now,
+		Vocab: func(ctx context.Context) (Vocab, error) { return LoadVocab(ctx, db) }}
+}
+
+func TestRecommendConditionAndPopularity(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	addMany(t, db, 30, "발라드", "남성")
+	addMany(t, db, 10, "댄스", "여성")
+	g, stop := fakeGemini(`{"genres":["발라드"],"gender":"male"}`, 0)
+	defer stop()
+	res, err := Recommend(context.Background(), deps(db, g), User{}, "남자 발라드")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Songs) != 20 || res.Path != "gemini" {
+		t.Fatalf("n=%d path=%s", len(res.Songs), res.Path)
+	}
+	for _, s := range res.Songs {
+		if s.Genre != "발라드" || s.Gender != "남성" {
+			t.Fatalf("unexpected %+v", s.Candidate)
+		}
+	}
+	if res.Songs[0].Title != "발라드곡30" {
+		t.Fatalf("first=%s", res.Songs[0].Title)
+	}
+}
+
+func TestRecommendWithoutEmbeddings(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	addMany(t, db, 25, "발라드", "남성")
+	res, err := Recommend(context.Background(), deps(db, nil), User{}, "발라드")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Songs) != 20 || res.Path != "fallback" || res.Message != "간단 검색 결과예요" {
+		t.Fatalf("n=%d path=%s msg=%q", len(res.Songs), res.Path, res.Message)
+	}
+}
+
+func TestRecommendVagueQuery(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	addMany(t, db, 25, "발라드", "남성")
+	res, err := Recommend(context.Background(), deps(db, nil), User{}, "하이")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Songs) == 0 {
+		t.Fatal("empty result for vague query")
+	}
+}
+
+func TestRecommendExcludesMRAndLive(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	addMany(t, db, 5, "발라드", "남성")
+	addSong(t, db, tsong{name: "가시", artist: "버즈", genre: "발라드", gender: "남성", tj: 99, mr: true})
+	addSong(t, db, tsong{name: "겁쟁이", artist: "버즈", genre: "발라드", gender: "남성", tj: 99, live: true})
+	titles := func(text string) []string {
+		res, err := Recommend(context.Background(), deps(db, nil), User{}, text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, s := range res.Songs {
+			out = append(out, s.Title)
+		}
+		return out
+	}
+	if got := titles("발라드"); slices.Contains(got, "가시") || slices.Contains(got, "겁쟁이") {
+		t.Fatalf("MR/live leaked: %v", got)
+	}
+	if got := titles("가시 MR"); !slices.Contains(got, "가시") {
+		t.Fatalf("WantMR missing MR song: %v", got)
+	}
+}
+
+func TestRecommendSeedSong(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	seed := addSong(t, db, tsong{name: "동경", artist: "박효신", genre: "발라드", gender: "남성", tj: 5})
+	near := addSong(t, db, tsong{name: "소야곡", artist: "이문세", genre: "발라드", gender: "남성", tj: 5})
+	far := addSong(t, db, tsong{name: "멀다", artist: "먼가수", genre: "댄스", gender: "여성", tj: 5})
+	addEmb(t, db, seed, axisVec(0, 1, 0))
+	addEmb(t, db, near, axisVec(0, 1, 0.2))
+	addEmb(t, db, far, axisVec(2, 3, 0))
+	g, stop := fakeGemini(`{"songs":[{"title":"동경","artist":"박효신"}]}`, 0)
+	defer stop()
+	res, err := Recommend(context.Background(), deps(db, g), User{}, "동경 같은 노래")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range res.Songs {
+		if s.Title == "소야곡" {
+			if len(s.Reasons) == 0 || s.Reasons[0] != "동경과 비슷" {
+				t.Fatalf("reasons=%v", s.Reasons)
+			}
+			return
+		}
+	}
+	t.Fatalf("near song missing: %+v", res.Songs)
+}
+
+func TestRecommendUsesPreference(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	for i := 0; i < 20; i++ {
+		addSong(t, db, tsong{name: fmt.Sprintf("곡%d", i), artist: fmt.Sprintf("가수%d", i), genre: "발라드", gender: "남성", tj: 5, high: i%2 == 0})
+	}
+	var mid int64
+	if err := db.QueryRow(`insert into member (email, provider) values ('a@b.c','test') returning member_id`).Scan(&mid); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`insert into member_preference (member_id, vocal_range) values ($1,'high')`, mid); err != nil {
+		t.Fatal(err)
+	}
+	g, stop := fakeGemini(`{}`, 0)
+	defer stop()
+	res, err := Recommend(context.Background(), deps(db, g), User{MemberID: mid, Gender: "MALE", BirthYear: 1995}, "하이")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Message != "고음 자신 있음 기준으로 골랐어요" {
+		t.Fatalf("msg=%q", res.Message)
+	}
+	for _, s := range res.Songs[:10] {
+		if !slices.Contains(s.Tags, "high") {
+			t.Fatalf("non-high song in top 10: %+v", s.Candidate)
+		}
+	}
+}
+
+func TestRecommendGeminiDownStillFast(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	addMany(t, db, 25, "발라드", "남성")
+	g, stop := fakeGemini(`{}`, 3*time.Second)
+	defer stop()
+	start := time.Now()
+	res, err := Recommend(context.Background(), deps(db, g), User{}, "발라드")
+	if err != nil || len(res.Songs) == 0 || time.Since(start) > 2500*time.Millisecond {
+		t.Fatalf("err=%v n=%d took %v", err, len(res.Songs), time.Since(start))
+	}
+}
+
+func TestRecommendEnrichesActionsAndPersonalSim(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	var ids []int64
+	for i := 0; i < 4; i++ {
+		id := addSong(t, db, tsong{name: fmt.Sprintf("곡%d", i), artist: fmt.Sprintf("가수%d", i), genre: "발라드", gender: "남성", tj: 5})
+		addEmb(t, db, id, axisVec(0, 1, 0))
+		ids = append(ids, id)
+	}
+	for _, id := range ids[:3] { // the user's own actions, plus one same-age peer action on song 3
+		db.Exec(`insert into member_action (member_id, gender, birthyear, song_info_id, action_type, action_score) values (7,'MALE',1995,$1,'x',2)`, id)
+	}
+	db.Exec(`insert into member_action (member_id, gender, birthyear, song_info_id, action_type, action_score) values (8,'MALE',1998,$1,'x',3)`, ids[3])
+	db.Exec(`insert into member_action (member_id, gender, birthyear, song_info_id, action_type, action_score) values (9,'FEMALE',1995,$1,'x',9)`, ids[3])
+	g, stop := fakeGemini(`{}`, 0)
+	defer stop()
+	res, err := Recommend(context.Background(), deps(db, g), User{MemberID: 7, Gender: "MALE", BirthYear: 1995}, "하이")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range res.Songs {
+		if s.SongInfoID == ids[3] && (s.Actions != 12 || s.GroupActions != 3 || s.PersonalSim < 0.99) {
+			t.Fatalf("%+v", s.Candidate)
+		}
+	}
+}
