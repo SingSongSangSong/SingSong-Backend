@@ -21,7 +21,7 @@
 | AI 추천 | 홈 AI 모듈, AI 추천·LLM 화면 | 앱·1.5.8: `v2/recommend/recommendation/:pageId`, `functionCallingWithTypes`, `v2/.../searchLog`. 없음: `v1/recommend/recommendation/ai·llm·langchainAgent·functionCalling`, `v1/.../searchLog` |
 | 녹음 | (앱 화면 없음) | 없음: `v1/record/*` 4개. S3가 꺼져 있어 부르면 500 |
 | 알림 | (앱 화면 없음) | 없음: `v1/notifications/my`. 관리용: `announcements`, `test` |
-| 앱 버전 | 1.5.8 시작 시 | 1.5.8: `v1/version/`, `v1/version/check`. 관리용: `v1/version/update` |
+| 앱 버전 | 스플래시 | 앱(main)은 강제 업데이트를 Firebase Remote Config(`useInit.ts`)로 한다. 서버 `v1/version/`·`check`는 1.5.8 목록에만 있다. 관리용: `v1/version/update` |
 | 운영 | — | `/health`(k8s 확인), `/swagger/*any`(공개), pprof `:6060` |
 
 ## 2. 지금 상태에서 동작이 다른 것
@@ -39,7 +39,7 @@
 1. **아무도 안 부르는 버전 지우기**
    - 대상: `v1~v3/tags`, `v1/search/*`, `v2·v3/songs/:id/comments`, `v2/posts/:id/comments`, `v1` AI 4개, `v1/searchLog`, `v1/member/login`, `songs/:id/link`, `comments/hot`, `comment/my`, `search/posts`.
    - 남는 핸들러 파일이 줄어든다: 예) tags 4벌 → 1벌, search 2벌 → 1벌, AI gRPC 프록시 4벌 → 1벌.
-2. **1.5.8 전용 API.** 강제 업데이트(`version/update`로 force 버전을 올린 뒤) 이후에 지운다.
+2. **1.5.8 전용 API.** 1.6.0 출시 뒤 Firebase Remote Config로 1.5.8을 강제 업데이트한 다음에 지운다.
    - 대상: `v1/chart`, `v2/songs/:id/related`, `v1/recommend/home·refresh`, 보관함 이야기 5개, `comment/recomment`, `version/*`.
 3. **꺼진 의존성 정리.** Milvus·Pinecone SDK, gRPC proto 5개, S3 녹음, OTel, 전부 주석인 `newSongScheduler.go`(599줄), 안 쓰는 `PlatformMiddleware`.
    - AI 추천을 Go 안에서 다시 만들 때(pgvector 예정) 필요한 것만 새로 쓴다.
