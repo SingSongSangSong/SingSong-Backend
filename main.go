@@ -70,7 +70,7 @@ func main() {
 	log.Println("router setup complete")
 
 	pprofServer := &http.Server{
-		Addr: "0.0.0.0:6060",
+		Addr: "127.0.0.1:6060",
 	}
 
 	// pprof 서버 실행
