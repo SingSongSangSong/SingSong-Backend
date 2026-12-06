@@ -46,3 +46,31 @@ func TestFallbackUnknownArtistStillReturnsQuery(t *testing.T) {
 		t.Fatalf("%+v", q)
 	}
 }
+
+func TestFallbackKeywordFalsePositives(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	for i, a := range []string{"여자친구", "Mr.Children"} {
+		if _, err := db.Exec(`insert into song_info (song_name, artist_name, song_number) values ('s',$1,$2)`, a, i+1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	v := Vocab{Genres: []string{"랩/힙합", "발라드"}}
+	ctx := context.Background()
+	q := ParseFallback(ctx, db, v, "여자친구 노래")
+	if !reflect.DeepEqual(q.Artists, []string{"여자친구"}) || q.Gender != "" {
+		t.Fatalf("%+v", q)
+	}
+	if q = ParseFallback(ctx, db, v, "보헤미안 랩소디"); len(q.Genres) != 0 {
+		t.Fatalf("%+v", q)
+	}
+	q = ParseFallback(ctx, db, v, "Mr.Children 노래")
+	if !reflect.DeepEqual(q.Artists, []string{"Mr.Children"}) || q.WantMR {
+		t.Fatalf("%+v", q)
+	}
+	if q = ParseFallback(ctx, db, v, "랩 추천"); !reflect.DeepEqual(q.Genres, []string{"랩/힙합"}) {
+		t.Fatalf("%+v", q)
+	}
+	if q = ParseFallback(ctx, nil, v, "비오는 날"); !reflect.DeepEqual(q.Tags, []string{"rainy"}) {
+		t.Fatalf("%+v", q)
+	}
+}

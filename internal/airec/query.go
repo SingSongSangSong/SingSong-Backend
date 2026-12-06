@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"log"
 	"slices"
 	"strings"
 	"time"
@@ -162,6 +163,7 @@ func ParseCached(ctx context.Context, rdb *redis.Client, g *Gemini, db *sql.DB, 
 			}
 			return gq, "gemini"
 		}
+		log.Printf("airec gemini fallback: %v", err) // errors carry status/URL only, never the sentence or key
 	}
 	return ParseFallback(ctx, db, v, text), "fallback"
 }
