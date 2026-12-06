@@ -68,6 +68,7 @@ func main() {
 		if budget <= 0 {
 			budget = 100
 		}
+		log.Printf("embed start: budget=%d requests, pause=%s", budget, airec.ConfigureEmbedPause(os.Getenv("EMBED_PAUSE")))
 		n, err := airec.RunEmbed(ctx, db, g, budget)
 		if err != nil {
 			log.Printf("embed failed after %d songs: %v", n, err)

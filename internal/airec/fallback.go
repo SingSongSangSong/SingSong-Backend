@@ -31,10 +31,13 @@ func genre(name string) func(*Query, Vocab) {
 	}
 }
 func tag(t string) func(*Query, Vocab) { return func(q *Query, _ Vocab) { q.Tags = append(q.Tags, t) } }
-func country(sub string) func(*Query, Vocab) {
+
+// country picks the first vocab value in names (the crawler writes KOR/ENG/JPN, older data may use words).
+// shortcut: Query.Country holds one value, so only one of several matching codes is used.
+func country(names ...string) func(*Query, Vocab) {
 	return func(q *Query, v Vocab) {
 		for _, c := range v.Countries {
-			if strings.Contains(c, sub) {
+			if slices.Contains(names, c) {
 				q.Country = c
 				return
 			}
@@ -58,7 +61,7 @@ var keywords = []kw{
 	{[]string{"인기", "유행", "차트", "핫한"}, func(q *Query, _ Vocab) { q.Popular = true }},
 	{[]string{"엠알", "MR", "mr"}, func(q *Query, _ Vocab) { q.WantMR = true }},
 	{[]string{"라이브"}, func(q *Query, _ Vocab) { q.WantLive = true }},
-	{[]string{"일본", "J-POP"}, country("일본")}, {[]string{"팝송", "해외"}, country("해외")},
+	{[]string{"일본", "J-POP"}, country("JPN", "일본")}, {[]string{"팝송", "해외"}, country("ENG", "해외", "외국")},
 }
 
 var (
@@ -120,17 +123,22 @@ func ParseFallback(ctx context.Context, db *sql.DB, v Vocab, text string) Query 
 			cands = append(cands, b)
 		}
 		for _, c := range cands {
-			if c == "" {
-				continue
-			}
-			var name string
-			err := db.QueryRowContext(ctx, `select artist_name, lower(artist_name) = lower($1) from song_info
-				where deleted_at is null and (lower(artist_name) = lower($1) or similarity(artist_name, $1) > 0.4)
-				order by (lower(artist_name) = lower($1)) desc, similarity(artist_name, $1) desc limit 1`, c).Scan(&name, &exact)
-			if err == nil {
-				artist = name
+			if name, ex, ok := lookupArtist(ctx, db, c); ok {
+				artist, exact = name, ex
 				q.Artists = []string{name}
 				break
+			}
+		}
+		if artist == "" { // pg_trgm is blind to Hangul under the C ctype: try each token (and token minus a particle) exactly
+			toks := slices.Clone(plain)
+			for _, t := range plain {
+				if r := []rune(t); len(r) > 2 && strings.ContainsRune("의이가을를과와은는도", r[len(r)-1]) {
+					toks = append(toks, string(r[:len(r)-1]))
+				}
+			}
+			if name, ok := exactArtist(ctx, db, toks); ok {
+				artist, exact = name, true
+				q.Artists = []string{name}
 			}
 		}
 	}
@@ -146,4 +154,56 @@ func ParseFallback(ctx context.Context, db *sql.DB, v Vocab, text string) Query 
 		}
 	}
 	return q
+}
+
+// lookupArtist finds the DB artist for name: exact (case-insensitive) first, then trigram similarity.
+func lookupArtist(ctx context.Context, db *sql.DB, name string) (artist string, exact, ok bool) {
+	if name == "" {
+		return
+	}
+	err := db.QueryRowContext(ctx, `select artist_name, lower(artist_name) = lower($1) from song_info
+		where deleted_at is null and (lower(artist_name) = lower($1) or similarity(artist_name, $1) > 0.4)
+		order by (lower(artist_name) = lower($1)) desc, similarity(artist_name, $1) desc limit 1`, name).Scan(&artist, &exact)
+	return artist, exact, err == nil
+}
+
+// exactArtist returns the DB artist matching the first of toks (case-insensitive, exact).
+func exactArtist(ctx context.Context, db *sql.DB, toks []string) (string, bool) {
+	lower := make([]string, len(toks))
+	for i, t := range toks {
+		lower[i] = strings.ToLower(t)
+	}
+	rows, err := db.QueryContext(ctx, `select distinct artist_name from song_info where deleted_at is null and lower(artist_name) = any($1)`, lower)
+	if err != nil {
+		return "", false
+	}
+	defer rows.Close()
+	found := map[string]string{}
+	for rows.Next() {
+		var n string
+		if rows.Scan(&n) == nil {
+			found[strings.ToLower(n)] = n
+		}
+	}
+	for _, l := range lower {
+		if n, ok := found[l]; ok {
+			return n, true
+		}
+	}
+	return "", false
+}
+
+// resolveArtists maps Gemini's artist names to DB names and drops the ones the DB does not know. db may be nil.
+func resolveArtists(ctx context.Context, db *sql.DB, names []string) []string {
+	if db == nil {
+		return names
+	}
+	var out []string
+	for _, n := range names {
+		name, _, ok := lookupArtist(ctx, db, n)
+		if ok && !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	return out
 }

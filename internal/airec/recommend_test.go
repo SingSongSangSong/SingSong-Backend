@@ -304,3 +304,79 @@ func TestRecommendRelaxesHardConditions(t *testing.T) {
 		}
 	}
 }
+
+func titlesOf(res Result) []string {
+	var out []string
+	for _, s := range res.Songs {
+		out = append(out, s.Title)
+	}
+	return out
+}
+
+func TestRecommendCompoundGenre(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	addSong(t, db, tsong{name: "단일", artist: "가", genre: "발라드", gender: "남성", tj: 1})
+	addSong(t, db, tsong{name: "복합", artist: "나", genre: "발라드, 국내드라마", gender: "남성", tj: 1})
+	for i := 0; i < 5; i++ {
+		addSong(t, db, tsong{name: fmt.Sprintf("댄스%d", i), artist: fmt.Sprintf("댄서%d", i), genre: "댄스", gender: "남성", tj: 100})
+	}
+	v, err := LoadVocab(context.Background(), db)
+	if err != nil || !slices.Contains(v.Genres, "발라드") || !slices.Contains(v.Genres, "국내드라마") || slices.Contains(v.Genres, "발라드, 국내드라마") {
+		t.Fatalf("vocab %v %v", v.Genres, err)
+	}
+	g, stop := fakeGemini(`{"genres":["발라드"]}`, 0)
+	defer stop()
+	res, err := Recommend(context.Background(), deps(db, g), User{}, "발라드")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := titlesOf(res)[:2]; !slices.Contains(got, "복합") || !slices.Contains(got, "단일") {
+		t.Fatalf("compound genre song not matched: %v", titlesOf(res))
+	}
+}
+
+func TestRecommendArtistQueryReturnsAllSongs(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	for i := 0; i < 25; i++ {
+		addSong(t, db, tsong{name: fmt.Sprintf("곡%d", i), artist: "아이유", genre: "발라드", gender: "여성", tj: float64(i)})
+	}
+	g, stop := fakeGemini(`{"artists":["아이유"]}`, 0)
+	defer stop()
+	res, err := Recommend(context.Background(), deps(db, g), User{}, "아이유 노래")
+	if err != nil || len(res.Songs) != 20 {
+		t.Fatalf("err=%v n=%d", err, len(res.Songs))
+	}
+}
+
+func TestRecommendWantMRPrefersMRVersion(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	addSong(t, db, tsong{name: "가시", artist: "버즈", genre: "발라드", gender: "남성", tj: 99})
+	addSong(t, db, tsong{name: "가시", artist: "버즈", genre: "발라드", gender: "남성", tj: 1, mr: true})
+	res, err := Recommend(context.Background(), deps(db, nil), User{}, "가시 MR")
+	if err != nil || len(res.Songs) != 1 || !res.Songs[0].IsMR {
+		t.Fatalf("err=%v %v", err, titlesOf(res))
+	}
+}
+
+func TestRecommendSeedSongNotReturned(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	addSong(t, db, tsong{name: "가시", artist: "버즈", genre: "발라드", gender: "남성", tj: 99})
+	addMany(t, db, 5, "발라드", "남성")
+	g, stop := fakeGemini(`{"songs":[{"title":"가시","artist":"버즈"}]}`, 0)
+	defer stop()
+	res, err := Recommend(context.Background(), deps(db, g), User{}, "가시 같은")
+	if err != nil || len(res.Songs) == 0 || slices.Contains(titlesOf(res), "가시") {
+		t.Fatalf("err=%v %v", err, titlesOf(res))
+	}
+}
+
+func TestRecommendPopularityColumnCountsInTJ(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	addSong(t, db, tsong{name: "A", artist: "가", genre: "발라드", gender: "남성", tj: 10})
+	b := addSong(t, db, tsong{name: "B", artist: "나", genre: "발라드", gender: "남성", tj: 5})
+	mustExec(t, db, `update song_info set popularity = 100 where song_info_id = $1`, b)
+	res, err := Recommend(context.Background(), deps(db, nil), User{}, "발라드")
+	if err != nil || titlesOf(res)[0] != "B" {
+		t.Fatalf("err=%v %v", err, titlesOf(res))
+	}
+}

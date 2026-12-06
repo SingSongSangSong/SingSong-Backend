@@ -75,7 +75,11 @@ func queryVector(ctx context.Context, d Deps, text string) []float32 {
 	defer cancel()
 	vs, err := d.Gemini.Embed(ectx, []string{text}, "RETRIEVAL_QUERY")
 	if err != nil || len(vs) != 1 || len(vs[0]) != embedDim {
-		log.Printf("airec embed failed: %v", err) // error text carries status/URL only, never the sentence
+		if err != nil {
+			log.Printf("airec embed failed: %v", err) // error text carries status/URL only, never the sentence
+		} else {
+			log.Printf("airec embed returned %d vectors of unexpected size", len(vs))
+		}
 		return nil
 	}
 	if b, err := json.Marshal(vs[0]); err == nil && d.RDB != nil {
@@ -138,7 +142,7 @@ func Recommend(ctx context.Context, d Deps, u User, text string) (Result, error)
 	for _, c := range p {
 		cs = append(cs, *c)
 	}
-	res := Result{Songs: Select(ScoreAll(q, pref, cs), 20, d.Rand), Path: path, Candidates: len(cs)}
+	res := Result{Songs: Select(ScoreAll(q, pref, cs), 20, d.Rand, q.Artists), Path: path, Candidates: len(cs)}
 	switch {
 	case len(res.Songs) == 0:
 		res.Message = "검색 결과가 없습니다."

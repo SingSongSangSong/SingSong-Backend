@@ -11,8 +11,19 @@ import (
 	"time"
 )
 
+const defaultEmbedPause = time.Minute // 100 songs per request would exceed Gemini's per-minute token limit any faster
+
 // embedPause is the wait between Gemini requests (tests set it to 0).
-var embedPause = time.Second
+var embedPause = defaultEmbedPause
+
+// ConfigureEmbedPause sets embedPause from a Go duration string (the EMBED_PAUSE env); empty or invalid means 60s.
+func ConfigureEmbedPause(s string) time.Duration {
+	embedPause = defaultEmbedPause
+	if d, err := time.ParseDuration(s); err == nil && d > 0 {
+		embedPause = d
+	}
+	return embedPause
+}
 
 type SongRow struct {
 	ID                                                         int64

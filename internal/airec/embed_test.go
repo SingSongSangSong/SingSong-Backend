@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"SingSong-Server/internal/pkg"
 )
@@ -124,5 +125,14 @@ func TestRunEmbedNoKey(t *testing.T) {
 	n, err := RunEmbed(context.Background(), db, nil, 10)
 	if n != 0 || err != nil || countEmb(t, db) != 0 {
 		t.Fatalf("n=%d err=%v", n, err)
+	}
+}
+
+func TestEmbedPauseFromEnv(t *testing.T) {
+	defer func(d time.Duration) { embedPause = d }(embedPause)
+	for in, want := range map[string]time.Duration{"": time.Minute, "abc": time.Minute, "-5s": time.Minute, "7s": 7 * time.Second} {
+		if got := ConfigureEmbedPause(in); got != want || embedPause != want {
+			t.Fatalf("%q: %v", in, got)
+		}
 	}
 }

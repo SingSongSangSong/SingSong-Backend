@@ -15,7 +15,6 @@ import (
 	swaggerFiles "github.com/swaggo/files"
 	ginSwagger "github.com/swaggo/gin-swagger"
 	"log"
-	"math/rand"
 	"net/http"
 	"sync"
 	"time"
@@ -54,8 +53,7 @@ func SetupRouter(db *sql.DB, rdb *redis.Client, firebaseApp *firebase.App) *gin.
 	//gin.SetMode(gin.ReleaseMode)
 	r := gin.Default()
 
-	aiDeps := airec.Deps{DB: db, RDB: rdb, Gemini: airec.NewGeminiFromEnv(), Vocab: cachedVocab(db),
-		Rand: rand.New(rand.NewSource(time.Now().UnixNano())), Now: time.Now}
+	aiDeps := airec.Deps{DB: db, RDB: rdb, Gemini: airec.NewGeminiFromEnv(), Vocab: cachedVocab(db), Now: time.Now}
 
 	// sentry
 	r.Use(sentrygin.New(sentrygin.Options{

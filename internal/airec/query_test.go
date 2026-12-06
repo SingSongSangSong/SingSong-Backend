@@ -101,3 +101,16 @@ func TestNormalize(t *testing.T) {
 		t.Fatal(n)
 	}
 }
+
+func TestParseCachedResolvesGeminiArtists(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	mustExec(t, db, `insert into song_info (song_name, artist_name, song_number) values ('s','Mr.Children',1)`)
+	g, srv := newTestGemini(func(w http.ResponseWriter, r *http.Request) {
+		geminiReply(w, `{"artists":["mr.children","전혀없는가수"]}`)
+	})
+	defer srv.Close()
+	q, path := ParseCached(context.Background(), nil, g, db, testVocab, "미스터 칠드런")
+	if path != "gemini" || !reflect.DeepEqual(q.Artists, []string{"Mr.Children"}) {
+		t.Fatalf("path=%s %+v", path, q)
+	}
+}

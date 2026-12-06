@@ -74,3 +74,23 @@ func TestFallbackKeywordFalsePositives(t *testing.T) {
 		t.Fatalf("%+v", q)
 	}
 }
+
+func TestFallbackArtistTokenWithParticle(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	mustExec(t, db, `insert into song_info (song_name, artist_name, song_number) values ('동경','박효신',1)`)
+	for _, text := range []string{"박효신 동경과 비슷한", "박효신의 노래"} {
+		if q := ParseFallback(context.Background(), db, testVocab, text); !reflect.DeepEqual(q.Artists, []string{"박효신"}) {
+			t.Fatalf("%q: %+v", text, q)
+		}
+	}
+}
+
+func TestFallbackCountryCodes(t *testing.T) {
+	v := Vocab{Countries: []string{"KOR", "ENG", "JPN"}}
+	if q := ParseFallback(context.Background(), nil, v, "일본 노래"); q.Country != "JPN" {
+		t.Fatalf("%+v", q)
+	}
+	if q := ParseFallback(context.Background(), nil, v, "팝송 추천"); q.Country != "ENG" {
+		t.Fatalf("%+v", q)
+	}
+}

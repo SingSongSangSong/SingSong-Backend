@@ -24,3 +24,6 @@ create or replace trigger member_preference_set_updated_at before update on memb
 create index if not exists song_embedding_hnsw on song_embedding using hnsw (embedding vector_cosine_ops);
 create index if not exists idx_member_action_member_created on member_action (member_id, created_at);
 create index if not exists idx_member_action_song_created on member_action (song_info_id, created_at);
+
+-- Gemini query top-k (semLimit=100) needs ef_search >= 100; applies to new connections.
+alter database singsong set hnsw.ef_search = 100;

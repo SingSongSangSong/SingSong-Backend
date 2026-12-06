@@ -60,7 +60,21 @@ func LoadVocab(ctx context.Context, db *sql.DB) (Vocab, error) {
 	}
 	var v Vocab
 	var err error
-	if v.Genres, err = col("genre"); err != nil {
+	// Melon stores compound genres ("발라드, 국내드라마"); the vocab holds the single parts.
+	rows, err := db.QueryContext(ctx, `select distinct trim(g) from song_info, unnest(string_to_array(genre, ',')) g
+		where deleted_at is null and trim(g) <> ''`)
+	if err != nil {
+		return v, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var s string
+		if err := rows.Scan(&s); err != nil {
+			return v, err
+		}
+		v.Genres = append(v.Genres, s)
+	}
+	if err = rows.Err(); err != nil {
 		return v, err
 	}
 	v.Countries, err = col("country")
@@ -158,6 +172,7 @@ func ParseCached(ctx context.Context, rdb *redis.Client, g *Gemini, db *sql.DB, 
 		gq, err := ParseWithGemini(gctx, g, v, text)
 		cancel()
 		if err == nil {
+			gq.Artists = resolveArtists(ctx, db, gq.Artists)
 			if b, err := json.Marshal(gq); err == nil && rdb != nil {
 				rdb.Set(ctx, key, b, 24*time.Hour) // cache errors are ignored
 			}
