@@ -63,6 +63,9 @@ func main() {
 	if firebaseApp == nil {
 		off = append(off, "firebase off: push skipped")
 	}
+	if os.Getenv("GEMINI_API_KEY") == "" {
+		off = append(off, "GEMINI_API_KEY empty: AI search uses keyword fallback")
+	}
 	log.Printf("disabled deps: %v", off)
 
 	r := router.SetupRouter(db, rdb, firebaseApp)

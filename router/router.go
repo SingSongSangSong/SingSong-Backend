@@ -2,6 +2,7 @@ package router
 
 import (
 	"SingSong-Server/conf"
+	"SingSong-Server/internal/airec"
 	"SingSong-Server/internal/handler"
 	"SingSong-Server/middleware"
 	"context"
@@ -14,9 +15,31 @@ import (
 	swaggerFiles "github.com/swaggo/files"
 	ginSwagger "github.com/swaggo/gin-swagger"
 	"log"
+	"math/rand"
 	"net/http"
+	"sync"
 	"time"
 )
+
+// cachedVocab wraps airec.LoadVocab with a 1h cache; errors are not cached.
+func cachedVocab(db *sql.DB) func(context.Context) (airec.Vocab, error) {
+	var mu sync.Mutex
+	var v airec.Vocab
+	var at time.Time
+	return func(ctx context.Context) (airec.Vocab, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if !at.IsZero() && time.Since(at) < time.Hour {
+			return v, nil
+		}
+		nv, err := airec.LoadVocab(ctx, db)
+		if err != nil {
+			return airec.Vocab{}, err
+		}
+		v, at = nv, time.Now()
+		return v, nil
+	}
+}
 
 func SetupRouter(db *sql.DB, rdb *redis.Client, firebaseApp *firebase.App) *gin.Engine {
 	if err := sentry.Init(sentry.ClientOptions{
@@ -30,6 +53,9 @@ func SetupRouter(db *sql.DB, rdb *redis.Client, firebaseApp *firebase.App) *gin.
 
 	//gin.SetMode(gin.ReleaseMode)
 	r := gin.Default()
+
+	aiDeps := airec.Deps{DB: db, RDB: rdb, Gemini: airec.NewGeminiFromEnv(), Vocab: cachedVocab(db),
+		Rand: rand.New(rand.NewSource(time.Now().UnixNano())), Now: time.Now}
 
 	// sentry
 	r.Use(sentrygin.New(sentrygin.Options{
@@ -80,7 +106,7 @@ func SetupRouter(db *sql.DB, rdb *redis.Client, firebaseApp *firebase.App) *gin.
 		recommendV2.GET("recommendation/ai", middleware.AuthMiddleware(db), handler.GetRecommendationV2(db, rdb))
 		recommendV2.GET("recommendation/:pageId", middleware.AuthMiddleware(db), handler.GetRecommendationV2(db, rdb))
 		recommendV2.POST("/refresh", middleware.AuthMiddleware(db), handler.RefreshRecommendationV2(db))
-		recommendV2.POST("/recommendation/functionCallingWithTypes", middleware.AuthMiddleware(db), handler.FunctionCallingWithTypesRecommedation(db))
+		recommendV2.POST("/recommendation/functionCallingWithTypes", middleware.AuthMiddleware(db), handler.FunctionCallingWithTypesRecommedation(db, rdb, aiDeps))
 		recommendV2.GET("/recommendation/searchLog", middleware.AuthMiddleware(db), handler.GetSearchResultsForLLMV2(db))
 	}
 
@@ -96,6 +122,8 @@ func SetupRouter(db *sql.DB, rdb *redis.Client, firebaseApp *firebase.App) *gin.
 		member.POST("/withdraw", middleware.AuthMiddleware(db), handler.Withdraw(db, rdb))
 		member.POST("/logout", middleware.AuthMiddleware(db), handler.Logout(rdb))
 		member.PATCH("/nickname", middleware.AuthMiddleware(db), handler.UpdateNickname(db))
+		member.GET("/preference", middleware.AuthMiddleware(db), handler.GetMemberPreference(db))
+		member.PUT("/preference", middleware.AuthMiddleware(db), handler.PutMemberPreference(db))
 	}
 
 	memberV2 := r.Group("/api/v2/member")

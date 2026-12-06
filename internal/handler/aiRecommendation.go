@@ -18,5 +18,3 @@ type SongResponse struct {
 type UserProfileResponse struct {
 	Songs []SongResponse `json:"songs"`
 }
-
-const aiPreparingMessage = "AI 추천은 준비 중이에요"

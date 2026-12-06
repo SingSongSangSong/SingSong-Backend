@@ -1,5 +1,42 @@
 basePath: /api
 definitions:
+  handler.AiSongResponse:
+    properties:
+      album:
+        type: string
+      commentCount:
+        type: integer
+      isKeep:
+        type: boolean
+      isLive:
+        type: boolean
+      isMr:
+        type: boolean
+      keepCount:
+        type: integer
+      lyricsVideoId:
+        type: string
+      lyricsYoutubeLink:
+        type: string
+      melonLink:
+        type: string
+      reasons:
+        items:
+          type: string
+        type: array
+      singerName:
+        type: string
+      songId:
+        type: integer
+      songName:
+        type: string
+      songNumber:
+        type: integer
+      tjVideoId:
+        type: string
+      tjYoutubeLink:
+        type: string
+    type: object
   handler.AnnouncementRequest:
     properties:
       body:
@@ -68,46 +105,13 @@ definitions:
       songId:
         type: integer
     type: object
-  handler.FunctionCallingDetailResponse:
-    properties:
-      album:
-        type: string
-      commentCount:
-        type: integer
-      isKeep:
-        type: boolean
-      isLive:
-        type: boolean
-      isMr:
-        type: boolean
-      keepCount:
-        type: integer
-      lyricsVideoId:
-        type: string
-      lyricsYoutubeLink:
-        type: string
-      melonLink:
-        type: string
-      singerName:
-        type: string
-      songId:
-        type: integer
-      songName:
-        type: string
-      songNumber:
-        type: integer
-      tjVideoId:
-        type: string
-      tjYoutubeLink:
-        type: string
-    type: object
   handler.FunctionCallingWithTypesResponse:
     properties:
       message:
         type: string
       songs:
         items:
-          $ref: '#/definitions/handler.FunctionCallingDetailResponse'
+          $ref: '#/definitions/handler.AiSongResponse'
         type: array
     type: object
   handler.GetPlayListV2Response:
@@ -307,6 +311,22 @@ definitions:
       isInfoRequired:
         type: boolean
       refreshToken:
+        type: string
+    type: object
+  handler.MemberPreferenceRequest:
+    properties:
+      preferEasy:
+        type: boolean
+      vocalRange:
+        type: string
+    type: object
+  handler.MemberPreferenceResponse:
+    properties:
+      answered:
+        type: boolean
+      preferEasy:
+        type: boolean
+      vocalRange:
         type: string
     type: object
   handler.MemberResponse:
@@ -1671,6 +1691,54 @@ paths:
       security:
       - BearerAuth: []
       summary: Nickname 업데이트 한다
+      tags:
+      - Member
+  /v1/member/preference:
+    get:
+      description: 답하지 않았으면 answered=false, 값은 null입니다
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 성공
+          schema:
+            allOf:
+            - $ref: '#/definitions/pkg.BaseResponseStruct'
+            - properties:
+                data:
+                  $ref: '#/definitions/handler.MemberPreferenceResponse'
+              type: object
+      security:
+      - BearerAuth: []
+      summary: 내 노래 성향 조회
+      tags:
+      - Member
+    put:
+      consumes:
+      - application/json
+      description: vocalRange는 high, mid, low 또는 null. null을 보내면 "모르겠어요"로 저장됩니다
+      parameters:
+      - description: 인풋
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/handler.MemberPreferenceRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 성공
+          schema:
+            allOf:
+            - $ref: '#/definitions/pkg.BaseResponseStruct'
+            - properties:
+                data:
+                  $ref: '#/definitions/handler.MemberPreferenceResponse'
+              type: object
+      security:
+      - BearerAuth: []
+      summary: 내 노래 성향 저장
       tags:
       - Member
   /v1/member/reissue:
