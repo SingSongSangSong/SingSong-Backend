@@ -16,7 +16,7 @@ func TestAdminRoutesNeedAdminToken(t *testing.T) {
 	old := conf.AuthConfigInstance.ADMIN_TOKEN
 	conf.AuthConfigInstance.ADMIN_TOKEN = "s3cret"
 	t.Cleanup(func() { conf.AuthConfigInstance.ADMIN_TOKEN = old })
-	r := router.SetupRouter(nil, nil, nil, nil, nil, nil)
+	r := router.SetupRouter(nil, nil, nil)
 	for _, p := range []string{
 		"/api/v1/version/update",
 		"/api/v1/song-review-options",

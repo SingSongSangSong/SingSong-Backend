@@ -1,11 +1,8 @@
 package handler
 
 import (
-	"SingSong-Server/internal/pkg"
 	"fmt"
-	"github.com/gin-gonic/gin"
 	"github.com/pkg/errors"
-	"net/http"
 )
 
 type TagColumnMapping struct {
@@ -40,25 +37,6 @@ func init() {
 	// tagToColumn 맵을 초기화 (한 번만 실행)
 	for _, mapping := range tagColumnMappings {
 		tagToColumn[mapping.Tag] = mapping.Column
-	}
-}
-
-// ListTagsV2 godoc
-// @Summary      태그 목록 가져오기 V2
-// @Description  태그 목록을 조회합니다 V2
-// @Tags         Tags
-// @Accept       json
-// @Produce      json
-// @Success      200 {object} pkg.BaseResponseStruct(data=[]string) "성공"
-// @Router       /v2/tags [get]
-func ListTagsV2() gin.HandlerFunc {
-	return func(c *gin.Context) {
-		// 태그 목록 반환 (기본 정렬된 순서로)
-		tags := make([]string, 0, len(tagColumnMappings))
-		for _, mapping := range tagColumnMappings {
-			tags = append(tags, mapping.Tag)
-		}
-		pkg.BaseResponse(c, http.StatusOK, "ok", tags)
 	}
 }
 

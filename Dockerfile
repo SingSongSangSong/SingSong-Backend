@@ -2,7 +2,9 @@ FROM golang:1.24 AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
+RUN go install github.com/swaggo/swag/cmd/swag@v1.16.3
 COPY . .
+RUN swag init -g main.go -o docs
 RUN CGO_ENABLED=0 go build -ldflags="-s -w" -o /server .
 
 FROM gcr.io/distroless/static-debian12:nonroot

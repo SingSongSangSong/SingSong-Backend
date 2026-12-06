@@ -16,6 +16,11 @@ import (
 	"sync"
 )
 
+var (
+	defaultSearchSize = "20"
+	defaultSearchPage = "1"
+)
+
 type SongSearchInfoV2Response struct {
 	SongNumber        int    `json:"songNumber"`
 	SongName          string `json:"songName"`
