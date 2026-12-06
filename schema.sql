@@ -1,4 +1,5 @@
 create extension if not exists pg_trgm;
+create extension if not exists vector;
 
 create function set_updated_at() returns trigger as $$
 begin new.updated_at = now(); return new; end;
@@ -504,6 +505,24 @@ create table if not exists melon_search (
     searched_at timestamptz not null default now()
 );
 
+-- AI 추천
+create table song_embedding (
+    song_info_id bigint primary key references song_info(song_info_id) on delete cascade,
+    embedding vector(768) not null,
+    text_hash text not null,
+    updated_at timestamptz default now()
+);
+
+create table member_preference (
+    member_id bigint primary key references member(member_id) on delete cascade,
+    vocal_range varchar(10),
+    prefer_easy boolean,
+    created_at timestamptz default now(),
+    updated_at timestamptz default now()
+);
+create trigger member_preference_set_updated_at before update on member_preference
+    for each row execute function set_updated_at();
+
 -- seed
 insert into board (name) values ('자유 게시판');
 
@@ -518,3 +537,6 @@ create index idx_song_name on song_info using gin (song_name gin_trgm_ops);
 create index idx_artist_name on song_info using gin (artist_name gin_trgm_ops);
 create index idx_song_name_chosung on song_info using gin (song_name_chosung gin_trgm_ops);
 create index idx_artist_name_chosung on song_info using gin (artist_name_chosung gin_trgm_ops);
+create index song_embedding_hnsw on song_embedding using hnsw (embedding vector_cosine_ops);
+create index idx_member_action_member_created on member_action (member_id, created_at);
+create index idx_member_action_song_created on member_action (song_info_id, created_at);

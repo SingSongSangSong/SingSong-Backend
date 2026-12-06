@@ -3,6 +3,7 @@ package main
 import (
 	"SingSong-Server/conf"
 	_ "SingSong-Server/docs"
+	"SingSong-Server/internal/airec"
 	"SingSong-Server/internal/handler"
 	"SingSong-Server/router"
 	"context"
@@ -16,6 +17,7 @@ import (
 	_ "net/http/pprof"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 	_ "time/tzdata" // distroless에는 zoneinfo가 없다
@@ -55,6 +57,27 @@ func main() {
 		os.Exit(0)
 	}
 
+	// k8s CronJob: `server embed` — 바뀐 곡의 벡터를 하루 요청 예산만큼 만들고 종료한다.
+	if len(os.Args) > 1 && os.Args[1] == "embed" {
+		g := airec.NewGeminiFromEnv()
+		if g == nil {
+			log.Print("embed skipped: GEMINI_API_KEY is empty")
+			os.Exit(0)
+		}
+		budget, _ := strconv.Atoi(os.Getenv("EMBED_DAILY_REQUESTS"))
+		if budget <= 0 {
+			budget = 100
+		}
+		log.Printf("embed start: budget=%d requests, pause=%s", budget, airec.ConfigureEmbedPause(os.Getenv("EMBED_PAUSE")))
+		n, err := airec.RunEmbed(ctx, db, g, budget)
+		if err != nil {
+			log.Printf("embed failed after %d songs: %v", n, err)
+			os.Exit(1)
+		}
+		log.Printf("embed done: %d songs", n)
+		os.Exit(0)
+	}
+
 	if conf.Env != conf.LocalMode && conf.AuthConfigInstance.SECRET_KEY == "" {
 		log.Fatal("SECRET_KEY is empty: refusing to start (JWTs would be forgeable)")
 	}
@@ -62,6 +85,9 @@ func main() {
 	var off []string
 	if firebaseApp == nil {
 		off = append(off, "firebase off: push skipped")
+	}
+	if os.Getenv("GEMINI_API_KEY") == "" {
+		off = append(off, "GEMINI_API_KEY empty: AI search uses keyword fallback")
 	}
 	log.Printf("disabled deps: %v", off)
 

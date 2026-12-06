@@ -1042,6 +1042,92 @@ const docTemplate = `{
                 }
             }
         },
+        "/v1/member/preference": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "답하지 않았으면 answered=false, 값은 null입니다",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Member"
+                ],
+                "summary": "내 노래 성향 조회",
+                "responses": {
+                    "200": {
+                        "description": "성공",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/pkg.BaseResponseStruct"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/handler.MemberPreferenceResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            },
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "vocalRange는 high, mid, low 또는 null. null을 보내면 \"모르겠어요\"로 저장됩니다",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Member"
+                ],
+                "summary": "내 노래 성향 저장",
+                "parameters": [
+                    {
+                        "description": "인풋",
+                        "name": "input",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handler.MemberPreferenceRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "성공",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/pkg.BaseResponseStruct"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/handler.MemberPreferenceResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
         "/v1/member/reissue": {
             "post": {
                 "description": "AccessToken 재발급 및 RefreshToken 재발급 (RTR Refresh Token Rotation)",
@@ -3428,6 +3514,62 @@ const docTemplate = `{
         }
     },
     "definitions": {
+        "handler.AiSongResponse": {
+            "type": "object",
+            "properties": {
+                "album": {
+                    "type": "string"
+                },
+                "commentCount": {
+                    "type": "integer"
+                },
+                "isKeep": {
+                    "type": "boolean"
+                },
+                "isLive": {
+                    "type": "boolean"
+                },
+                "isMr": {
+                    "type": "boolean"
+                },
+                "keepCount": {
+                    "type": "integer"
+                },
+                "lyricsVideoId": {
+                    "type": "string"
+                },
+                "lyricsYoutubeLink": {
+                    "type": "string"
+                },
+                "melonLink": {
+                    "type": "string"
+                },
+                "reasons": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "singerName": {
+                    "type": "string"
+                },
+                "songId": {
+                    "type": "integer"
+                },
+                "songName": {
+                    "type": "string"
+                },
+                "songNumber": {
+                    "type": "integer"
+                },
+                "tjVideoId": {
+                    "type": "string"
+                },
+                "tjYoutubeLink": {
+                    "type": "string"
+                }
+            }
+        },
         "handler.AnnouncementRequest": {
             "type": "object",
             "properties": {
@@ -3532,56 +3674,6 @@ const docTemplate = `{
                 }
             }
         },
-        "handler.FunctionCallingDetailResponse": {
-            "type": "object",
-            "properties": {
-                "album": {
-                    "type": "string"
-                },
-                "commentCount": {
-                    "type": "integer"
-                },
-                "isKeep": {
-                    "type": "boolean"
-                },
-                "isLive": {
-                    "type": "boolean"
-                },
-                "isMr": {
-                    "type": "boolean"
-                },
-                "keepCount": {
-                    "type": "integer"
-                },
-                "lyricsVideoId": {
-                    "type": "string"
-                },
-                "lyricsYoutubeLink": {
-                    "type": "string"
-                },
-                "melonLink": {
-                    "type": "string"
-                },
-                "singerName": {
-                    "type": "string"
-                },
-                "songId": {
-                    "type": "integer"
-                },
-                "songName": {
-                    "type": "string"
-                },
-                "songNumber": {
-                    "type": "integer"
-                },
-                "tjVideoId": {
-                    "type": "string"
-                },
-                "tjYoutubeLink": {
-                    "type": "string"
-                }
-            }
-        },
         "handler.FunctionCallingWithTypesResponse": {
             "type": "object",
             "properties": {
@@ -3591,7 +3683,7 @@ const docTemplate = `{
                 "songs": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/handler.FunctionCallingDetailResponse"
+                        "$ref": "#/definitions/handler.AiSongResponse"
                     }
                 }
             }
@@ -3898,6 +3990,31 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "refreshToken": {
+                    "type": "string"
+                }
+            }
+        },
+        "handler.MemberPreferenceRequest": {
+            "type": "object",
+            "properties": {
+                "preferEasy": {
+                    "type": "boolean"
+                },
+                "vocalRange": {
+                    "type": "string"
+                }
+            }
+        },
+        "handler.MemberPreferenceResponse": {
+            "type": "object",
+            "properties": {
+                "answered": {
+                    "type": "boolean"
+                },
+                "preferEasy": {
+                    "type": "boolean"
+                },
+                "vocalRange": {
                     "type": "string"
                 }
             }
