@@ -74,14 +74,14 @@ func TestParseCachedSlowGemini(t *testing.T) {
 	rdb := pkg.NewTestRedis(t)
 	g, srv := newTestGemini(func(w http.ResponseWriter, r *http.Request) {
 		select {
-		case <-time.After(3 * time.Second):
+		case <-time.After(parseTimeout + time.Second):
 		case <-r.Context().Done():
 		}
 	})
 	defer srv.Close()
 	start := time.Now()
 	_, path := ParseCached(context.Background(), rdb, g, nil, testVocab, "발라드")
-	if path != "fallback" || time.Since(start) > 2200*time.Millisecond {
+	if path != "fallback" || time.Since(start) > parseTimeout+200*time.Millisecond {
 		t.Fatalf("path=%s took %v", path, time.Since(start))
 	}
 }

@@ -157,6 +157,9 @@ func ParseWithGemini(ctx context.Context, g *Gemini, v Vocab, text string) (Quer
 	return q, nil
 }
 
+// flash-lite took over 2s on 16 of 46 prod eval queries (2026-12-07); a wrong fallback costs more than 2s more wait.
+const parseTimeout = 4 * time.Second
+
 // ParseCached returns path "cache", "gemini" or "fallback". Gemini failure is never an error.
 func ParseCached(ctx context.Context, rdb *redis.Client, g *Gemini, db *sql.DB, v Vocab, text string) (q Query, path string) {
 	text = Normalize(text)
@@ -168,7 +171,7 @@ func ParseCached(ctx context.Context, rdb *redis.Client, g *Gemini, db *sql.DB, 
 		}
 	}
 	if g != nil {
-		gctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		gctx, cancel := context.WithTimeout(ctx, parseTimeout)
 		gq, err := ParseWithGemini(gctx, g, v, text)
 		cancel()
 		if err == nil {
