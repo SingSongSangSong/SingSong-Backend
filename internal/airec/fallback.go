@@ -21,10 +21,11 @@ type kw struct {
 	set   func(q *Query, v Vocab)
 }
 
+// genre matches a vocab genre or one part of it: prod has "성인가요/트로트", not "트로트".
 func genre(name string) func(*Query, Vocab) {
 	return func(q *Query, v Vocab) {
 		for _, g := range v.Genres {
-			if g == name {
+			if g == name || slices.Contains(strings.Split(g, "/"), name) {
 				q.Genres = append(q.Genres, g)
 			}
 		}
