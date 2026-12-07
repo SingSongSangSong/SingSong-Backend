@@ -11,7 +11,18 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 )
+
+// descSince: summaries rewritten from 2026-12-07 on (song-desc update SQL sets tagged_at). Older ones were never checked, so they stay hidden.
+var descSince = time.Date(2026, 12, 7, 0, 0, 0, 0, time.FixedZone("KST", 9*3600))
+
+func songDescription(s *models.SongInfo) string {
+	if !s.TaggedAt.Valid || s.TaggedAt.Time.Before(descSince) {
+		return ""
+	}
+	return s.LyricsSummary.String
+}
 
 type songInfoResponse struct {
 	SongNumber        int      `json:"songNumber"`
@@ -110,7 +121,7 @@ func GetSongInfo(db *sql.DB) gin.HandlerFunc {
 			Tags:              []string{}, //todo: tags
 			Album:             one.Album.String,
 			Octave:            one.Octave.String,
-			Description:       "", //todo:
+			Description:       songDescription(one),
 			IsKeep:            isKeep,
 			CommentCount:      commentCount,
 			KeepCount:         keepCount,
