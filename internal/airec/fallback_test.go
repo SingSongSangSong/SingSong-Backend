@@ -94,3 +94,37 @@ func TestFallbackCountryCodes(t *testing.T) {
 		t.Fatalf("%+v", q)
 	}
 }
+
+// 운영 평가(2026-12-07)에서 대체 경로가 흔한 단어를 가수·성별로 잡은 문장들.
+func TestFallbackEverydayWordsAreNotArtists(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	for i, a := range []string{"신나", "오늘", "(여자)아이들", "버즈", "이하이"} {
+		mustExec(t, db, `insert into song_info (song_name, artist_name, song_number) values ('s',$1,$2)`, a, i+1)
+	}
+	v := Vocab{Genres: []string{"트로트", "댄스"}}
+	ctx := context.Background()
+	q := ParseFallback(ctx, db, v, "신나는 트로트")
+	if len(q.Artists) != 0 || !reflect.DeepEqual(q.Genres, []string{"트로트"}) || !reflect.DeepEqual(q.Tags, []string{"dance"}) {
+		t.Fatalf("신나는 트로트: %+v", q)
+	}
+	if q = ParseFallback(ctx, db, v, "오늘 너무 우울해"); len(q.Artists) != 0 {
+		t.Fatalf("오늘 너무 우울해: %+v", q)
+	}
+	q = ParseFallback(ctx, db, v, "90년대 여자 가수 노래")
+	if len(q.Artists) != 0 || q.Gender != "female" || q.YearFrom != 1990 {
+		t.Fatalf("90년대 여자 가수 노래: %+v", q)
+	}
+	if q = ParseFallback(ctx, db, v, "버즈 노래"); !reflect.DeepEqual(q.Artists, []string{"버즈"}) {
+		t.Fatalf("버즈 노래: %+v", q) // 흔한 단어가 아닌 두 글자 가수는 그대로 찾는다
+	}
+	if q = ParseFallback(ctx, db, v, "이하이 신나는 노래"); !reflect.DeepEqual(q.Artists, []string{"이하이"}) {
+		t.Fatalf("이하이: %+v", q) // 조사 글자로 끝나는 이름도 원래 토큰으로 찾는다
+	}
+}
+
+func TestFallbackGirlfriendIsNotFemale(t *testing.T) {
+	q := ParseFallback(context.Background(), nil, testVocab, "여자친구랑 헤어진 남자가 부를 노래")
+	if q.Gender != "male" || !reflect.DeepEqual(q.Tags, []string{"breakup"}) {
+		t.Fatalf("%+v", q)
+	}
+}

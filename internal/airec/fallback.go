@@ -66,9 +66,13 @@ var keywords = []kw{
 
 var (
 	// short keywords match only a whole token (or token + particle), never inside a word.
-	shortKW   = map[string]bool{"랩": true, "락": true, "록": true, "썸": true, "mr": true}
-	particles = map[string]bool{"노래": true, "이": true, "가": true, "은": true, "는": true, "을": true, "를": true, "로": true}
-	fillSufx  = []string{"노래", "추천", "해줘", "해주세요"}
+	// gender words too: "여자친구" is not "여자".
+	shortKW = map[string]bool{"랩": true, "락": true, "록": true, "썸": true, "mr": true,
+		"남자": true, "남성": true, "여자": true, "여성": true}
+	particles = map[string]bool{"노래": true, "이": true, "가": true, "은": true, "는": true, "을": true, "를": true, "로": true, "의": true}
+	// everyday words that are also artist names ("오늘 너무 우울해" is not the artist 오늘).
+	everyday = []string{"오늘", "지금", "너무", "그냥", "진짜", "정말", "우리", "사랑", "하루", "밤", "날", "비", "봄", "여름", "가을", "겨울"}
+	fillSufx = []string{"노래", "추천", "해줘", "해주세요"}
 )
 
 func kwMatch(tok, w string) bool {
@@ -117,23 +121,22 @@ func ParseFallback(ctx context.Context, db *sql.DB, v Vocab, text string) Query 
 		}
 	}
 	artist, exact := "", false
-	if db != nil {
-		cands := []string{strings.Join(plain, " ")}
-		if b := strings.Join(bare, " "); b != cands[0] {
-			cands = append(cands, b)
-		}
-		for _, c := range cands {
-			if name, ex, ok := lookupArtist(ctx, db, c); ok {
-				artist, exact = name, ex
-				q.Artists = []string{name}
-				break
-			}
+	if db != nil { // artists come only from non-keyword words: "신나는" is a mood, not the artist 신나
+		if name, ex, ok := lookupArtist(ctx, db, strings.Join(bare, " ")); ok {
+			artist, exact = name, ex
+			q.Artists = []string{name}
 		}
 		if artist == "" { // pg_trgm is blind to Hangul under the C ctype: try each token (and token minus a particle) exactly
-			toks := slices.Clone(plain)
-			for _, t := range plain {
+			var toks []string
+			for _, t := range bare {
+				ts := []string{t}
 				if r := []rune(t); len(r) > 2 && strings.ContainsRune("의이가을를과와은는도", r[len(r)-1]) {
-					toks = append(toks, string(r[:len(r)-1]))
+					ts = append(ts, string(r[:len(r)-1]))
+				}
+				for _, t := range ts {
+					if !slices.Contains(everyday, t) {
+						toks = append(toks, t)
+					}
 				}
 			}
 			if name, ok := exactArtist(ctx, db, toks); ok {

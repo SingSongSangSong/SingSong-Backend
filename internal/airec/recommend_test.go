@@ -216,11 +216,11 @@ func TestRecommendUsesPreference(t *testing.T) {
 func TestRecommendGeminiDownStillFast(t *testing.T) {
 	db := pkg.NewTestPG(t)
 	addMany(t, db, 25, "발라드", "남성")
-	g, stop := fakeGemini(`{}`, 3*time.Second)
+	g, stop := fakeGemini(`{}`, parseTimeout+time.Second)
 	defer stop()
 	start := time.Now()
 	res, err := Recommend(context.Background(), deps(db, g), User{}, "발라드")
-	if err != nil || len(res.Songs) == 0 || time.Since(start) > 2500*time.Millisecond {
+	if err != nil || len(res.Songs) == 0 || time.Since(start) > parseTimeout+500*time.Millisecond {
 		t.Fatalf("err=%v n=%d took %v", err, len(res.Songs), time.Since(start))
 	}
 }
