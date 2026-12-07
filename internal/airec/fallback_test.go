@@ -128,3 +128,14 @@ func TestFallbackGirlfriendIsNotFemale(t *testing.T) {
 		t.Fatalf("%+v", q)
 	}
 }
+
+// 운영 장르는 "성인가요/트로트", "R&B/Soul"처럼 묶여 있다(2026-12-07 평가에서 "신나는 트로트"가 트로트 조건 없이 나옴).
+func TestFallbackCompoundGenres(t *testing.T) {
+	v := Vocab{Genres: []string{"성인가요/트로트", "R&B/Soul", "랩/힙합", "발라드"}}
+	ctx := context.Background()
+	for in, want := range map[string]string{"신나는 트로트": "성인가요/트로트", "알앤비 노래": "R&B/Soul", "힙합": "랩/힙합", "발라드": "발라드"} {
+		if q := ParseFallback(ctx, nil, v, in); !reflect.DeepEqual(q.Genres, []string{want}) {
+			t.Errorf("%s: %+v", in, q.Genres)
+		}
+	}
+}
