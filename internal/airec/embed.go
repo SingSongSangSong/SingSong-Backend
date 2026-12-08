@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log"
 	"strconv"
 	"strings"
 	"time"
@@ -119,6 +120,7 @@ func RunEmbed(ctx context.Context, db *sql.DB, g *Gemini, budget int) (embedded 
 		}
 		vecs, err := g.Embed(ctx, texts, "RETRIEVAL_DOCUMENT")
 		if errors.Is(err, ErrRateLimited) {
+			log.Printf("embed stopped: gemini rate limited (429) after %d songs, %d songs left", embedded, len(jobs)+len(chunk))
 			return embedded, nil
 		}
 		if err != nil {
@@ -128,6 +130,9 @@ func RunEmbed(ctx context.Context, db *sql.DB, g *Gemini, budget int) (embedded 
 			return embedded, err
 		}
 		embedded += len(chunk)
+	}
+	if len(jobs) > 0 {
+		log.Printf("embed budget used: %d songs left", len(jobs))
 	}
 	return embedded, nil
 }
