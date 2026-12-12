@@ -136,3 +136,29 @@ func TestEmbedPauseFromEnv(t *testing.T) {
 		}
 	}
 }
+
+// 무료 한도가 하루 1,000곡이라 노래방에서 실제로 찾는 인기곡부터 만든다(TJ 점수+인기도, 같으면 멜론 좋아요).
+func TestPendingSongsPopularFirst(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	for _, s := range []string{
+		`('무명곡',  '가수', 8001, null, 0,  null)`,
+		`('좋아요곡', '가수', 8002, null, 0,  500)`,
+		`('인기도곡', '가수', 8003, null, 10, null)`,
+		`('차트곡',  '가수', 8004, 30,   0,  null)`,
+	} {
+		if _, err := db.Exec(`insert into song_info (song_name, artist_name, song_number, tj_score, popularity, melon_likes) values ` + s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	jobs, err := pendingSongs(context.Background(), db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, j := range jobs {
+		got = append(got, strings.SplitN(strings.TrimPrefix(j.text, "제목: "), "\n", 2)[0])
+	}
+	if want := "차트곡 인기도곡 좋아요곡 무명곡"; strings.Join(got, " ") != want {
+		t.Fatalf("order=%v want %s", got, want)
+	}
+}
