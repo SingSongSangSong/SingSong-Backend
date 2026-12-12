@@ -66,12 +66,14 @@ type embedJob struct {
 	text, hash string
 }
 
-// pendingSongs lists live songs whose vector is missing or built from different text, in song_info_id order.
+// pendingSongs lists live songs whose vector is missing or built from different text, most popular first
+// (the free tier embeds ~1,000 songs a day, so the songs people actually look for go first).
 func pendingSongs(ctx context.Context, db *sql.DB) ([]embedJob, error) {
 	rows, err := db.QueryContext(ctx, `select s.song_info_id, s.song_name, s.artist_name, coalesce(s.genre,''), coalesce(s.country,''),
 		coalesce(s.artist_gender,''), coalesce(s.artist_type,''), coalesce(s.lyrics_summary,''), coalesce(s.year,0), `+tagSelect()+`, coalesce(e.text_hash,'')
 		from song_info s left join song_embedding e on e.song_info_id = s.song_info_id
-		where s.deleted_at is null order by s.song_info_id`)
+		where s.deleted_at is null
+		order by coalesce(s.tj_score,0) + s.popularity desc, coalesce(s.melon_likes,0) desc, s.song_info_id`)
 	if err != nil {
 		return nil, err
 	}
