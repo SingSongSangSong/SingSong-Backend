@@ -75,6 +75,9 @@ func CommentOnPost(db *sql.DB, firebaseApp *firebase.App) gin.HandlerFunc {
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
 			return
 		}
+		if rejectGuest(c, member) {
+			return
+		}
 
 		// songInfoId 유효성 검사/중복체크 시작
 		var songInfoIds []interface{}

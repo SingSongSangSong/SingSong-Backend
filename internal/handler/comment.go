@@ -71,6 +71,9 @@ func CommentOnSong(db *sql.DB, firebaseApp *firebase.App) gin.HandlerFunc {
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
 			return
 		}
+		if rejectGuest(c, member) {
+			return
+		}
 
 		// 댓글 달기
 		nulIsRecomment := null.BoolFrom(commentRequest.IsRecomment)
