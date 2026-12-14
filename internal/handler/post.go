@@ -74,8 +74,8 @@ func CreatePost(db *sql.DB) gin.HandlerFunc {
 			post := models.Post{
 				BoardID:  1, //default board
 				MemberID: memberId.(int64),
-				Title:    postRequest.Title,
-				Content:  null.StringFrom(postRequest.Content),
+				Title:    maskEmails(postRequest.Title),
+				Content:  null.StringFrom(maskEmails(postRequest.Content)),
 			}
 			err = post.Insert(c.Request.Context(), db, boil.Infer())
 			if err != nil {
@@ -114,8 +114,8 @@ func CreatePost(db *sql.DB) gin.HandlerFunc {
 		post := models.Post{
 			BoardID:  1, //default board
 			MemberID: memberId.(int64),
-			Title:    postRequest.Title,
-			Content:  null.StringFrom(postRequest.Content),
+			Title:    maskEmails(postRequest.Title),
+			Content:  null.StringFrom(maskEmails(postRequest.Content)),
 		}
 		err = post.Insert(c.Request.Context(), db, boil.Infer())
 		if err != nil {
