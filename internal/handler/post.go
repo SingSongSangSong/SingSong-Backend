@@ -55,13 +55,16 @@ func CreatePost(db *sql.DB) gin.HandlerFunc {
 			return
 		}
 
-		exists, err := models.Members(qm.Where("member_id = ?", memberId.(int64))).Exists(c.Request.Context(), db)
+		member, err := models.Members(qm.Where("member_id = ?", memberId.(int64))).One(c.Request.Context(), db)
+		if errors.Is(err, sql.ErrNoRows) {
+			pkg.BaseResponse(c, http.StatusBadRequest, "error - invalid member", nil)
+			return
+		}
 		if err != nil {
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
 			return
 		}
-		if !exists {
-			pkg.BaseResponse(c, http.StatusBadRequest, "error - invalid member", nil)
+		if rejectGuest(c, member) {
 			return
 		}
 
