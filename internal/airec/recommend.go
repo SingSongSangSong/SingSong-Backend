@@ -45,13 +45,19 @@ type Result struct {
 func LoadPref(ctx context.Context, db *sql.DB, memberID int64) (Pref, bool, error) {
 	var vr sql.NullString
 	var easy sql.NullBool
-	err := db.QueryRowContext(ctx, `select vocal_range, prefer_easy from member_preference where member_id = $1`, memberID).Scan(&vr, &easy)
+	var tags []byte // text[] as JSON: database/sql has no array scanner and pgx stdlib adds no dependency
+	err := db.QueryRowContext(ctx, `select vocal_range, prefer_easy, to_json(tags) from member_preference where member_id = $1`, memberID).Scan(&vr, &easy, &tags)
 	if err == sql.ErrNoRows {
 		return Pref{}, false, nil
 	} else if err != nil {
 		return Pref{}, false, err
 	}
 	p := Pref{VocalRange: vr.String}
+	if len(tags) > 0 {
+		if err := json.Unmarshal(tags, &p.Tags); err != nil {
+			return Pref{}, false, err
+		}
+	}
 	if easy.Valid {
 		p.PreferEasy = &easy.Bool
 	}

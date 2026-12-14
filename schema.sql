@@ -517,6 +517,7 @@ create table member_preference (
     member_id bigint primary key references member(member_id) on delete cascade,
     vocal_range varchar(10),
     prefer_easy boolean,
+    tags text[],
     created_at timestamptz default now(),
     updated_at timestamptz default now()
 );

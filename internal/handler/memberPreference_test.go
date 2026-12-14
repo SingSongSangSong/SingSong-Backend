@@ -34,16 +34,16 @@ func TestPreferenceRoundTrip(t *testing.T) {
 
 	code, d := callPref(t, GetMemberPreference(db), id, "GET", "")
 	assert.Equal(t, http.StatusOK, code)
-	assert.Equal(t, map[string]any{"vocalRange": nil, "preferEasy": nil, "answered": false}, d)
+	assert.Equal(t, map[string]any{"vocalRange": nil, "preferEasy": nil, "answered": false, "tags": []any{}}, d)
 
 	code, _ = callPref(t, PutMemberPreference(db), id, "PUT", `{"vocalRange":"high","preferEasy":true}`)
 	assert.Equal(t, http.StatusOK, code)
 	_, d = callPref(t, GetMemberPreference(db), id, "GET", "")
-	assert.Equal(t, map[string]any{"vocalRange": "high", "preferEasy": true, "answered": true}, d)
+	assert.Equal(t, map[string]any{"vocalRange": "high", "preferEasy": true, "answered": true, "tags": []any{}}, d)
 
 	callPref(t, PutMemberPreference(db), id, "PUT", `{"vocalRange":null,"preferEasy":null}`)
 	_, d = callPref(t, GetMemberPreference(db), id, "GET", "")
-	assert.Equal(t, map[string]any{"vocalRange": nil, "preferEasy": nil, "answered": true}, d)
+	assert.Equal(t, map[string]any{"vocalRange": nil, "preferEasy": nil, "answered": true, "tags": []any{}}, d)
 }
 
 func TestPreferenceRejectsBadValue(t *testing.T) {
@@ -51,4 +51,31 @@ func TestPreferenceRejectsBadValue(t *testing.T) {
 	id := addTestMember(t, db)
 	code, _ := callPref(t, PutMemberPreference(db), id, "PUT", `{"vocalRange":"super","preferEasy":true}`)
 	assert.Equal(t, http.StatusBadRequest, code)
+}
+
+func TestPreferenceTags(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	id := addTestMember(t, db)
+	code, _ := callPref(t, PutMemberPreference(db), id, "PUT", `{"vocalRange":"high","preferEasy":true,"tags":["ballads","carol","ballads"]}`)
+	assert.Equal(t, http.StatusOK, code)
+	_, d := callPref(t, GetMemberPreference(db), id, "GET", "")
+	assert.Equal(t, []any{"ballads", "carol"}, d["tags"])
+	// 옛 앱: tags 없이 음역만 → 태그 유지
+	callPref(t, PutMemberPreference(db), id, "PUT", `{"vocalRange":"low","preferEasy":null}`)
+	_, d = callPref(t, GetMemberPreference(db), id, "GET", "")
+	assert.Equal(t, []any{"ballads", "carol"}, d["tags"])
+	assert.Equal(t, "low", d["vocalRange"])
+	// 빈 배열은 지움
+	callPref(t, PutMemberPreference(db), id, "PUT", `{"vocalRange":null,"preferEasy":null,"tags":[]}`)
+	_, d = callPref(t, GetMemberPreference(db), id, "GET", "")
+	assert.Equal(t, []any{}, d["tags"])
+}
+
+func TestPreferenceTagsRejected(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	id := addTestMember(t, db)
+	for _, body := range []string{`{"tags":["ballads","carol","duet","rnb"]}`, `{"tags":["nope"]}`} {
+		code, _ := callPref(t, PutMemberPreference(db), id, "PUT", body)
+		assert.Equal(t, http.StatusBadRequest, code, body)
+	}
 }
