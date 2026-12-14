@@ -75,7 +75,7 @@ func CommentOnSong(db *sql.DB, firebaseApp *firebase.App) gin.HandlerFunc {
 		// 댓글 달기
 		nulIsRecomment := null.BoolFrom(commentRequest.IsRecomment)
 		nullParentCommentId := null.Int64From(commentRequest.ParentCommentId)
-		nullContent := null.StringFrom(commentRequest.Content)
+		nullContent := null.StringFrom(maskEmails(commentRequest.Content))
 		m := models.Comment{MemberID: memberId.(int64), ParentCommentID: nullParentCommentId, SongInfoID: commentRequest.SongInfoId, IsRecomment: nulIsRecomment, Content: nullContent, Likes: null.IntFrom(0)}
 		err = m.Insert(c.Request.Context(), db, boil.Infer())
 		if err != nil {

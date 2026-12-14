@@ -93,7 +93,7 @@ func CommentOnPost(db *sql.DB, firebaseApp *firebase.App) gin.HandlerFunc {
 		// 댓글 달기
 		nulIsRecomment := null.BoolFrom(commentRequest.IsRecomment)
 		nullParentCommentId := null.Int64From(commentRequest.ParentCommentId)
-		nullContent := null.StringFrom(commentRequest.Content)
+		nullContent := null.StringFrom(maskEmails(commentRequest.Content))
 		postComment := models.PostComment{MemberID: memberId.(int64), ParentPostCommentID: nullParentCommentId, PostID: commentRequest.PostId, IsRecomment: nulIsRecomment, Content: nullContent, Likes: 0}
 		err = postComment.Insert(c.Request.Context(), db, boil.Infer())
 		if err != nil {
