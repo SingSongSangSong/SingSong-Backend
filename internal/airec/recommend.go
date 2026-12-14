@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"log"
 	"math/rand"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -45,13 +46,19 @@ type Result struct {
 func LoadPref(ctx context.Context, db *sql.DB, memberID int64) (Pref, bool, error) {
 	var vr sql.NullString
 	var easy sql.NullBool
-	err := db.QueryRowContext(ctx, `select vocal_range, prefer_easy from member_preference where member_id = $1`, memberID).Scan(&vr, &easy)
+	var tags []byte // text[] as JSON: database/sql has no array scanner and pgx stdlib adds no dependency
+	err := db.QueryRowContext(ctx, `select vocal_range, prefer_easy, to_json(tags) from member_preference where member_id = $1`, memberID).Scan(&vr, &easy, &tags)
 	if err == sql.ErrNoRows {
 		return Pref{}, false, nil
 	} else if err != nil {
 		return Pref{}, false, err
 	}
 	p := Pref{VocalRange: vr.String}
+	if len(tags) > 0 {
+		if err := json.Unmarshal(tags, &p.Tags); err != nil {
+			return Pref{}, false, err
+		}
+	}
 	if easy.Valid {
 		p.PreferEasy = &easy.Bool
 	}
@@ -91,10 +98,6 @@ func queryVector(ctx context.Context, d Deps, text string) []float32 {
 // Recommend never fails because of Gemini or Redis; only database errors are returned.
 func Recommend(ctx context.Context, d Deps, u User, text string) (Result, error) {
 	text = Normalize(text)
-	now := time.Now
-	if d.Now != nil {
-		now = d.Now
-	}
 	var v Vocab
 	if d.Vocab != nil {
 		v, _ = d.Vocab(ctx) // empty vocab on error is fine
@@ -122,31 +125,15 @@ func Recommend(ctx context.Context, d Deps, u User, text string) (Result, error)
 	if err := addSeedCandidates(ctx, d.DB, p, q); err != nil {
 		return Result{}, err
 	}
-	pv, err := personalVector(ctx, d.DB, u)
+	scored, pref, err := scorePool(ctx, d, u, q, p)
 	if err != nil {
 		return Result{}, err
-	}
-	if len(p) > 0 {
-		if err := enrich(ctx, d.DB, p, q, u, now(), pv); err != nil {
-			return Result{}, err
-		}
-	}
-
-	var pref Pref
-	if u.MemberID > 0 {
-		if pref, _, err = LoadPref(ctx, d.DB, u.MemberID); err != nil {
-			return Result{}, err
-		}
-	}
-	cs := make([]Candidate, 0, len(p))
-	for _, c := range p {
-		cs = append(cs, *c)
 	}
 	var uncapped []string // "similar to <song>" queries keep the cap even when an artist is named
 	if len(q.Songs) == 0 {
 		uncapped = q.Artists
 	}
-	res := Result{Songs: Select(ScoreAll(q, pref, cs), 20, d.Rand, uncapped), Path: path, Candidates: len(cs)}
+	res := Result{Songs: Select(scored, 20, d.Rand, uncapped), Path: path, Candidates: len(scored)}
 	switch {
 	case len(res.Songs) == 0:
 		res.Message = "검색 결과가 없습니다."
@@ -158,4 +145,82 @@ func Recommend(ctx context.Context, d Deps, u User, text string) (Result, error)
 		res.Message = "저음이 편한 기준으로 골랐어요"
 	}
 	return res, nil
+}
+
+// scorePool enriches the collected candidates and scores them against q and the member's preference.
+func scorePool(ctx context.Context, d Deps, u User, q Query, p pool) ([]Scored, Pref, error) {
+	now := time.Now
+	if d.Now != nil {
+		now = d.Now
+	}
+	pv, err := personalVector(ctx, d.DB, u)
+	if err != nil {
+		return nil, Pref{}, err
+	}
+	if len(p) > 0 {
+		if err := enrich(ctx, d.DB, p, q, u, now(), pv); err != nil {
+			return nil, Pref{}, err
+		}
+	}
+	var pref Pref
+	if u.MemberID > 0 {
+		if pref, _, err = LoadPref(ctx, d.DB, u.MemberID); err != nil {
+			return nil, Pref{}, err
+		}
+	}
+	cs := make([]Candidate, 0, len(p))
+	for _, c := range p {
+		cs = append(cs, *c)
+	}
+	return ScoreAll(q, pref, cs), pref, nil
+}
+
+// RecommendTags ranks each tag's songs separately and deals them out in turn so every chosen tag shows up; never calls Gemini.
+func RecommendTags(ctx context.Context, d Deps, u User, tags []string) (Result, error) {
+	lists := make([][]Scored, len(tags))
+	for i, tag := range tags {
+		q := Query{Tags: []string{tag}, Popular: true}
+		p := pool{}
+		if err := addConditionCandidates(ctx, d.DB, p, q); err != nil {
+			return Result{}, err
+		}
+		scored, _, err := scorePool(ctx, d, u, q, p)
+		if err != nil {
+			return Result{}, err
+		}
+		tagged := scored[:0] // the condition query also returns untagged filler; a tag's list holds only its own songs
+		for _, s := range scored {
+			if slices.Contains(s.Tags, tag) {
+				tagged = append(tagged, s)
+			}
+		}
+		lists[i] = Select(tagged, 60, d.Rand, nil)
+		if d.Rand != nil { // vary the 20 shown on each open; nil keeps score order for tests
+			d.Rand.Shuffle(len(lists[i]), func(a, b int) { lists[i][a], lists[i][b] = lists[i][b], lists[i][a] })
+		}
+	}
+	var out []Scored
+	seen, perArtist := map[string]bool{}, map[string]int{}
+	for left := true; left && len(out) < 20; {
+		left = false
+		for i, tag := range tags {
+			for len(lists[i]) > 0 && len(out) < 20 {
+				s := lists[i][0]
+				lists[i] = lists[i][1:]
+				k := dedupeKey(s.Title, s.Artist)
+				if seen[k] || perArtist[s.Artist] >= 3 {
+					continue
+				}
+				seen[k] = true
+				perArtist[s.Artist]++
+				l := TagLabel[tag] // the app shows only Reasons[0], so the tag label always leads
+				rs := slices.DeleteFunc(slices.Clone(s.Reasons), func(r string) bool { return r == l })
+				s.Reasons = append([]string{l}, rs[:min(len(rs), 2)]...)
+				out = append(out, s)
+				left = true
+				break
+			}
+		}
+	}
+	return Result{Songs: out}, nil
 }

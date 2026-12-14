@@ -27,6 +27,7 @@ type Candidate struct {
 type Pref struct {
 	VocalRange string // high|mid|low|""
 	PreferEasy *bool
+	Tags       []string // 취향 태그(TagLabel 키), 없으면 nil
 }
 
 type Scored struct {
