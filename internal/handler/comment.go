@@ -565,6 +565,9 @@ func GetLatestComments(db *sql.DB) gin.HandlerFunc {
 			qm.Load(models.CommentRels.Member),
 			qm.LeftOuterJoin("member on member.member_id = comment.member_id"),
 			qm.Where("comment.deleted_at is null"),
+			// 홈 띠에는 게스트 댓글과 ***, ㅋㅋ 같은 내용 없는 댓글을 안 보인다
+			qm.Where("member.provider <> 'Anonymous'"),
+			qm.Where("length(regexp_replace(comment.content, '[^가-힣A-Za-z0-9]', '', 'g')) >= 4"),
 			qm.WhereNotIn("comment.member_id not IN ?", blockedMemberIds...), // 블랙리스트 제외
 			qm.OrderBy("comment_id DESC"),                                    // created_at 기준으로 최신 순 정렬
 			qm.Limit(size),                                                   // 최신 size개의 댓글만 가져옴
