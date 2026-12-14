@@ -451,15 +451,22 @@ func TestRecommendTagsKeepsEveryTag(t *testing.T) {
 
 func TestRecommendTagsVariesWithRand(t *testing.T) {
 	db := pkg.NewTestPG(t)
+	// 20 clear leaders far above the other 60 (score gap ≫ Select's 0.02 tie window): only a shuffle inside the top 60 changes which songs show up.
 	for i := 1; i <= 80; i++ {
-		addSong(t, db, tsong{name: fmt.Sprintf("곡%d", i), artist: fmt.Sprintf("가수%d", i), tj: 10, tags: []string{"ballads"}})
+		tj := 10.0
+		if i <= 20 {
+			tj = 1000
+		}
+		addSong(t, db, tsong{name: fmt.Sprintf("곡%d", i), artist: fmt.Sprintf("가수%d", i), tj: tj, tags: []string{"ballads"}})
 	}
 	pick := func(seed int64) []string {
 		d := deps(db, nil)
 		d.Rand = rand.New(rand.NewSource(seed))
 		res, err := RecommendTags(context.Background(), d, User{}, []string{"ballads"})
 		require.NoError(t, err)
-		return titlesOf(res)
+		out := titlesOf(res)
+		slices.Sort(out) // compare which songs, not their order
+		return out
 	}
 	assert.NotEqual(t, pick(1), pick(2))
 }

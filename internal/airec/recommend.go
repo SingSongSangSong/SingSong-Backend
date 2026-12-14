@@ -195,6 +195,9 @@ func RecommendTags(ctx context.Context, d Deps, u User, tags []string) (Result, 
 			}
 		}
 		lists[i] = Select(tagged, 60, d.Rand, nil)
+		if d.Rand != nil { // vary the 20 shown on each open; nil keeps score order for tests
+			d.Rand.Shuffle(len(lists[i]), func(a, b int) { lists[i][a], lists[i][b] = lists[i][b], lists[i][a] })
+		}
 	}
 	var out []Scored
 	seen, perArtist := map[string]bool{}, map[string]int{}
