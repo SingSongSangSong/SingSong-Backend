@@ -493,8 +493,26 @@ func TestRecommendTagsReasonAlwaysNamesTag(t *testing.T) {
 	res, err := RecommendTags(context.Background(), deps(db, nil), User{}, []string{"ballads"})
 	require.NoError(t, err)
 	require.Len(t, res.Songs, 1)
-	assert.Contains(t, res.Songs[0].Reasons, "발라드") // 인기·요즘 차트·고음 would otherwise fill all 3 slots
+	assert.Equal(t, "발라드", res.Songs[0].Reasons[0]) // 인기·요즘 차트·고음 would otherwise fill all 3 slots
 	assert.LessOrEqual(t, len(res.Songs[0].Reasons), 3)
+}
+
+func TestRecommendTagsLabelFirstNoDuplicate(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	id := addSong(t, db, tsong{name: "인기고음", artist: "가", tj: 10, tags: []string{"high"}})
+	mustExec(t, db, `update song_info set melon_likes = 100 where song_info_id = $1`, id)
+	res, err := RecommendTags(context.Background(), deps(db, nil), User{}, []string{"high"})
+	require.NoError(t, err)
+	require.Len(t, res.Songs, 1)
+	rs := res.Songs[0].Reasons
+	assert.Equal(t, TagLabel["high"], rs[0])
+	n := 0
+	for _, r := range rs {
+		if r == TagLabel["high"] {
+			n++
+		}
+	}
+	assert.Equal(t, 1, n, "label must not repeat: %v", rs)
 }
 
 func TestRecommendTagsEmpty(t *testing.T) {

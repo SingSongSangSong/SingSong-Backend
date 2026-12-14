@@ -213,9 +213,9 @@ func RecommendTags(ctx context.Context, d Deps, u User, tags []string) (Result, 
 				}
 				seen[k] = true
 				perArtist[s.Artist]++
-				if l := TagLabel[tag]; !slices.Contains(s.Reasons, l) { // keep the tag reason even when 3 others filled the slots
-					s.Reasons = append([]string{l}, s.Reasons[:min(len(s.Reasons), 2)]...)
-				}
+				l := TagLabel[tag] // the app shows only Reasons[0], so the tag label always leads
+				rs := slices.DeleteFunc(slices.Clone(s.Reasons), func(r string) bool { return r == l })
+				s.Reasons = append([]string{l}, rs[:min(len(rs), 2)]...)
 				out = append(out, s)
 				left = true
 				break
