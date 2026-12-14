@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"log"
 	"math/rand"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -97,10 +98,6 @@ func queryVector(ctx context.Context, d Deps, text string) []float32 {
 // Recommend never fails because of Gemini or Redis; only database errors are returned.
 func Recommend(ctx context.Context, d Deps, u User, text string) (Result, error) {
 	text = Normalize(text)
-	now := time.Now
-	if d.Now != nil {
-		now = d.Now
-	}
 	var v Vocab
 	if d.Vocab != nil {
 		v, _ = d.Vocab(ctx) // empty vocab on error is fine
@@ -128,31 +125,15 @@ func Recommend(ctx context.Context, d Deps, u User, text string) (Result, error)
 	if err := addSeedCandidates(ctx, d.DB, p, q); err != nil {
 		return Result{}, err
 	}
-	pv, err := personalVector(ctx, d.DB, u)
+	scored, pref, err := scorePool(ctx, d, u, q, p)
 	if err != nil {
 		return Result{}, err
-	}
-	if len(p) > 0 {
-		if err := enrich(ctx, d.DB, p, q, u, now(), pv); err != nil {
-			return Result{}, err
-		}
-	}
-
-	var pref Pref
-	if u.MemberID > 0 {
-		if pref, _, err = LoadPref(ctx, d.DB, u.MemberID); err != nil {
-			return Result{}, err
-		}
-	}
-	cs := make([]Candidate, 0, len(p))
-	for _, c := range p {
-		cs = append(cs, *c)
 	}
 	var uncapped []string // "similar to <song>" queries keep the cap even when an artist is named
 	if len(q.Songs) == 0 {
 		uncapped = q.Artists
 	}
-	res := Result{Songs: Select(ScoreAll(q, pref, cs), 20, d.Rand, uncapped), Path: path, Candidates: len(cs)}
+	res := Result{Songs: Select(scored, 20, d.Rand, uncapped), Path: path, Candidates: len(scored)}
 	switch {
 	case len(res.Songs) == 0:
 		res.Message = "검색 결과가 없습니다."
@@ -164,4 +145,79 @@ func Recommend(ctx context.Context, d Deps, u User, text string) (Result, error)
 		res.Message = "저음이 편한 기준으로 골랐어요"
 	}
 	return res, nil
+}
+
+// scorePool enriches the collected candidates and scores them against q and the member's preference.
+func scorePool(ctx context.Context, d Deps, u User, q Query, p pool) ([]Scored, Pref, error) {
+	now := time.Now
+	if d.Now != nil {
+		now = d.Now
+	}
+	pv, err := personalVector(ctx, d.DB, u)
+	if err != nil {
+		return nil, Pref{}, err
+	}
+	if len(p) > 0 {
+		if err := enrich(ctx, d.DB, p, q, u, now(), pv); err != nil {
+			return nil, Pref{}, err
+		}
+	}
+	var pref Pref
+	if u.MemberID > 0 {
+		if pref, _, err = LoadPref(ctx, d.DB, u.MemberID); err != nil {
+			return nil, Pref{}, err
+		}
+	}
+	cs := make([]Candidate, 0, len(p))
+	for _, c := range p {
+		cs = append(cs, *c)
+	}
+	return ScoreAll(q, pref, cs), pref, nil
+}
+
+// RecommendTags ranks each tag's songs separately and deals them out in turn so every chosen tag shows up; never calls Gemini.
+func RecommendTags(ctx context.Context, d Deps, u User, tags []string) (Result, error) {
+	lists := make([][]Scored, len(tags))
+	for i, tag := range tags {
+		q := Query{Tags: []string{tag}, Popular: true}
+		p := pool{}
+		if err := addConditionCandidates(ctx, d.DB, p, q); err != nil {
+			return Result{}, err
+		}
+		scored, _, err := scorePool(ctx, d, u, q, p)
+		if err != nil {
+			return Result{}, err
+		}
+		tagged := scored[:0] // the condition query also returns untagged filler; a tag's list holds only its own songs
+		for _, s := range scored {
+			if slices.Contains(s.Tags, tag) {
+				tagged = append(tagged, s)
+			}
+		}
+		lists[i] = Select(tagged, 60, d.Rand, nil)
+	}
+	var out []Scored
+	seen, perArtist := map[string]bool{}, map[string]int{}
+	for left := true; left && len(out) < 20; {
+		left = false
+		for i, tag := range tags {
+			for len(lists[i]) > 0 && len(out) < 20 {
+				s := lists[i][0]
+				lists[i] = lists[i][1:]
+				k := dedupeKey(s.Title, s.Artist)
+				if seen[k] || perArtist[s.Artist] >= 3 {
+					continue
+				}
+				seen[k] = true
+				perArtist[s.Artist]++
+				if l := TagLabel[tag]; !slices.Contains(s.Reasons, l) { // keep the tag reason even when 3 others filled the slots
+					s.Reasons = append([]string{l}, s.Reasons[:min(len(s.Reasons), 2)]...)
+				}
+				out = append(out, s)
+				left = true
+				break
+			}
+		}
+	}
+	return Result{Songs: out}, nil
 }

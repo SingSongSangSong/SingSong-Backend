@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"math/rand"
 	"net/http"
 	"slices"
 	"strings"
@@ -14,6 +15,9 @@ import (
 	"time"
 
 	"SingSong-Server/internal/pkg"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 var songSeq atomic.Int32
@@ -22,6 +26,7 @@ type tsong struct {
 	name, artist, genre, gender string
 	tj                          float64
 	mr, live, high              bool
+	tags                        []string // Tags column names set to true
 }
 
 func addSong(t *testing.T, db *sql.DB, s tsong) int64 {
@@ -32,6 +37,12 @@ func addSong(t *testing.T, db *sql.DB, s tsong) int64 {
 		s.name, s.artist, s.genre, s.gender, s.tj, s.mr, s.live, s.high, 1000+int(songSeq.Add(1))).Scan(&id)
 	if err != nil {
 		t.Fatal(err)
+	}
+	for _, tag := range s.tags {
+		if !slices.Contains(Tags, tag) {
+			t.Fatalf("unknown tag %q", tag)
+		}
+		mustExec(t, db, `update song_info set `+tag+` = true where song_info_id = $1`, id)
 	}
 	return id
 }
@@ -416,4 +427,71 @@ func TestRecommendSongAndArtistStaysCapped(t *testing.T) {
 	if n > 3 {
 		t.Fatalf("박효신 flooded: %d", n)
 	}
+}
+
+func TestRecommendTagsKeepsEveryTag(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	for i := 1; i <= 30; i++ {
+		addSong(t, db, tsong{name: fmt.Sprintf("발라드%d", i), artist: fmt.Sprintf("가수%d", i), tj: float64(100 + i), tags: []string{"ballads"}})
+	}
+	for i := 1; i <= 5; i++ {
+		addSong(t, db, tsong{name: fmt.Sprintf("캐롤%d", i), artist: fmt.Sprintf("캐롤가수%d", i), tj: float64(i), tags: []string{"carol"}})
+	}
+	res, err := RecommendTags(context.Background(), deps(db, nil), User{}, []string{"ballads", "carol"})
+	require.NoError(t, err)
+	carols := 0
+	for _, s := range res.Songs {
+		if strings.HasPrefix(s.Title, "캐롤") {
+			carols++
+		}
+	}
+	assert.Len(t, res.Songs, 20)
+	assert.Equal(t, 5, carols)
+}
+
+func TestRecommendTagsVariesWithRand(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	for i := 1; i <= 80; i++ {
+		addSong(t, db, tsong{name: fmt.Sprintf("곡%d", i), artist: fmt.Sprintf("가수%d", i), tj: 10, tags: []string{"ballads"}})
+	}
+	pick := func(seed int64) []string {
+		d := deps(db, nil)
+		d.Rand = rand.New(rand.NewSource(seed))
+		res, err := RecommendTags(context.Background(), d, User{}, []string{"ballads"})
+		require.NoError(t, err)
+		return titlesOf(res)
+	}
+	assert.NotEqual(t, pick(1), pick(2))
+}
+
+func TestRecommendTagsUsesVocalPref(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	for i := 1; i <= 20; i++ {
+		addSong(t, db, tsong{name: fmt.Sprintf("곡%d", i), artist: fmt.Sprintf("가수%d", i), tj: 10, tags: []string{"ballads"}})
+	}
+	addSong(t, db, tsong{name: "고음곡", artist: "고음가수", tj: 9, tags: []string{"ballads", "high"}})
+	var mid int64
+	require.NoError(t, db.QueryRow(`insert into member (email, provider, gender, birthyear) values ('a@b.c', 'kakao', 'MALE', 1990) returning member_id`).Scan(&mid))
+	mustExec(t, db, `insert into member_preference (member_id, vocal_range) values ($1,'high')`, mid)
+	res, err := RecommendTags(context.Background(), deps(db, nil), User{MemberID: mid}, []string{"ballads"})
+	require.NoError(t, err)
+	require.GreaterOrEqual(t, len(res.Songs), 5)
+	assert.Contains(t, titlesOf(res)[:5], "고음곡")
+}
+
+func TestRecommendTagsReasonAlwaysNamesTag(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	id := addSong(t, db, tsong{name: "인기고음", artist: "가", tj: 10, tags: []string{"ballads", "high"}})
+	mustExec(t, db, `update song_info set melon_likes = 100 where song_info_id = $1`, id)
+	res, err := RecommendTags(context.Background(), deps(db, nil), User{}, []string{"ballads"})
+	require.NoError(t, err)
+	require.Len(t, res.Songs, 1)
+	assert.Contains(t, res.Songs[0].Reasons, "발라드") // 인기·요즘 차트·고음 would otherwise fill all 3 slots
+	assert.LessOrEqual(t, len(res.Songs[0].Reasons), 3)
+}
+
+func TestRecommendTagsEmpty(t *testing.T) {
+	res, err := RecommendTags(context.Background(), Deps{}, User{}, nil)
+	require.NoError(t, err)
+	assert.Empty(t, res.Songs)
 }
