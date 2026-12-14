@@ -1,0 +1,71 @@
+package handler
+
+import (
+	"SingSong-Server/internal/airec"
+	"SingSong-Server/internal/pkg"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func callSingNow(t *testing.T, db *sql.DB, set func(c interface{ Set(string, any) })) (int, map[string]any) {
+	c, rec := pkg.NewTestGinContext("GET", "/sing-now", "")
+	set(c)
+	SingNow(db, airec.Deps{DB: db})(c)
+	var out struct{ Data map[string]any }
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
+	return rec.Code, out.Data
+}
+
+func memberCtx(id int64) func(c interface{ Set(string, any) }) {
+	return func(c interface{ Set(string, any) }) {
+		c.Set("memberId", id)
+		c.Set("gender", "MALE")
+		c.Set("birthYear", "1990")
+	}
+}
+
+func TestSingNowNeedsTaste(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	id := addTestMember(t, db)
+	code, d := callSingNow(t, db, memberCtx(id))
+	require.Equal(t, http.StatusOK, code)
+	assert.Equal(t, true, d["needsTaste"])
+	assert.Equal(t, []any{}, d["songs"])
+}
+
+func TestSingNowReturnsSongs(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	id := addTestMember(t, db)
+	for i := 1; i <= 25; i++ {
+		_, err := db.Exec(`insert into song_info (song_name, artist_name, genre, tj_score, song_number, ballads) values ($1,$2,'발라드',$3,$4,true)`,
+			fmt.Sprintf("곡%d", i), fmt.Sprintf("가수%d", i), float64(i), 5000+i)
+		require.NoError(t, err)
+	}
+	_, err := db.Exec(`insert into member_preference (member_id, tags) values ($1, '{ballads}')`, id)
+	require.NoError(t, err)
+	code, d := callSingNow(t, db, memberCtx(id))
+	require.Equal(t, http.StatusOK, code)
+	assert.Equal(t, false, d["needsTaste"])
+	songs := d["songs"].([]any)
+	require.Len(t, songs, 20)
+	s := songs[0].(map[string]any)
+	assert.Greater(t, s["songNumber"].(float64), float64(0))
+	assert.NotEmpty(t, s["reasons"])
+}
+
+func TestSingNowGuest(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	code, d := callSingNow(t, db, func(c interface{ Set(string, any) }) {
+		c.Set("memberId", int64(0))
+		c.Set("gender", "Unknown")
+		c.Set("birthYear", 0)
+	})
+	require.Equal(t, http.StatusOK, code)
+	assert.Equal(t, true, d["needsTaste"])
+}
