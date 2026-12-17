@@ -223,13 +223,12 @@ func enrich(ctx context.Context, db *sql.DB, p pool, q Query, u User, now time.T
 	for id, c := range p {
 		c.CondMatched, c.CondTotal = condCounts(q, *c, countries[id])
 	}
-	if u.anonymous() {
-		return nil
-	}
-	if err := scan(ctx, db, `select song_info_id, sum(action_score) from member_action where song_info_id = any($1) and deleted_at is null and created_at >= $2
+	if !u.anonymous() { // the peer group needs gender and birth year; the personal vector below does not
+		if err := scan(ctx, db, `select song_info_id, sum(action_score) from member_action where song_info_id = any($1) and deleted_at is null and created_at >= $2
 		and gender = $3 and birthyear between $4 and $5 group by 1`,
-		[]any{ids, since, u.Gender, u.BirthYear - 5, u.BirthYear + 5}, func() []any { return []any{&id, &f} }, func() { p[id].GroupActions = f }); err != nil {
-		return err
+			[]any{ids, since, u.Gender, u.BirthYear - 5, u.BirthYear + 5}, func() []any { return []any{&id, &f} }, func() { p[id].GroupActions = f }); err != nil {
+			return err
+		}
 	}
 	if pv == nil {
 		return nil
@@ -240,7 +239,7 @@ func enrich(ctx context.Context, db *sql.DB, p pool, q Query, u User, now time.T
 
 // personalVector is the action-score weighted mean of the member's embedded songs (latest 100 actions), unit length; nil under 3 songs.
 func personalVector(ctx context.Context, db *sql.DB, u User) ([]float32, error) {
-	if u.anonymous() || u.MemberID <= 0 {
+	if u.MemberID <= 0 {
 		return nil, nil
 	}
 	rows, err := db.QueryContext(ctx, `select e.embedding::text, a.w from (select song_info_id, sum(action_score) w from

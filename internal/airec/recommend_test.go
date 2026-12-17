@@ -561,3 +561,30 @@ func TestRecommendTagsSingGender(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, res.Songs, 20)
 }
+
+func TestPersonalVectorAnonymous(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	var ids []int64
+	for i := 0; i < 4; i++ {
+		id := addSong(t, db, tsong{name: fmt.Sprintf("곡%d", i), artist: fmt.Sprintf("가수%d", i), genre: "발라드", gender: "남성", tj: 5})
+		addEmb(t, db, id, axisVec(0, 1, 0))
+		ids = append(ids, id)
+	}
+	for _, id := range ids[:3] { // 애플 로그인: 성별·출생연도 없음
+		mustExec(t, db, `insert into member_action (member_id, song_info_id, action_type, action_score) values (7,$1,'x',2)`, id)
+	}
+	mustExec(t, db, `insert into member_action (member_id, gender, birthyear, song_info_id, action_type, action_score) values (8,'MALE',1995,$1,'x',3)`, ids[3])
+	g, stop := fakeGemini(`{}`, 0)
+	defer stop()
+	res, err := Recommend(context.Background(), deps(db, g), User{MemberID: 7}, "하이")
+	require.NoError(t, err)
+	found := false
+	for _, s := range res.Songs {
+		if s.SongInfoID == ids[3] {
+			found = true
+			assert.GreaterOrEqual(t, s.PersonalSim, 0.99)
+			assert.Zero(t, s.GroupActions) // 또래 점수는 여전히 성별·출생연도가 필요
+		}
+	}
+	assert.True(t, found)
+}

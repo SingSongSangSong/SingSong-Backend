@@ -211,3 +211,21 @@ func TestEffectiveSingGender(t *testing.T) {
 	assert(Pref{SingGender: "female"}, "MALE", "female")
 	assert(Pref{SingGender: "any"}, "MALE", "any")
 }
+
+func TestScoreSingGenderBonus(t *testing.T) {
+	m := Candidate{Title: "a", Artist: "a", Gender: "남성", Sim: -1, SeedSim: -1, PersonalSim: -1}
+	f := m
+	f.Gender = "여성"
+	s := ScoreAll(Query{}, Pref{SingGender: "male"}, []Candidate{m, f})
+	if d := s[0].Score - s[1].Score; math.Abs(d-0.03) > 1e-9 {
+		t.Fatalf("bonus=%v", d)
+	}
+	s = ScoreAll(Query{Gender: "female"}, Pref{SingGender: "male"}, []Candidate{m, f})
+	if s[0].Score > s[1].Score {
+		t.Fatalf("stated gender must win: %v %v", s[0].Score, s[1].Score)
+	}
+	s = ScoreAll(Query{}, Pref{SingGender: "any"}, []Candidate{m, f})
+	if s[0].Score != s[1].Score {
+		t.Fatalf("any must not boost")
+	}
+}

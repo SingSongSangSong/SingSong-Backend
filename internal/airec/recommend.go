@@ -168,6 +168,7 @@ func scorePool(ctx context.Context, d Deps, u User, q Query, p pool) ([]Scored, 
 			return nil, Pref{}, err
 		}
 	}
+	pref.SingGender = pref.EffectiveSingGender(u.Gender) // ScoreAll boosts the gender the member sings
 	cs := make([]Candidate, 0, len(p))
 	for _, c := range p {
 		cs = append(cs, *c)

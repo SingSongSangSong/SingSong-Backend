@@ -79,7 +79,11 @@ func ScoreAll(q Query, p Pref, cs []Candidate) []Scored {
 		}
 		nTJ := norm(c.TJ, mTJ)
 		pop := 0.4*nTJ + 0.2*norm(math.Log1p(c.MelonLikes), mMelon) + 0.25*norm(c.Actions, mAct) + 0.15*norm(c.GroupActions, mGrp)
-		out[i] = Scored{c, wMatch*match + wPop*pop + 0.2*personal(q, p, c), reasons(q, c, pop, nTJ)}
+		bonus := 0.0
+		if q.Gender == "" && (p.SingGender == "male" || p.SingGender == "female") && SingGenderOK(p.SingGender, c.Gender) {
+			bonus = 0.03 // nudges ties toward songs the member can sing; never outweighs a stated condition
+		}
+		out[i] = Scored{c, wMatch*match + wPop*pop + 0.2*personal(q, p, c) + bonus, reasons(q, c, pop, nTJ)}
 	}
 	return out
 }
