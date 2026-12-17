@@ -183,12 +183,18 @@ func WorldcupFinish(db *sql.DB, now func() time.Time) gin.HandlerFunc {
 			return
 		}
 		out := WorldcupFinishResponse{Winner: entries[w]}
-		var wins int
-		if out.WinRate, wins, err = game.WinStats(ctx, db, theme, entries[w].Key); err != nil {
+		if out.WinRate, _, err = game.WinStats(ctx, db, theme, entries[w].Key); err != nil {
 			quizFail(c, err)
 			return
 		}
-		out.FirstWin = wins == 1
+		// 첫 우승 = 이 테마에서 이 곡이 이전에 끝난 판(누구든)에서 우승한 적이 없다.
+		var prior bool
+		if err = db.QueryRowContext(ctx, `select exists (select 1 from worldcup_play where theme=$1 and winner_key=$2
+			and finished_at is not null and worldcup_play_id <> $3)`, theme, entries[w].Key, playID).Scan(&prior); err != nil {
+			quizFail(c, err)
+			return
+		}
+		out.FirstWin = !prior
 		if out.Top, err = game.TopWinners(ctx, db, theme, worldcupTop); err != nil {
 			quizFail(c, err)
 			return

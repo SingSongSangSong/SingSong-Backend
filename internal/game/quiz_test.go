@@ -186,3 +186,38 @@ func TestQuizFutureYearSongNotUsedForYear(t *testing.T) {
 		}
 	}
 }
+
+func TestQuizCoverOptionsHaveDistinctCovers(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	seedQuizSongs(t, db, 40)
+	// 같은 가수 곡 12개가 한 앨범 이미지를 공유한다.
+	_, err := db.Exec(`update song_info set artist_name='같은가수', album='http://img/same' where song_number < 1012`)
+	require.NoError(t, err)
+	albums := map[string]string{}
+	rows, err := db.Query(`select song_name || ' - ' || artist_name, album from song_info`)
+	require.NoError(t, err)
+	for rows.Next() {
+		var l, a string
+		require.NoError(t, rows.Scan(&l, &a))
+		albums[l] = a
+	}
+	require.NoError(t, rows.Close())
+	for seed := int64(1); seed <= 10; seed++ {
+		_, err = db.Exec(`delete from quiz_day`)
+		require.NoError(t, err)
+		qs, err := EnsureQuiz(ctx, db, "2026-12-15", rand.New(rand.NewSource(seed)))
+		require.NoError(t, err)
+		for _, q := range qs {
+			if q.Kind != "cover" {
+				continue
+			}
+			same := 0
+			for _, o := range q.Options {
+				if albums[o] == q.Album {
+					same++
+				}
+			}
+			assert.Equal(t, 1, same, "seed %d options %v", seed, q.Options)
+		}
+	}
+}

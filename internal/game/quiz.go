@@ -256,7 +256,7 @@ func songOptions(ans song, pool []song, rnd *rand.Rand) []string {
 	for _, ok := range tiers {
 		for _, i := range rnd.Perm(len(pool)) {
 			s := pool[i]
-			if len(opts) < 4 && !used[s.id] && ok(s) {
+			if len(opts) < 4 && !used[s.id] && s.album != ans.album && ok(s) { // 같은 앨범 이미지는 보기에서 구분이 안 된다
 				used[s.id] = true
 				opts = append(opts, s.label())
 			}

@@ -95,3 +95,33 @@ func TestWorldcupFinishHandler(t *testing.T) {
 	code, _ = fin(a, id, good)
 	assert.Equal(t, http.StatusConflict, code)
 }
+
+func TestWorldcupFirstWinMeansFirstEver(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	a := addQuizMember(t, db, "a")
+	now := func() time.Time { return time.Date(2026, 12, 15, 3, 0, 0, 0, time.UTC) }
+	start, finish := WorldcupStart(db), WorldcupFinish(db, now)
+	seedWorldcupSongs(t, db, 30)
+	play := func() string {
+		code, d := wcCall(t, start, a, "POST", "", gin.Params{{Key: "theme", Value: "ballads"}})
+		require.Equal(t, http.StatusOK, code)
+		return fmt.Sprintf("%.0f", d["playId"].(float64))
+	}
+	fin := func(id, body string) map[string]any {
+		code, d := wcCall(t, finish, a, "POST", body, gin.Params{{Key: "id", Value: id}})
+		require.Equal(t, http.StatusOK, code)
+		return d
+	}
+	first := play()
+	assert.Equal(t, true, fin(first, `{"winners":[0,2,4,6,8,10,12,14,0,4,8,12,0,8,8]}`)["firstWin"])
+	// 같은 대진(같은 곡들)에서 같은 곡이 또 우승 → 첫 우승 아님.
+	second := play()
+	_, err := db.Exec(`update worldcup_play set entries=(select entries from worldcup_play where worldcup_play_id=$1) where worldcup_play_id=$2`, first, second)
+	require.NoError(t, err)
+	assert.Equal(t, false, fin(second, `{"winners":[0,2,4,6,8,10,12,14,0,4,8,12,0,8,8]}`)["firstWin"])
+	// 다른 곡의 첫 우승 → true.
+	third := play()
+	_, err = db.Exec(`update worldcup_play set entries=(select entries from worldcup_play where worldcup_play_id=$1) where worldcup_play_id=$2`, first, third)
+	require.NoError(t, err)
+	assert.Equal(t, true, fin(third, `{"winners":[1,3,5,7,9,11,13,15,1,5,9,13,1,9,9]}`)["firstWin"])
+}
