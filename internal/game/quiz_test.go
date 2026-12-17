@@ -148,3 +148,41 @@ func TestEnsureQuizTooFewSongs(t *testing.T) {
 	_, err := EnsureQuiz(ctx, db, "2026-12-15", rand.New(rand.NewSource(1)))
 	assert.ErrorIs(t, err, ErrNoQuiz)
 }
+
+func TestQuizBracketedTitleInDescriptionLeaks(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	seedQuizSongs(t, db, 40)
+	_, err := db.Exec(`update song_info set lyrics_summary = '[' || song_name || '] 노래. 둘째.' where song_number <> 1020`)
+	require.NoError(t, err)
+	for seed := int64(1); seed <= 5; seed++ {
+		_, err = db.Exec(`delete from quiz_day`)
+		require.NoError(t, err)
+		qs, err := EnsureQuiz(ctx, db, "2026-12-15", rand.New(rand.NewSource(seed)))
+		require.NoError(t, err)
+		for _, q := range qs {
+			if q.Kind == "desc" {
+				assert.Equal(t, "곡20", q.Title)
+			}
+		}
+	}
+}
+
+func TestQuizFutureYearSongNotUsedForYear(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	seedQuizSongs(t, db, 40)
+	_, err := db.Exec(`update song_info set year = 2035 where song_number < 1030`)
+	require.NoError(t, err)
+	for seed := int64(1); seed <= 10; seed++ {
+		_, err = db.Exec(`delete from quiz_day`)
+		require.NoError(t, err)
+		qs, err := EnsureQuiz(ctx, db, "2026-12-15", rand.New(rand.NewSource(seed)))
+		require.NoError(t, err)
+		for _, q := range qs {
+			if q.Kind == "year" {
+				var y int
+				require.NoError(t, db.QueryRow(`select year from song_info where song_info_id=$1`, q.SongID).Scan(&y))
+				assert.LessOrEqual(t, y, 2026)
+			}
+		}
+	}
+}

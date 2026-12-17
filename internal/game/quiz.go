@@ -7,9 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"math/rand"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"SingSong-Server/internal/airec"
 )
@@ -95,7 +97,10 @@ func readQuiz(ctx context.Context, db *sql.DB, date string) ([]Question, error) 
 		return nil, err
 	}
 	var qs []Question
-	return qs, json.Unmarshal(b, &qs)
+	if err := json.Unmarshal(b, &qs); err != nil {
+		return nil, err
+	}
+	return qs, nil
 }
 
 // recentKeys: 최근 30일 문제 곡의 노래 키.
@@ -190,26 +195,26 @@ func buildQuestions(pool []song, excluded map[string]bool, thisYear int, rnd *ra
 	if len(cands) < QuestionCount || len(pool) < 4 || descAt < 0 {
 		return nil
 	}
-	picks := []song{cands[descAt]}
-	for i, s := range cands {
-		if i != descAt && len(picks) < QuestionCount {
-			picks = append(picks, s)
-		}
-	}
 	kinds := []string{"cover", "cover", "year", "year"}
 	rnd.Shuffle(len(kinds), func(i, j int) { kinds[i], kinds[j] = kinds[j], kinds[i] })
 	kinds = append(kinds, "desc")
 	rnd.Shuffle(len(kinds), func(i, j int) { kinds[i], kinds[j] = kinds[j], kinds[i] })
 
-	// desc 곡(picks[0])은 desc 자리에, 나머지는 순서대로.
-	rest := picks[1:]
+	// desc 곡(picks[0])은 desc 자리에, 나머지는 순서대로. 연도 문제는 올해 이하 곡만.
+	descSong := cands[descAt]
+	rest := slices.Delete(slices.Clone(cands), descAt, descAt+1)
 	qs := make([]Question, 0, QuestionCount)
 	for _, k := range kinds {
 		var s song
 		if k == "desc" {
-			s = picks[0]
+			s = descSong
 		} else {
-			s, rest = rest[0], rest[1:]
+			at := slices.IndexFunc(rest, func(c song) bool { return k != "year" || c.year <= thisYear })
+			if at < 0 {
+				return nil
+			}
+			s = rest[at]
+			rest = slices.Delete(slices.Clone(rest), at, at+1)
 		}
 		q := Question{Kind: k, SongID: s.id, Title: s.title, Artist: s.artist, Album: s.album}
 		if k == "year" {
@@ -286,16 +291,28 @@ func abs(n int) int {
 	return n
 }
 
-// descLeaks: 설명에 제목이나 가수 이름이 들어 있으면 true(소문자·공백·괄호·기호 무시).
+// descLeaks: 설명에 제목이나 가수 이름이 들어 있으면 true(소문자·공백·괄호 글자·기호 무시). 제목의 괄호 부분을 뺀 이름도 본다.
 func descLeaks(desc, title, artist string) bool {
-	norm := func(s string) string { return strings.TrimSuffix(airec.DedupeKey(s, ""), "|") }
-	d := norm(desc)
-	for _, n := range []string{norm(title), norm(artist)} {
-		if n != "" && strings.Contains(d, n) {
-			return true
+	d := normText(desc)
+	for _, s := range []string{title, artist} {
+		stripped := strings.TrimSuffix(airec.DedupeKey(s, ""), "|")
+		for _, n := range []string{normText(s), stripped} {
+			if n != "" && strings.Contains(d, n) {
+				return true
+			}
 		}
 	}
 	return false
+}
+
+// normText: 소문자로 바꾸고 공백·기호를 뺀다(괄호 안 글자는 남긴다).
+func normText(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) || unicode.IsPunct(r) || unicode.IsSymbol(r) {
+			return -1
+		}
+		return unicode.ToLower(r)
+	}, s)
 }
 
 // firstSentences: 앞 n문장. '.', '!', '?' 뒤에 공백이나 끝이 오면 문장 끝.
