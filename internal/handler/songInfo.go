@@ -78,7 +78,7 @@ func GetSongInfo(db *sql.DB) gin.HandlerFunc {
 		}
 
 		//유저의 keep 여부 조회
-		all, err := models.KeepLists(qm.Where("member_id = ?", memberId)).All(c.Request.Context(), db)
+		all, err := models.KeepLists(qm.Where("member_id = ? AND deleted_at IS NULL", memberId)).All(c.Request.Context(), db)
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)

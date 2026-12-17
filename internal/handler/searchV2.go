@@ -110,27 +110,11 @@ func SearchSongsV2(db *sql.DB) gin.HandlerFunc {
 			return
 		}
 
-		keepList, err := models.KeepLists(
-			qm.Where("member_id = ?", memberId),
-		).One(c.Request.Context(), db)
+		keepSongMap, err := keptSongSet(c.Request.Context(), db, memberId.(int64))
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
 			return
-		}
-
-		keepSongs, err := models.KeepSongs(
-			qm.Where("keep_list_id = ?", keepList.KeepListID),
-		).All(c.Request.Context(), db)
-		if err != nil {
-			pkg.SendToSentryWithStack(c, err)
-			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
-			return
-		}
-
-		keepSongMap := make(map[int64]bool)
-		for _, keepSong := range keepSongs {
-			keepSongMap[keepSong.SongInfoID] = true
 		}
 
 		response := SongSearchInfoV2Responses{
@@ -232,27 +216,11 @@ func SearchSongsByAristV2(db *sql.DB) gin.HandlerFunc {
 			return
 		}
 
-		keepList, err := models.KeepLists(
-			qm.Where("member_id = ?", memberId),
-		).One(c.Request.Context(), db)
+		keepSongMap, err := keptSongSet(c.Request.Context(), db, memberId.(int64))
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
 			return
-		}
-
-		keepSongs, err := models.KeepSongs(
-			qm.Where("keep_list_id = ?", keepList.KeepListID),
-		).All(c.Request.Context(), db)
-		if err != nil {
-			pkg.SendToSentryWithStack(c, err)
-			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
-			return
-		}
-
-		keepSongMap := make(map[int64]bool)
-		for _, keepSong := range keepSongs {
-			keepSongMap[keepSong.SongInfoID] = true
 		}
 
 		songs := ConvertToSongSearchInfoResponses(songsWithArtist, keepSongMap)
@@ -317,27 +285,11 @@ func SearchSongsBySongNameV2(db *sql.DB) gin.HandlerFunc {
 			return
 		}
 
-		keepList, err := models.KeepLists(
-			qm.Where("member_id = ?", memberId),
-		).One(c.Request.Context(), db)
+		keepSongMap, err := keptSongSet(c.Request.Context(), db, memberId.(int64))
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
 			return
-		}
-
-		keepSongs, err := models.KeepSongs(
-			qm.Where("keep_list_id = ?", keepList.KeepListID),
-		).All(c.Request.Context(), db)
-		if err != nil {
-			pkg.SendToSentryWithStack(c, err)
-			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
-			return
-		}
-
-		keepSongMap := make(map[int64]bool)
-		for _, keepSong := range keepSongs {
-			keepSongMap[keepSong.SongInfoID] = true
 		}
 
 		songs := ConvertToSongSearchInfoResponses(songsWithName, keepSongMap)
@@ -399,27 +351,11 @@ func SearchSongsBySongNumberV2(db *sql.DB) gin.HandlerFunc {
 			return
 		}
 
-		keepList, err := models.KeepLists(
-			qm.Where("member_id = ?", memberId),
-		).One(c.Request.Context(), db)
+		keepSongMap, err := keptSongSet(c.Request.Context(), db, memberId.(int64))
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
 			return
-		}
-
-		keepSongs, err := models.KeepSongs(
-			qm.Where("keep_list_id = ?", keepList.KeepListID),
-		).All(c.Request.Context(), db)
-		if err != nil {
-			pkg.SendToSentryWithStack(c, err)
-			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
-			return
-		}
-
-		keepSongMap := make(map[int64]bool)
-		for _, keepSong := range keepSongs {
-			keepSongMap[keepSong.SongInfoID] = true
 		}
 
 		songs := ConvertToSongSearchInfoResponses(songsWithNumber, keepSongMap)
