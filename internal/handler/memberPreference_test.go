@@ -34,16 +34,55 @@ func TestPreferenceRoundTrip(t *testing.T) {
 
 	code, d := callPref(t, GetMemberPreference(db), id, "GET", "")
 	assert.Equal(t, http.StatusOK, code)
-	assert.Equal(t, map[string]any{"vocalRange": nil, "preferEasy": nil, "answered": false, "tags": []any{}}, d)
+	assert.Equal(t, map[string]any{"vocalRange": nil, "preferEasy": nil, "answered": false, "tags": []any{}, "singGender": nil, "singGenderChosen": false}, d)
 
 	code, _ = callPref(t, PutMemberPreference(db), id, "PUT", `{"vocalRange":"high","preferEasy":true}`)
 	assert.Equal(t, http.StatusOK, code)
 	_, d = callPref(t, GetMemberPreference(db), id, "GET", "")
-	assert.Equal(t, map[string]any{"vocalRange": "high", "preferEasy": true, "answered": true, "tags": []any{}}, d)
+	assert.Equal(t, map[string]any{"vocalRange": "high", "preferEasy": true, "answered": true, "tags": []any{}, "singGender": nil, "singGenderChosen": false}, d)
 
 	callPref(t, PutMemberPreference(db), id, "PUT", `{"vocalRange":null,"preferEasy":null}`)
 	_, d = callPref(t, GetMemberPreference(db), id, "GET", "")
-	assert.Equal(t, map[string]any{"vocalRange": nil, "preferEasy": nil, "answered": true, "tags": []any{}}, d)
+	assert.Equal(t, map[string]any{"vocalRange": nil, "preferEasy": nil, "answered": true, "tags": []any{}, "singGender": nil, "singGenderChosen": false}, d)
+}
+
+func TestPreferenceSingGender(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	id := addTestMember(t, db)
+	get := func(tokenGender string) map[string]any {
+		c, rec := pkg.NewTestGinContext("GET", "/preference", "")
+		c.Set("memberId", id)
+		c.Set("gender", tokenGender)
+		GetMemberPreference(db)(c)
+		var out struct{ Data map[string]any }
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
+		return out.Data
+	}
+	// 안 골랐으면 토큰 성별을 기본값으로 보여 주되 저장은 안 함
+	d := get("MALE")
+	assert.Equal(t, "male", d["singGender"])
+	assert.Equal(t, false, d["singGenderChosen"])
+	assert.Nil(t, get("")["singGender"]) // 애플·게스트
+	assert.Nil(t, get("Unknown")["singGender"])
+
+	code, d := callPref(t, PutMemberPreference(db), id, "PUT", `{"vocalRange":null,"preferEasy":null,"singGender":"female"}`)
+	assert.Equal(t, http.StatusOK, code)
+	assert.Equal(t, "female", d["singGender"])
+	assert.Equal(t, true, d["singGenderChosen"])
+	d = get("MALE")
+	assert.Equal(t, "female", d["singGender"])
+	assert.Equal(t, true, d["singGenderChosen"])
+
+	// 옛 앱은 singGender를 안 보낸다 → 유지
+	callPref(t, PutMemberPreference(db), id, "PUT", `{"vocalRange":"low","preferEasy":null}`)
+	assert.Equal(t, "female", get("MALE")["singGender"])
+	callPref(t, PutMemberPreference(db), id, "PUT", `{"vocalRange":"low","preferEasy":null,"singGender":null}`)
+	assert.Equal(t, "female", get("MALE")["singGender"])
+
+	code, _ = callPref(t, PutMemberPreference(db), id, "PUT", `{"singGender":"robot"}`)
+	assert.Equal(t, http.StatusBadRequest, code)
+	callPref(t, PutMemberPreference(db), id, "PUT", `{"singGender":"any"}`)
+	assert.Equal(t, "any", get("MALE")["singGender"])
 }
 
 func TestPreferenceRejectsBadValue(t *testing.T) {

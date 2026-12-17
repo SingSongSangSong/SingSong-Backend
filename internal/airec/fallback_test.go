@@ -139,3 +139,29 @@ func TestFallbackCompoundGenres(t *testing.T) {
 		}
 	}
 }
+
+func TestFallbackExcludeArtist(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	mustExec(t, db, `insert into song_info (song_name, artist_name, song_number) values ('거짓말','빅뱅',1)`)
+	q := ParseFallback(context.Background(), db, testVocab, "빅뱅 말고 발라드")
+	if len(q.Artists) != 0 || !reflect.DeepEqual(q.ExcludeArtists, []string{"빅뱅"}) || len(q.LikeArtists) != 0 || !reflect.DeepEqual(q.Genres, []string{"발라드"}) {
+		t.Fatalf("%+v", q)
+	}
+	q = ParseFallback(context.Background(), db, testVocab, "빅뱅 좋아하는데 빅뱅은 아닌 비슷한 분위기")
+	if len(q.Artists) != 0 || !reflect.DeepEqual(q.ExcludeArtists, []string{"빅뱅"}) || !reflect.DeepEqual(q.LikeArtists, []string{"빅뱅"}) {
+		t.Fatalf("%+v", q)
+	}
+	q = ParseFallback(context.Background(), db, testVocab, "빅뱅 노래") // no negation: unchanged
+	if !reflect.DeepEqual(q.Artists, []string{"빅뱅"}) || len(q.ExcludeArtists) != 0 {
+		t.Fatalf("%+v", q)
+	}
+}
+
+func TestFallbackNegationMustFollowArtist(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	mustExec(t, db, `insert into song_info (song_name, artist_name, song_number) values ('좋은 날','아이유',1)`)
+	q := ParseFallback(context.Background(), db, testVocab, "아이유 노래 중 이별 말고 신나는 거")
+	if !reflect.DeepEqual(q.Artists, []string{"아이유"}) || len(q.ExcludeArtists) != 0 {
+		t.Fatalf("%+v", q)
+	}
+}

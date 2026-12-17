@@ -73,6 +73,9 @@ func conditionQuery(ctx context.Context, db *sql.DB, p pool, q Query, allHard bo
 	if len(q.Artists) > 0 {
 		where += " and s.artist_name = any(" + arg(q.Artists) + ")"
 	}
+	if q.SingGender == "male" || q.SingGender == "female" { // same rule as SingGenderOK
+		where += " and s.artist_gender = any(" + arg([]string{genderName[q.SingGender], genderName["mixed"]}) + ")"
+	}
 	if allHard {
 		if g := genderName[q.Gender]; g != "" {
 			where += " and s.artist_gender = " + arg(g)
@@ -174,6 +177,62 @@ func addSeedCandidates(ctx context.Context, db *sql.DB, p pool, q Query) error {
 	return nil
 }
 
+// addLikeArtistCandidates seeds with the mean vector of each liked artist's 10 most popular embedded songs.
+// An artist with no embedded song lends its most common genre and singer gender to q instead (only where q states none),
+// so it must run before addConditionCandidates.
+func addLikeArtistCandidates(ctx context.Context, db *sql.DB, p pool, q *Query) error {
+	for _, artist := range q.LikeArtists[:min(len(q.LikeArtists), 3)] {
+		var vec sql.NullString
+		if err := db.QueryRowContext(ctx, `select avg(e.embedding)::text from (select e.embedding from song_embedding e
+			join song_info s using (song_info_id) where s.artist_name = $1 and s.deleted_at is null
+			order by coalesce(s.tj_score,0) + s.popularity desc limit 10) e`, artist).Scan(&vec); err != nil {
+			return err
+		}
+		if !vec.Valid {
+			if err := likeArtistConditions(ctx, db, q, artist); err != nil {
+				return err
+			}
+			continue
+		}
+		var id int64
+		var sim float64
+		if err := scan(ctx, db, `select s.song_info_id, 1 - (e.embedding <=> $3::vector) from song_embedding e
+			join song_info s using (song_info_id) where s.deleted_at is null and s.artist_name <> all($4)`+mrLive+
+			` order by e.embedding <=> $3::vector limit `+strconv.Itoa(semLimit),
+			// non-nil slice: a NULL array would make "<> all" drop every row
+			[]any{q.WantMR, q.WantLive, vec.String, append([]string{}, q.ExcludeArtists...)}, func() []any { return []any{&id, &sim} }, func() {
+				c := p.get(id)
+				if sim > c.SeedSim {
+					c.SeedSim, c.SeedTitle = sim, artist
+				}
+			}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func likeArtistConditions(ctx context.Context, db *sql.DB, q *Query, artist string) error {
+	var genre, gender sql.NullString
+	err := db.QueryRowContext(ctx, `select
+		(select trim(split_part(genre, ',', 1)) from song_info where artist_name = $1 and deleted_at is null and coalesce(genre,'') <> ''
+			group by 1 order by count(*) desc limit 1),
+		(select artist_gender from song_info where artist_name = $1 and deleted_at is null and artist_gender = any($2)
+			group by 1 order by count(*) desc limit 1)`, artist, []string{genderName["male"], genderName["female"], genderName["mixed"]}).Scan(&genre, &gender)
+	if err != nil {
+		return err
+	}
+	if len(q.Genres) == 0 && genre.String != "" {
+		q.Genres = []string{genre.String}
+	}
+	for k, v := range genderName {
+		if q.Gender == "" && gender.String == v {
+			q.Gender = k
+		}
+	}
+	return nil
+}
+
 func tagSelect() string {
 	parts := make([]string, len(Tags))
 	for i, t := range Tags {
@@ -220,13 +279,12 @@ func enrich(ctx context.Context, db *sql.DB, p pool, q Query, u User, now time.T
 	for id, c := range p {
 		c.CondMatched, c.CondTotal = condCounts(q, *c, countries[id])
 	}
-	if u.anonymous() {
-		return nil
-	}
-	if err := scan(ctx, db, `select song_info_id, sum(action_score) from member_action where song_info_id = any($1) and deleted_at is null and created_at >= $2
+	if !u.anonymous() { // the peer group needs gender and birth year; the personal vector below does not
+		if err := scan(ctx, db, `select song_info_id, sum(action_score) from member_action where song_info_id = any($1) and deleted_at is null and created_at >= $2
 		and gender = $3 and birthyear between $4 and $5 group by 1`,
-		[]any{ids, since, u.Gender, u.BirthYear - 5, u.BirthYear + 5}, func() []any { return []any{&id, &f} }, func() { p[id].GroupActions = f }); err != nil {
-		return err
+			[]any{ids, since, u.Gender, u.BirthYear - 5, u.BirthYear + 5}, func() []any { return []any{&id, &f} }, func() { p[id].GroupActions = f }); err != nil {
+			return err
+		}
 	}
 	if pv == nil {
 		return nil
@@ -237,7 +295,7 @@ func enrich(ctx context.Context, db *sql.DB, p pool, q Query, u User, now time.T
 
 // personalVector is the action-score weighted mean of the member's embedded songs (latest 100 actions), unit length; nil under 3 songs.
 func personalVector(ctx context.Context, db *sql.DB, u User) ([]float32, error) {
-	if u.anonymous() || u.MemberID <= 0 {
+	if u.MemberID <= 0 {
 		return nil, nil
 	}
 	rows, err := db.QueryContext(ctx, `select e.embedding::text, a.w from (select song_info_id, sum(action_score) w from

@@ -44,16 +44,16 @@ type Result struct {
 
 // LoadPref returns answered=false when the member has no preference row.
 func LoadPref(ctx context.Context, db *sql.DB, memberID int64) (Pref, bool, error) {
-	var vr sql.NullString
+	var vr, sg sql.NullString
 	var easy sql.NullBool
 	var tags []byte // text[] as JSON: database/sql has no array scanner and pgx stdlib adds no dependency
-	err := db.QueryRowContext(ctx, `select vocal_range, prefer_easy, to_json(tags) from member_preference where member_id = $1`, memberID).Scan(&vr, &easy, &tags)
+	err := db.QueryRowContext(ctx, `select vocal_range, prefer_easy, to_json(tags), sing_gender from member_preference where member_id = $1`, memberID).Scan(&vr, &easy, &tags, &sg)
 	if err == sql.ErrNoRows {
 		return Pref{}, false, nil
 	} else if err != nil {
 		return Pref{}, false, err
 	}
-	p := Pref{VocalRange: vr.String}
+	p := Pref{VocalRange: vr.String, SingGender: sg.String}
 	if len(tags) > 0 {
 		if err := json.Unmarshal(tags, &p.Tags); err != nil {
 			return Pref{}, false, err
@@ -114,6 +114,9 @@ func Recommend(ctx context.Context, d Deps, u User, text string) (Result, error)
 	wg.Wait()
 
 	p := pool{}
+	if err := addLikeArtistCandidates(ctx, d.DB, p, &q); err != nil {
+		return Result{}, err
+	}
 	if err := addConditionCandidates(ctx, d.DB, p, q); err != nil {
 		return Result{}, err
 	}
@@ -129,6 +132,7 @@ func Recommend(ctx context.Context, d Deps, u User, text string) (Result, error)
 	if err != nil {
 		return Result{}, err
 	}
+	scored = slices.DeleteFunc(scored, func(s Scored) bool { return excluded(q, s.Artist) })
 	var uncapped []string // "similar to <song>" queries keep the cap even when an artist is named
 	if len(q.Songs) == 0 {
 		uncapped = q.Artists
@@ -168,6 +172,7 @@ func scorePool(ctx context.Context, d Deps, u User, q Query, p pool) ([]Scored, 
 			return nil, Pref{}, err
 		}
 	}
+	pref.SingGender = pref.EffectiveSingGender(u.Gender) // ScoreAll boosts the gender the member sings
 	cs := make([]Candidate, 0, len(p))
 	for _, c := range p {
 		cs = append(cs, *c)
@@ -176,10 +181,18 @@ func scorePool(ctx context.Context, d Deps, u User, q Query, p pool) ([]Scored, 
 }
 
 // RecommendTags ranks each tag's songs separately and deals them out in turn so every chosen tag shows up; never calls Gemini.
+// The member's sing gender (chosen, else account gender) filters every list.
 func RecommendTags(ctx context.Context, d Deps, u User, tags []string) (Result, error) {
+	var pref Pref
+	if u.MemberID > 0 && len(tags) > 0 {
+		var err error
+		if pref, _, err = LoadPref(ctx, d.DB, u.MemberID); err != nil {
+			return Result{}, err
+		}
+	}
 	lists := make([][]Scored, len(tags))
 	for i, tag := range tags {
-		q := Query{Tags: []string{tag}, Popular: true}
+		q := Query{Tags: []string{tag}, Popular: true, SingGender: pref.EffectiveSingGender(u.Gender)}
 		p := pool{}
 		if err := addConditionCandidates(ctx, d.DB, p, q); err != nil {
 			return Result{}, err
@@ -223,4 +236,15 @@ func RecommendTags(ctx context.Context, d Deps, u User, tags []string) (Result, 
 		}
 	}
 	return Result{Songs: out}, nil
+}
+
+// excluded matches the whole name or one part of it, case-insensitively: "빅뱅" drops "빅뱅/BIGBANG" and "G-DRAGON, 빅뱅",
+// but "V" does not drop "Davichi".
+func excluded(q Query, artist string) bool {
+	a := strings.ToLower(artist)
+	parts := strings.FieldsFunc(a, func(r rune) bool { return strings.ContainsRune("/,&()[]+", r) })
+	return slices.ContainsFunc(q.ExcludeArtists, func(x string) bool {
+		x = strings.ToLower(strings.TrimSpace(x))
+		return x != "" && (a == x || slices.ContainsFunc(parts, func(p string) bool { return strings.TrimSpace(p) == x }))
+	})
 }

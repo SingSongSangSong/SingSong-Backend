@@ -43,7 +43,7 @@ func TestSingNowReturnsSongs(t *testing.T) {
 	db := pkg.NewTestPG(t)
 	id := addTestMember(t, db)
 	for i := 1; i <= 25; i++ {
-		_, err := db.Exec(`insert into song_info (song_name, artist_name, genre, tj_score, song_number, ballads) values ($1,$2,'발라드',$3,$4,true)`,
+		_, err := db.Exec(`insert into song_info (song_name, artist_name, genre, artist_gender, tj_score, song_number, ballads) values ($1,$2,'발라드','남성',$3,$4,true)`,
 			fmt.Sprintf("곡%d", i), fmt.Sprintf("가수%d", i), float64(i), 5000+i)
 		require.NoError(t, err)
 	}
@@ -68,4 +68,30 @@ func TestSingNowGuest(t *testing.T) {
 	})
 	require.Equal(t, http.StatusOK, code)
 	assert.Equal(t, true, d["needsTaste"])
+}
+
+func TestSingNowBasis(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	id := addTestMember(t, db)
+	for i := 1; i <= 5; i++ {
+		_, err := db.Exec(`insert into song_info (song_name, artist_name, artist_gender, tj_score, song_number, ballads, breakup) values ($1,$2,'남성',$3,$4,true,true)`,
+			fmt.Sprintf("곡%d", i), fmt.Sprintf("가수%d", i), float64(i), 5000+i)
+		require.NoError(t, err)
+	}
+	_, err := db.Exec(`insert into member_preference (member_id, tags) values ($1, '{ballads,breakup}')`, id)
+	require.NoError(t, err)
+	_, d := callSingNow(t, db, memberCtx(id))
+	assert.Equal(t, "발라드·이별 · 남자 노래", d["basis"])
+
+	var kl int64
+	require.NoError(t, db.QueryRow(`insert into keep_list (member_id, keep_name) values ($1, 'k') returning keep_list_id`, id).Scan(&kl))
+	_, err = db.Exec(`insert into keep_song (keep_list_id, song_info_id, song_number) select $1, song_info_id, song_number from song_info limit 1`, kl)
+	require.NoError(t, err)
+	_, d = callSingNow(t, db, memberCtx(id))
+	assert.Equal(t, "발라드·이별 · 남자 노래 · 보관한 곡 포함", d["basis"])
+
+	_, err = db.Exec(`update member_preference set sing_gender = 'any' where member_id = $1`, id)
+	require.NoError(t, err)
+	_, d = callSingNow(t, db, memberCtx(id))
+	assert.Equal(t, "발라드·이별 · 보관한 곡 포함", d["basis"])
 }

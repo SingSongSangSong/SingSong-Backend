@@ -28,6 +28,23 @@ type Pref struct {
 	VocalRange string // high|mid|low|""
 	PreferEasy *bool
 	Tags       []string // 취향 태그(TagLabel 키), 없으면 nil
+	SingGender string   // 주로 부르는 노래 male|female|any|"" (안 고름)
+}
+
+// EffectiveSingGender is the chosen sing gender, else the account gender (MALE/FEMALE); "" when neither is known.
+func (p Pref) EffectiveSingGender(tokenGender string) string {
+	if p.SingGender != "" {
+		return p.SingGender
+	}
+	return map[string]string{"MALE": "male", "FEMALE": "female"}[strings.ToUpper(tokenGender)]
+}
+
+// SingGenderOK filters only when want is male or female: that gender and 혼성 pass, the other and unknown do not.
+func SingGenderOK(want, artistGender string) bool {
+	if want != "male" && want != "female" {
+		return true
+	}
+	return artistGender == genderName[want] || artistGender == genderName["mixed"]
 }
 
 type Scored struct {
@@ -62,7 +79,11 @@ func ScoreAll(q Query, p Pref, cs []Candidate) []Scored {
 		}
 		nTJ := norm(c.TJ, mTJ)
 		pop := 0.4*nTJ + 0.2*norm(math.Log1p(c.MelonLikes), mMelon) + 0.25*norm(c.Actions, mAct) + 0.15*norm(c.GroupActions, mGrp)
-		out[i] = Scored{c, wMatch*match + wPop*pop + 0.2*personal(q, p, c), reasons(q, c, pop, nTJ)}
+		bonus := 0.0
+		if q.Gender == "" && (p.SingGender == "male" || p.SingGender == "female") && SingGenderOK(p.SingGender, c.Gender) {
+			bonus = 0.03 // nudges ties toward songs the member can sing; never outweighs a stated condition
+		}
+		out[i] = Scored{c, wMatch*match + wPop*pop + 0.2*personal(q, p, c) + bonus, reasons(q, c, pop, nTJ)}
 	}
 	return out
 }

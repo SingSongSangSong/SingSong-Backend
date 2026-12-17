@@ -3,10 +3,12 @@ package handler
 import (
 	"SingSong-Server/internal/airec"
 	"SingSong-Server/internal/pkg"
+	"context"
 	"database/sql"
 	"math/rand"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -15,6 +17,28 @@ import (
 type SingNowResponse struct {
 	Songs      []AiSongResponse `json:"songs"`
 	NeedsTaste bool             `json:"needsTaste"`
+	Basis      string           `json:"basis"` // 앱이 그대로 보여 주는 기준 줄, 예 "발라드·이별 · 남자 노래 · 보관한 곡 포함"
+}
+
+// singNowBasis names what the list was built from: taste tags, the sing gender filter, and whether the app mixes in keeps.
+func singNowBasis(ctx context.Context, db *sql.DB, memberId int64, pref airec.Pref, tokenGender string) (string, error) {
+	labels := make([]string, len(pref.Tags))
+	for i, t := range pref.Tags {
+		labels[i] = airec.TagLabel[t]
+	}
+	parts := []string{strings.Join(labels, "·")}
+	if w := map[string]string{"male": "남자 노래", "female": "여자 노래"}[pref.EffectiveSingGender(tokenGender)]; w != "" {
+		parts = append(parts, w)
+	}
+	var kept bool
+	if err := db.QueryRowContext(ctx, `select exists (select 1 from keep_song ks join keep_list kl on kl.keep_list_id = ks.keep_list_id
+		where kl.member_id = $1 and kl.deleted_at is null and ks.deleted_at is null)`, memberId).Scan(&kept); err != nil {
+		return "", err
+	}
+	if kept {
+		parts = append(parts, "보관한 곡 포함")
+	}
+	return strings.Join(parts, " · "), nil
 }
 
 // SingNow godoc
@@ -66,6 +90,12 @@ func SingNow(db *sql.DB, deps airec.Deps) gin.HandlerFunc {
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
 			return
 		}
-		pkg.BaseResponse(c, http.StatusOK, "success", SingNowResponse{Songs: songs})
+		basis, err := singNowBasis(c.Request.Context(), db, memberId, pref, gs)
+		if err != nil {
+			pkg.SendToSentryWithStack(c, err)
+			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
+			return
+		}
+		pkg.BaseResponse(c, http.StatusOK, "success", SingNowResponse{Songs: songs, Basis: basis})
 	}
 }

@@ -520,3 +520,120 @@ func TestRecommendTagsEmpty(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, res.Songs)
 }
+
+func TestRecommendTagsSingGender(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	n := 0
+	for _, g := range []struct {
+		gender string
+		count  int
+	}{{"남성", 10}, {"여성", 10}, {"혼성", 2}, {"", 3}, {"알 수 없음", 1}} {
+		for i := 0; i < g.count; i++ {
+			n++
+			id := addSong(t, db, tsong{name: fmt.Sprintf("곡%d", n), artist: fmt.Sprintf("가수%d", n), gender: g.gender, tj: float64(n), tags: []string{"ballads"}})
+			if g.gender == "" {
+				mustExec(t, db, `update song_info set artist_gender = null where song_info_id = $1`, id)
+			}
+		}
+	}
+	var mid int64
+	require.NoError(t, db.QueryRow(`insert into member (email, provider, gender, birthyear) values ('a@b.c', 'kakao', 'MALE', 1990) returning member_id`).Scan(&mid))
+	res, err := RecommendTags(context.Background(), deps(db, nil), User{MemberID: mid, Gender: "MALE"}, []string{"ballads"})
+	require.NoError(t, err)
+	assert.Len(t, res.Songs, 12)
+	for _, s := range res.Songs {
+		assert.Contains(t, []string{"남성", "혼성"}, s.Gender, s.Title)
+	}
+	// 고른 값이 토큰 성별보다 먼저
+	mustExec(t, db, `insert into member_preference (member_id, sing_gender) values ($1, 'female')`, mid)
+	res, err = RecommendTags(context.Background(), deps(db, nil), User{MemberID: mid, Gender: "MALE"}, []string{"ballads"})
+	require.NoError(t, err)
+	assert.Len(t, res.Songs, 12)
+	for _, s := range res.Songs {
+		assert.Contains(t, []string{"여성", "혼성"}, s.Gender, s.Title)
+	}
+	mustExec(t, db, `update member_preference set sing_gender = 'any' where member_id = $1`, mid)
+	res, err = RecommendTags(context.Background(), deps(db, nil), User{MemberID: mid, Gender: "MALE"}, []string{"ballads"})
+	require.NoError(t, err)
+	assert.Len(t, res.Songs, 20)
+	// 애플·게스트: 필터 없음
+	res, err = RecommendTags(context.Background(), deps(db, nil), User{}, []string{"ballads"})
+	require.NoError(t, err)
+	assert.Len(t, res.Songs, 20)
+}
+
+func TestPersonalVectorAnonymous(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	var ids []int64
+	for i := 0; i < 4; i++ {
+		id := addSong(t, db, tsong{name: fmt.Sprintf("곡%d", i), artist: fmt.Sprintf("가수%d", i), genre: "발라드", gender: "남성", tj: 5})
+		addEmb(t, db, id, axisVec(0, 1, 0))
+		ids = append(ids, id)
+	}
+	for _, id := range ids[:3] { // 애플 로그인: 성별·출생연도 없음
+		mustExec(t, db, `insert into member_action (member_id, song_info_id, action_type, action_score) values (7,$1,'x',2)`, id)
+	}
+	mustExec(t, db, `insert into member_action (member_id, gender, birthyear, song_info_id, action_type, action_score) values (8,'MALE',1995,$1,'x',3)`, ids[3])
+	g, stop := fakeGemini(`{}`, 0)
+	defer stop()
+	res, err := Recommend(context.Background(), deps(db, g), User{MemberID: 7}, "하이")
+	require.NoError(t, err)
+	found := false
+	for _, s := range res.Songs {
+		if s.SongInfoID == ids[3] {
+			found = true
+			assert.GreaterOrEqual(t, s.PersonalSim, 0.99)
+			assert.Zero(t, s.GroupActions) // 또래 점수는 여전히 성별·출생연도가 필요
+		}
+	}
+	assert.True(t, found)
+}
+
+// "빅뱅 좋아하는데 빅뱅은 아닌 비슷한 분위기": Gemini answer is fixed, and puts 빅뱅 in artists too (worst case).
+func TestRecommendLikeButNotArtist(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	for i := 0; i < 20; i++ {
+		id := addSong(t, db, tsong{name: fmt.Sprintf("빅뱅곡%d", i), artist: "빅뱅", genre: "댄스", gender: "남성", tj: float64(50 + i)})
+		addEmb(t, db, id, axisVec(0, 1, 0.05))
+	}
+	for i := 0; i < 15; i++ {
+		id := addSong(t, db, tsong{name: fmt.Sprintf("비슷곡%d", i), artist: fmt.Sprintf("비슷가수%d", i), genre: "댄스", gender: "남성", tj: 5})
+		addEmb(t, db, id, axisVec(0, 1, 0.2))
+		id = addSong(t, db, tsong{name: fmt.Sprintf("먼곡%d", i), artist: fmt.Sprintf("먼가수%d", i), genre: "발라드", gender: "여성", tj: 30})
+		addEmb(t, db, id, axisVec(2, 3, 0))
+	}
+	g, stop := fakeGemini(`{"artists":["빅뱅"],"like_artists":["빅뱅"],"exclude_artists":["빅뱅"]}`, 0)
+	defer stop()
+	res, err := Recommend(context.Background(), deps(db, g), User{}, "빅뱅 좋아하는데 빅뱅은 아닌 비슷한 분위기")
+	require.NoError(t, err)
+	require.GreaterOrEqual(t, len(res.Songs), 10)
+	for _, s := range res.Songs {
+		assert.NotEqual(t, "빅뱅", s.Artist)
+	}
+	for _, s := range res.Songs[:5] {
+		assert.True(t, strings.HasPrefix(s.Artist, "비슷가수"), "top 5: %v", titlesOf(res))
+		assert.Contains(t, s.Reasons, "빅뱅과 비슷")
+	}
+}
+
+func TestRecommendLikeArtistWithoutEmbeddings(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	for i := 0; i < 10; i++ {
+		addSong(t, db, tsong{name: fmt.Sprintf("빅뱅곡%d", i), artist: "빅뱅", genre: "댄스, 국내드라마", gender: "남성", tj: 100})
+		addSong(t, db, tsong{name: fmt.Sprintf("댄스곡%d", i), artist: fmt.Sprintf("댄스남%d", i), genre: "댄스", gender: "남성", tj: float64(1 + i)})
+	}
+	for i := 0; i < 15; i++ {
+		addSong(t, db, tsong{name: fmt.Sprintf("발라드곡%d", i), artist: fmt.Sprintf("발라드여%d", i), genre: "발라드", gender: "여성", tj: float64(50 + i)})
+	}
+	g, stop := fakeGemini(`{"like_artists":["빅뱅"],"exclude_artists":["빅뱅"]}`, 0)
+	defer stop()
+	res, err := Recommend(context.Background(), deps(db, g), User{}, "빅뱅 말고 빅뱅 같은 노래")
+	require.NoError(t, err)
+	require.GreaterOrEqual(t, len(res.Songs), 5)
+	for _, s := range res.Songs {
+		assert.NotEqual(t, "빅뱅", s.Artist)
+	}
+	for _, s := range res.Songs[:5] {
+		assert.True(t, s.Genre == "댄스" && s.Gender == "남성", "top 5: %v", titlesOf(res))
+	}
+}
