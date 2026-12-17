@@ -172,7 +172,10 @@ func SetupRouter(db *sql.DB, rdb *redis.Client, firebaseApp *firebase.App) *gin.
 		keepLists.GET("/:keepListId/songs", middleware.AuthMiddleware(db), handler.GetKeepListSongs(db))
 		keepLists.POST("/:keepListId/songs", middleware.AuthMiddleware(db), handler.AddKeepListSongs(db))
 		keepLists.DELETE("/:keepListId/songs", middleware.AuthMiddleware(db), handler.RemoveKeepListSongs(db))
+		keepLists.GET("/:keepListId/recommend", middleware.AuthMiddleware(db), handler.KeepListRecommend(db, aiDeps))
 	}
+
+	r.GET("/api/v1/explore", middleware.AuthMiddleware(db), handler.Explore(db, aiDeps))
 
 	// 노래 상세
 	songs := r.Group("/api/v1/songs")

@@ -115,10 +115,8 @@ func GetSongInfo(db *sql.DB) gin.HandlerFunc {
 		}
 
 		sung, err := sungToday(c.Request.Context(), db, c.GetInt64("memberId"))
-		if err != nil {
+		if err != nil { // old app versions depend on this endpoint: report, don't fail
 			pkg.SendToSentryWithStack(c, err)
-			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
-			return
 		}
 		isSungToday := false
 		for _, id := range sung {
