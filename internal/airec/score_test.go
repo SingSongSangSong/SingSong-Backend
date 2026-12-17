@@ -181,3 +181,33 @@ func TestSelectMultiArtistSharesCap(t *testing.T) {
 		t.Fatalf("n=%d A=%d", len(out), a)
 	}
 }
+
+func TestSingGenderOK(t *testing.T) {
+	for _, c := range []struct {
+		want, artist string
+		ok           bool
+	}{
+		{"male", "남성", true}, {"male", "혼성", true}, {"male", "여성", false}, {"male", "", false}, {"male", "알 수 없음", false},
+		{"female", "여성", true}, {"female", "혼성", true}, {"female", "남성", false},
+		{"any", "여성", true}, {"any", "", true}, {"", "남성", true}, {"", "", true},
+	} {
+		if got := SingGenderOK(c.want, c.artist); got != c.ok {
+			t.Errorf("SingGenderOK(%q,%q)=%v", c.want, c.artist, got)
+		}
+	}
+}
+
+func TestEffectiveSingGender(t *testing.T) {
+	assert := func(p Pref, token, want string) {
+		t.Helper()
+		if got := p.EffectiveSingGender(token); got != want {
+			t.Errorf("%+v %q → %q, want %q", p, token, got, want)
+		}
+	}
+	assert(Pref{}, "MALE", "male")
+	assert(Pref{}, "FEMALE", "female")
+	assert(Pref{}, "", "")
+	assert(Pref{}, "Unknown", "")
+	assert(Pref{SingGender: "female"}, "MALE", "female")
+	assert(Pref{SingGender: "any"}, "MALE", "any")
+}

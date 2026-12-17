@@ -28,6 +28,23 @@ type Pref struct {
 	VocalRange string // high|mid|low|""
 	PreferEasy *bool
 	Tags       []string // 취향 태그(TagLabel 키), 없으면 nil
+	SingGender string   // 주로 부르는 노래 male|female|any|"" (안 고름)
+}
+
+// EffectiveSingGender is the chosen sing gender, else the account gender (MALE/FEMALE); "" when neither is known.
+func (p Pref) EffectiveSingGender(tokenGender string) string {
+	if p.SingGender != "" {
+		return p.SingGender
+	}
+	return map[string]string{"MALE": "male", "FEMALE": "female"}[strings.ToUpper(tokenGender)]
+}
+
+// SingGenderOK filters only when want is male or female: that gender and 혼성 pass, the other and unknown do not.
+func SingGenderOK(want, artistGender string) bool {
+	if want != "male" && want != "female" {
+		return true
+	}
+	return artistGender == genderName[want] || artistGender == genderName["mixed"]
 }
 
 type Scored struct {

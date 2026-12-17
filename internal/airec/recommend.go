@@ -44,16 +44,16 @@ type Result struct {
 
 // LoadPref returns answered=false when the member has no preference row.
 func LoadPref(ctx context.Context, db *sql.DB, memberID int64) (Pref, bool, error) {
-	var vr sql.NullString
+	var vr, sg sql.NullString
 	var easy sql.NullBool
 	var tags []byte // text[] as JSON: database/sql has no array scanner and pgx stdlib adds no dependency
-	err := db.QueryRowContext(ctx, `select vocal_range, prefer_easy, to_json(tags) from member_preference where member_id = $1`, memberID).Scan(&vr, &easy, &tags)
+	err := db.QueryRowContext(ctx, `select vocal_range, prefer_easy, to_json(tags), sing_gender from member_preference where member_id = $1`, memberID).Scan(&vr, &easy, &tags, &sg)
 	if err == sql.ErrNoRows {
 		return Pref{}, false, nil
 	} else if err != nil {
 		return Pref{}, false, err
 	}
-	p := Pref{VocalRange: vr.String}
+	p := Pref{VocalRange: vr.String, SingGender: sg.String}
 	if len(tags) > 0 {
 		if err := json.Unmarshal(tags, &p.Tags); err != nil {
 			return Pref{}, false, err
