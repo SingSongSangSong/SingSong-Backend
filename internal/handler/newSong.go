@@ -111,7 +111,7 @@ func ListNewSongs(db *sql.DB) gin.HandlerFunc {
 		// Keep 여부 조회
 		go func() {
 			defer wg.Done()
-			keepLists, err := models.KeepLists(qm.Where("member_id = ?", memberId)).All(c, db)
+			keepLists, err := models.KeepLists(qm.Where("member_id = ? AND deleted_at IS NULL", memberId)).All(c, db)
 			if err != nil {
 				errChan <- err
 				return
@@ -123,8 +123,9 @@ func ListNewSongs(db *sql.DB) gin.HandlerFunc {
 			}
 
 			keepSongs, err := models.KeepSongs(
-				qm.WhereIn("keep_list_id = ?", keepListIDs...),
+				qm.WhereIn("keep_list_id IN ?", keepListIDs...),
 				qm.AndIn("song_info_id IN ?", songInfoIDs...),
+				qm.And("deleted_at IS NULL"),
 			).All(c, db)
 			if err != nil {
 				errChan <- err

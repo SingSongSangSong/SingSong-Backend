@@ -104,16 +104,7 @@ func RefreshRecommendation(db *sql.DB, redisClient *redis.Client) gin.HandlerFun
 			return
 		}
 
-		// KeepLists에서 member_id에 해당하는 KeepList 가져오기
-		one, err := models.KeepLists(qm.Where("member_id = ?", memberId)).One(c.Request.Context(), db)
-		if err != nil {
-			pkg.SendToSentryWithStack(c, err)
-			pkg.BaseResponse(c, http.StatusInternalServerError, "error keep list - "+err.Error(), nil)
-			return
-		}
-
-		// 모든 KeepSongs 가져오기
-		keepSongs, err := models.KeepSongs(qm.Where("keep_list_id = ?", one.KeepListID), qm.And("deleted_at IS NULL")).All(c.Request.Context(), db)
+		isKeepMap, err := keptSongSet(c.Request.Context(), db, memberId)
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error keep song id- "+err.Error(), nil)
@@ -154,11 +145,6 @@ func RefreshRecommendation(db *sql.DB, redisClient *redis.Client) gin.HandlerFun
 		songInfoMap := make(map[int64]*models.SongInfo)
 		commentsMap := make(map[int64]int)
 		keepMap := make(map[int64]int)
-		isKeepMap := make(map[int64]bool)
-
-		for _, keepSong := range keepSongs {
-			isKeepMap[keepSong.SongInfoID] = true
-		}
 
 		for _, song := range all {
 			songInfoMap[song.SongInfoID] = song

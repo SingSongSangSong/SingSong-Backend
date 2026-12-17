@@ -71,8 +71,7 @@ func AddSongsToKeep(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// Playlist 정보 가져오기
-		m := models.KeepLists(qm.Where("member_id = ?", memberId))
-		playlistRow, errors := m.One(c.Request.Context(), db)
+		keepListID, errors := defaultKeepList(c.Request.Context(), db, memberId.(int64))
 		if errors != nil {
 			pkg.SendToSentryWithStack(c, errors)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+errors.Error(), nil)
@@ -89,14 +88,14 @@ func AddSongsToKeep(db *sql.DB) gin.HandlerFunc {
 			}
 
 			// 기존에 같은 keepId와 songTempId가 있는지 확인
-			existsQuery := models.KeepSongs(qm.Where("keep_list_id = ? AND song_info_id = ? AND deleted_at IS NULL", playlistRow.KeepListID, row.SongInfoID))
+			existsQuery := models.KeepSongs(qm.Where("keep_list_id = ? AND song_info_id = ? AND deleted_at IS NULL", keepListID, row.SongInfoID))
 			existingRow, err := existsQuery.One(c.Request.Context(), db)
 			if err == nil && existingRow != nil {
 				// 이미 존재하면 추가하지 않고 계속 진행
 				continue
 			}
 
-			keepSong := models.KeepSong{KeepListID: playlistRow.KeepListID, SongInfoID: row.SongInfoID, SongNumber: row.SongNumber}
+			keepSong := models.KeepSong{KeepListID: keepListID, SongInfoID: row.SongInfoID, SongNumber: row.SongNumber}
 			err = keepSong.Insert(c.Request.Context(), db, boil.Infer())
 			if err != nil {
 				pkg.SendToSentryWithStack(c, err)
@@ -113,7 +112,7 @@ func AddSongsToKeep(db *sql.DB) gin.HandlerFunc {
 			logMemberAction(db, memberId, "KEEP", 2, songInfoIdsStr...)
 		}(db, memberId, playlistRequest.SongInfoIds)
 
-		result := models.KeepSongs(qm.Where("keep_list_id = ? AND deleted_at IS NULL", playlistRow.KeepListID))
+		result := models.KeepSongs(qm.Where("keep_list_id = ? AND deleted_at IS NULL", keepListID))
 		all, err2 := result.All(c.Request.Context(), db)
 		if err2 != nil {
 			pkg.SendToSentryWithStack(c, err2)
@@ -182,8 +181,7 @@ func DeleteSongsFromKeep(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// Playlist정보 가져오기
-		m := models.KeepLists(qm.Where("member_id = ?", memberId))
-		playlistInfo, errors := m.One(c.Request.Context(), db)
+		keepListID, errors := defaultKeepList(c.Request.Context(), db, memberId.(int64))
 		if errors != nil {
 			pkg.SendToSentryWithStack(c, errors)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+errors.Error(), nil)
@@ -193,7 +191,7 @@ func DeleteSongsFromKeep(db *sql.DB) gin.HandlerFunc {
 		// 노래 삭제
 		for _, songInfoId := range songDeleteFromPlaylistRequest.SongInfoIds {
 			_, err := models.KeepSongs(
-				qm.Where("keep_list_id = ? AND song_info_id = ? AND deleted_at IS NULL", playlistInfo.KeepListID, songInfoId),
+				qm.Where("keep_list_id = ? AND song_info_id = ? AND deleted_at IS NULL", keepListID, songInfoId),
 			).UpdateAll(c.Request.Context(), db, models.M{"deleted_at": null.TimeFrom(time.Now())})
 			if err != nil {
 				pkg.SendToSentryWithStack(c, err)
@@ -202,7 +200,7 @@ func DeleteSongsFromKeep(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// 응답에 keep 목록 넣기
-		all, errors := models.KeepSongs(qm.Where("keep_list_id = ? AND deleted_at IS NULL", playlistInfo.KeepListID)).All(c.Request.Context(), db)
+		all, errors := models.KeepSongs(qm.Where("keep_list_id = ? AND deleted_at IS NULL", keepListID)).All(c.Request.Context(), db)
 		if errors != nil {
 			pkg.SendToSentryWithStack(c, errors)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+errors.Error(), nil)
@@ -258,15 +256,14 @@ func GetSongsFromKeep(db *sql.DB) gin.HandlerFunc {
 		}
 
 		// Playlist정보 가져오기
-		m := models.KeepLists(qm.Where("member_id = ?", memberId))
-		playlistInfo, errors := m.One(c.Request.Context(), db)
+		keepListID, errors := defaultKeepList(c.Request.Context(), db, memberId.(int64))
 		if errors != nil {
 			pkg.SendToSentryWithStack(c, errors)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+errors.Error(), nil)
 			return
 		}
 
-		result := models.KeepSongs(qm.Where("keep_list_id = ? AND deleted_at IS NULL", playlistInfo.KeepListID))
+		result := models.KeepSongs(qm.Where("keep_list_id = ? AND deleted_at IS NULL", keepListID))
 		all, err2 := result.All(c.Request.Context(), db)
 		if err2 != nil {
 			pkg.SendToSentryWithStack(c, err2)

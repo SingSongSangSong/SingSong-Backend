@@ -43,6 +43,7 @@ type songInfoResponse struct {
 	TJYoutubeLink     string   `json:"tjYoutubeLink"`
 	LyricsVideoID     string   `json:"lyricsVideoId"`
 	TJVideoID         string   `json:"tjVideoId"`
+	IsSungToday       bool     `json:"isSungToday"`
 }
 
 // GetSongInfo godoc
@@ -78,7 +79,7 @@ func GetSongInfo(db *sql.DB) gin.HandlerFunc {
 		}
 
 		//유저의 keep 여부 조회
-		all, err := models.KeepLists(qm.Where("member_id = ?", memberId)).All(c.Request.Context(), db)
+		all, err := models.KeepLists(qm.Where("member_id = ? AND deleted_at IS NULL", memberId)).All(c.Request.Context(), db)
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
@@ -113,6 +114,15 @@ func GetSongInfo(db *sql.DB) gin.HandlerFunc {
 			return
 		}
 
+		sung, err := sungToday(c.Request.Context(), db, c.GetInt64("memberId"))
+		if err != nil { // old app versions depend on this endpoint: report, don't fail
+			pkg.SendToSentryWithStack(c, err)
+		}
+		isSungToday := false
+		for _, id := range sung {
+			isSungToday = isSungToday || id == one.SongInfoID
+		}
+
 		response := songInfoResponse{
 			SongNumber:        one.SongNumber,
 			SongName:          one.SongName,
@@ -132,6 +142,7 @@ func GetSongInfo(db *sql.DB) gin.HandlerFunc {
 			TJYoutubeLink:     one.TJYoutubeLink.String,
 			LyricsVideoID:     ExtractVideoID(one.LyricsVideoLink.String),
 			TJVideoID:         ExtractVideoID(one.TJYoutubeLink.String),
+			IsSungToday:       isSungToday,
 		}
 
 		// 비동기적으로 member_action 저장
