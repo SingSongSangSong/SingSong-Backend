@@ -153,3 +153,13 @@ func TestKeepListRecommend(t *testing.T) {
 }
 
 func itoa(i int64) string { b, _ := json.Marshal(i); return string(b) }
+
+func TestExploreTasteNoMatchStillFillsNext(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	m := addTestMember(t, db)
+	addSongs(t, db, 30) // none tagged ballads
+	_, err := db.Exec(`insert into member_preference (member_id, tags) values ($1, '{ballads}')`, m)
+	require.NoError(t, err)
+	_, d := callExplore(t, Explore(db, airec.Deps{DB: db}), m, nil)
+	assert.NotEmpty(t, d["next"])
+}

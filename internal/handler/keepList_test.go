@@ -292,3 +292,29 @@ func TestKeepListSongsMultiList(t *testing.T) {
 	set, _ = keptSongSet(context.Background(), db, m)
 	assert.False(t, set[s1])
 }
+
+func TestListNewSongsTwoKeepLists(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	m := addTestMember(t, db)
+	s := addTestSong(t, db, 1)
+	addKeepList(t, db, m, "A")
+	b := addKeepList(t, db, m, "B")
+	addKeepSongRow(t, db, b, s)
+	code, data := callKeep(t, ListNewSongs(db), m, "GET", "/songs/new", "")
+	require.Equal(t, http.StatusOK, code)
+	songs := data["songs"].([]any)
+	require.Len(t, songs, 1)
+	assert.Equal(t, true, songs[0].(map[string]any)["isKeep"])
+}
+
+func TestCreateKeepListFirstCreatesDefault(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	m := addTestMember(t, db)
+	code, _ := callKeep(t, CreateKeepList(db), m, "POST", "/keep-lists", `{"name":"회식"}`)
+	require.Equal(t, http.StatusOK, code)
+	items := listItems(t, db, m)
+	require.Len(t, items, 2)
+	assert.Equal(t, true, items[0]["isDefault"])
+	assert.NotEqual(t, "회식", items[0]["name"])
+	assert.Equal(t, "회식", items[1]["name"])
+}

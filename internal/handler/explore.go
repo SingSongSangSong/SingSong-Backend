@@ -115,6 +115,9 @@ func exploreNext(ctx context.Context, db *sql.DB, deps airec.Deps, u airec.User,
 					ranked = append(ranked, s)
 				}
 			}
+			if len(ranked) == 0 { // tags matched nothing: next must never be empty
+				ranked, err = airec.SimilarToSet(ctx, deps, u, nil, sungIDs, 20)
+			}
 		}
 	} else {
 		kind = "popular"
@@ -210,9 +213,9 @@ func Explore(db *sql.DB, deps airec.Deps) gin.HandlerFunc {
 		}
 		resp := exploreResponse{SungToday: sungSongs, SeedKind: kind, Next: next, KeepLists: []exploreKeepRow{}}
 		for i, l := range lists {
-			if listErrs[i] != nil {
-				fail(listErrs[i])
-				return
+			if listErrs[i] != nil { // one secondary row must not fail the page: report it, drop the row
+				pkg.SendToSentryWithStack(c, listErrs[i])
+				continue
 			}
 			if len(listSongs[i]) > 0 {
 				resp.KeepLists = append(resp.KeepLists, exploreKeepRow{KeepListID: l.id, Name: l.name, Songs: listSongs[i]})

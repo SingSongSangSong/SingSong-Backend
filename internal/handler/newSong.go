@@ -123,7 +123,7 @@ func ListNewSongs(db *sql.DB) gin.HandlerFunc {
 			}
 
 			keepSongs, err := models.KeepSongs(
-				qm.WhereIn("keep_list_id = ?", keepListIDs...),
+				qm.WhereIn("keep_list_id IN ?", keepListIDs...),
 				qm.AndIn("song_info_id IN ?", songInfoIDs...),
 				qm.And("deleted_at IS NULL"),
 			).All(c, db)

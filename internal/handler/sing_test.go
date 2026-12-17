@@ -98,3 +98,12 @@ func TestSongInfoIsSungToday(t *testing.T) {
 	_, data = callSong(t, GetSongInfo(db), m, "GET", s)
 	assert.Equal(t, true, data["isSungToday"])
 }
+
+func TestSingDeletedSong404(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	m, s := addTestMember(t, db), addTestSong(t, db, 1)
+	_, err := db.Exec(`update song_info set deleted_at = now() where song_info_id = $1`, s)
+	require.NoError(t, err)
+	code, _ := callSong(t, SingSong(db), m, "POST", s)
+	assert.Equal(t, http.StatusNotFound, code)
+}

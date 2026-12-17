@@ -141,6 +141,10 @@ func CreateKeepList(db *sql.DB) gin.HandlerFunc {
 			return
 		}
 		memberID := c.GetInt64("memberId")
+		if _, err := defaultKeepList(c.Request.Context(), db, memberID); err != nil { // the user's list must not become the default
+			keepListFail(c, err)
+			return
+		}
 		var id int64
 		// One statement so the 30-list cap is checked where the row is inserted.
 		err := db.QueryRowContext(c.Request.Context(), `insert into keep_list (member_id, keep_name)

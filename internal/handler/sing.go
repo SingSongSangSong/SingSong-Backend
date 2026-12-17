@@ -41,7 +41,7 @@ func SingSong(db *sql.DB) gin.HandlerFunc {
 			return
 		}
 		var exists bool
-		if err := db.QueryRowContext(c.Request.Context(), `select exists(select 1 from song_info where song_info_id = $1)`, songID).Scan(&exists); err != nil {
+		if err := db.QueryRowContext(c.Request.Context(), `select exists(select 1 from song_info where song_info_id = $1 and deleted_at is null)`, songID).Scan(&exists); err != nil {
 			keepListFail(c, err)
 			return
 		}
@@ -49,6 +49,7 @@ func SingSong(db *sql.DB) gin.HandlerFunc {
 			pkg.BaseResponse(c, http.StatusNotFound, "error - no song", nil)
 			return
 		}
+		// shortcut: not-exists + insert is not atomic, so a simultaneous double tap can write 2 rows; the app guards in-flight taps, upgrade to an advisory lock if it shows up.
 		_, err = db.ExecContext(c.Request.Context(), `insert into member_action (member_id, gender, birthyear, song_info_id, action_type, action_score)
 			select m.member_id, m.gender, m.birthyear, $2, 'SING', 3 from member m where m.member_id = $1
 			and not exists (select 1 from member_action a where a.member_id = $1 and a.song_info_id = $2
