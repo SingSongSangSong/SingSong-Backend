@@ -19,7 +19,8 @@ func addSongs(t *testing.T, db *sql.DB, n int) []int64 {
 	ids := make([]int64, n)
 	for i := range ids {
 		ids[i] = addTestSong(t, db, i+1)
-		_, err := db.Exec(`update song_info set artist_name = $1 where song_info_id = $2`, fmt.Sprintf("가수%d", i), ids[i]) // artist cap needs distinct artists
+		// distinct artists for the artist cap; 남성 because memberCtx is a MALE member and the sing-gender filter drops unknown
+		_, err := db.Exec(`update song_info set artist_name = $1, artist_gender = '남성' where song_info_id = $2`, fmt.Sprintf("가수%d", i), ids[i])
 		require.NoError(t, err)
 	}
 	return ids
@@ -54,10 +55,14 @@ func TestExploreNewMemberPopular(t *testing.T) {
 	db := pkg.NewTestPG(t)
 	m := addTestMember(t, db)
 	addSongs(t, db, 30)
+	female := addTestSong(t, db, 99)
+	_, err := db.Exec(`update song_info set artist_name = '여가수', artist_gender = '여성', melon_likes = 1e9 where song_info_id = $1`, female)
+	require.NoError(t, err)
 	code, d := callExplore(t, Explore(db, airec.Deps{DB: db}), m, nil)
 	require.Equal(t, http.StatusOK, code)
 	assert.Equal(t, "popular", d["seedKind"])
 	assert.Len(t, d["next"], 20)
+	assert.False(t, songIDs(d["next"])[female], "MALE member's sing gender filters out a female singer")
 	assert.Equal(t, []any{}, d["sungToday"])
 	assert.Equal(t, []any{}, d["keepLists"])
 }
@@ -93,7 +98,7 @@ func TestExploreTasteSeeds(t *testing.T) {
 	db := pkg.NewTestPG(t)
 	m := addTestMember(t, db)
 	for i := 1; i <= 25; i++ {
-		_, err := db.Exec(`insert into song_info (song_name, artist_name, genre, tj_score, song_number, ballads) values ($1,$2,'발라드',$3,$4,true)`,
+		_, err := db.Exec(`insert into song_info (song_name, artist_name, artist_gender, genre, tj_score, song_number, ballads) values ($1,$2,'남성','발라드',$3,$4,true)`,
 			"곡"+string(rune('A'+i)), "가수"+string(rune('A'+i)), float64(i), 5000+i)
 		require.NoError(t, err)
 	}

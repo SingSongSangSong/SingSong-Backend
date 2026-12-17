@@ -11,6 +11,15 @@ import (
 // topped up by the seeds' most common genre/tag/gender, then by popular songs.
 // Seeds, exclude and other numbers of a seed are never returned.
 func SimilarToSet(ctx context.Context, d Deps, u User, seeds, exclude []int64, n int) ([]Scored, error) {
+	// The member's sing gender (chosen, else account gender) filters every song, like RecommendTags.
+	var pref Pref
+	if u.MemberID > 0 {
+		var err error
+		if pref, _, err = LoadPref(ctx, d.DB, u.MemberID); err != nil {
+			return nil, err
+		}
+	}
+	sg := pref.EffectiveSingGender(u.Gender)
 	skip := map[string]bool{}
 	p := pool{}
 	fills := []Query{{}} // popular order; with seeds the seeds' own conditions come first
@@ -69,12 +78,13 @@ func SimilarToSet(ctx context.Context, d Deps, u User, seeds, exclude []int64, n
 	for i := 0; ; i++ {
 		var out []Scored
 		if len(p) > 0 {
-			// shortcut: Pref.SingGender 필터 없음 — ㉯ 서버 PR 머지 뒤 rebase해서 scorePool이 돌려준 pref로 거른다
 			scored, _, err := scorePool(ctx, d, u, q, p)
 			if err != nil {
 				return nil, err
 			}
-			scored = slices.DeleteFunc(scored, func(s Scored) bool { return skip[DedupeKey(s.Title, s.Artist)] })
+			scored = slices.DeleteFunc(scored, func(s Scored) bool {
+				return skip[DedupeKey(s.Title, s.Artist)] || !SingGenderOK(sg, s.Gender)
+			})
 			out = Select(scored, n, d.Rand, nil)
 		}
 		if len(out) >= n || i == len(fills) {
@@ -83,6 +93,7 @@ func SimilarToSet(ctx context.Context, d Deps, u User, seeds, exclude []int64, n
 		if i == 0 {
 			q = fills[0]
 		}
+		fills[i].SingGender = sg
 		if err := addConditionCandidates(ctx, d.DB, p, fills[i]); err != nil {
 			return nil, err
 		}
