@@ -107,6 +107,12 @@ func SetupRouter(db *sql.DB, rdb *redis.Client, firebaseApp *firebase.App) *gin.
 		quiz.POST("/today/questions/:no/answer", handler.QuizAnswer(db, time.Now))
 		quiz.GET("/today/ranking", handler.QuizRanking(db, time.Now))
 	}
+	worldcup := r.Group("/api/v1/worldcup", middleware.AuthMiddleware(db))
+	{
+		worldcup.GET("/themes", handler.WorldcupThemes(db))
+		worldcup.POST("/plays/:id/finish", handler.WorldcupFinish(db, time.Now))
+		worldcup.POST("/:theme/start", handler.WorldcupStart(db))
+	}
 
 	recommendV2 := r.Group("/api/v2/recommend")
 	{
