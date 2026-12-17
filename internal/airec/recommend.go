@@ -207,7 +207,7 @@ func RecommendTags(ctx context.Context, d Deps, u User, tags []string) (Result, 
 			for len(lists[i]) > 0 && len(out) < 20 {
 				s := lists[i][0]
 				lists[i] = lists[i][1:]
-				k := dedupeKey(s.Title, s.Artist)
+				k := DedupeKey(s.Title, s.Artist)
 				if seen[k] || perArtist[s.Artist] >= 3 {
 					continue
 				}
