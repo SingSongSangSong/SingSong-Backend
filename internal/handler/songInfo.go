@@ -43,6 +43,7 @@ type songInfoResponse struct {
 	TJYoutubeLink     string   `json:"tjYoutubeLink"`
 	LyricsVideoID     string   `json:"lyricsVideoId"`
 	TJVideoID         string   `json:"tjVideoId"`
+	IsSungToday       bool     `json:"isSungToday"`
 }
 
 // GetSongInfo godoc
@@ -113,6 +114,17 @@ func GetSongInfo(db *sql.DB) gin.HandlerFunc {
 			return
 		}
 
+		sung, err := sungToday(c.Request.Context(), db, c.GetInt64("memberId"))
+		if err != nil {
+			pkg.SendToSentryWithStack(c, err)
+			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
+			return
+		}
+		isSungToday := false
+		for _, id := range sung {
+			isSungToday = isSungToday || id == one.SongInfoID
+		}
+
 		response := songInfoResponse{
 			SongNumber:        one.SongNumber,
 			SongName:          one.SongName,
@@ -132,6 +144,7 @@ func GetSongInfo(db *sql.DB) gin.HandlerFunc {
 			TJYoutubeLink:     one.TJYoutubeLink.String,
 			LyricsVideoID:     ExtractVideoID(one.LyricsVideoLink.String),
 			TJVideoID:         ExtractVideoID(one.TJYoutubeLink.String),
+			IsSungToday:       isSungToday,
 		}
 
 		// 비동기적으로 member_action 저장

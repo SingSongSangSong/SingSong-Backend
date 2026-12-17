@@ -173,7 +173,7 @@ func RenameKeepList(db *sql.DB) gin.HandlerFunc {
 		if !ok {
 			return
 		}
-		if _, err := db.ExecContext(c.Request.Context(), `update keep_list set keep_name = $1 where keep_list_id = $2`, name, id); err != nil {
+		if _, err := db.ExecContext(c.Request.Context(), `update keep_list set keep_name = $1 where keep_list_id = $2 and deleted_at is null`, name, id); err != nil {
 			keepListFail(c, err)
 			return
 		}

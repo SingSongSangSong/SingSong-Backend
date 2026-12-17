@@ -163,7 +163,6 @@ func SetupRouter(db *sql.DB, rdb *redis.Client, firebaseApp *firebase.App) *gin.
 		keepV2.GET("", middleware.AuthMiddleware(db), handler.GetSongsFromPlaylistV2(db))
 	}
 
-	// 노래 상세
 	keepLists := r.Group("/api/v1/keep-lists")
 	{
 		keepLists.GET("", middleware.AuthMiddleware(db), handler.ListKeepLists(db))
@@ -175,10 +174,13 @@ func SetupRouter(db *sql.DB, rdb *redis.Client, firebaseApp *firebase.App) *gin.
 		keepLists.DELETE("/:keepListId/songs", middleware.AuthMiddleware(db), handler.RemoveKeepListSongs(db))
 	}
 
+	// 노래 상세
 	songs := r.Group("/api/v1/songs")
 	{
 		songs.GET("/:songId/keep-lists", middleware.AuthMiddleware(db), handler.SongKeepLists(db))
 		songs.GET("/:songId", middleware.AuthMiddleware(db), handler.GetSongInfo(db))
+		songs.POST("/:songId/sing", middleware.AuthMiddleware(db), handler.SingSong(db))
+		songs.DELETE("/:songId/sing", middleware.AuthMiddleware(db), handler.UnsingSong(db))
 		songs.GET("/:songId/reviews", middleware.AuthMiddleware(db), handler.GetSongReview(db))
 		songs.PUT("/:songId/reviews", middleware.AuthMiddleware(db), handler.PutSongReview(db))
 		songs.DELETE("/:songId/reviews", middleware.AuthMiddleware(db), handler.DeleteSongReview(db))
