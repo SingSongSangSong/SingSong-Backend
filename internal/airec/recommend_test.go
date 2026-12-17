@@ -588,3 +588,52 @@ func TestPersonalVectorAnonymous(t *testing.T) {
 	}
 	assert.True(t, found)
 }
+
+// "빅뱅 좋아하는데 빅뱅은 아닌 비슷한 분위기": Gemini answer is fixed, and puts 빅뱅 in artists too (worst case).
+func TestRecommendLikeButNotArtist(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	for i := 0; i < 20; i++ {
+		id := addSong(t, db, tsong{name: fmt.Sprintf("빅뱅곡%d", i), artist: "빅뱅", genre: "댄스", gender: "남성", tj: float64(50 + i)})
+		addEmb(t, db, id, axisVec(0, 1, 0.05))
+	}
+	for i := 0; i < 15; i++ {
+		id := addSong(t, db, tsong{name: fmt.Sprintf("비슷곡%d", i), artist: fmt.Sprintf("비슷가수%d", i), genre: "댄스", gender: "남성", tj: 5})
+		addEmb(t, db, id, axisVec(0, 1, 0.2))
+		id = addSong(t, db, tsong{name: fmt.Sprintf("먼곡%d", i), artist: fmt.Sprintf("먼가수%d", i), genre: "발라드", gender: "여성", tj: 30})
+		addEmb(t, db, id, axisVec(2, 3, 0))
+	}
+	g, stop := fakeGemini(`{"artists":["빅뱅"],"like_artists":["빅뱅"],"exclude_artists":["빅뱅"]}`, 0)
+	defer stop()
+	res, err := Recommend(context.Background(), deps(db, g), User{}, "빅뱅 좋아하는데 빅뱅은 아닌 비슷한 분위기")
+	require.NoError(t, err)
+	require.GreaterOrEqual(t, len(res.Songs), 10)
+	for _, s := range res.Songs {
+		assert.NotEqual(t, "빅뱅", s.Artist)
+	}
+	for _, s := range res.Songs[:5] {
+		assert.True(t, strings.HasPrefix(s.Artist, "비슷가수"), "top 5: %v", titlesOf(res))
+		assert.Contains(t, s.Reasons, "빅뱅과 비슷")
+	}
+}
+
+func TestRecommendLikeArtistWithoutEmbeddings(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	for i := 0; i < 10; i++ {
+		addSong(t, db, tsong{name: fmt.Sprintf("빅뱅곡%d", i), artist: "빅뱅", genre: "댄스, 국내드라마", gender: "남성", tj: 100})
+		addSong(t, db, tsong{name: fmt.Sprintf("댄스곡%d", i), artist: fmt.Sprintf("댄스남%d", i), genre: "댄스", gender: "남성", tj: float64(1 + i)})
+	}
+	for i := 0; i < 15; i++ {
+		addSong(t, db, tsong{name: fmt.Sprintf("발라드곡%d", i), artist: fmt.Sprintf("발라드여%d", i), genre: "발라드", gender: "여성", tj: float64(50 + i)})
+	}
+	g, stop := fakeGemini(`{"like_artists":["빅뱅"],"exclude_artists":["빅뱅"]}`, 0)
+	defer stop()
+	res, err := Recommend(context.Background(), deps(db, g), User{}, "빅뱅 말고 빅뱅 같은 노래")
+	require.NoError(t, err)
+	require.GreaterOrEqual(t, len(res.Songs), 5)
+	for _, s := range res.Songs {
+		assert.NotEqual(t, "빅뱅", s.Artist)
+	}
+	for _, s := range res.Songs[:5] {
+		assert.True(t, s.Genre == "댄스" && s.Gender == "남성", "top 5: %v", titlesOf(res))
+	}
+}

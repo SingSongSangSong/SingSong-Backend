@@ -50,7 +50,7 @@ func TestParseCachedFallsBackOn429(t *testing.T) {
 	if path != "fallback" || q.Difficulty != "easy" {
 		t.Fatalf("path=%s %+v", path, q)
 	}
-	if keys, _ := rdb.Keys(context.Background(), "airec:q:*").Result(); len(keys) != 0 {
+	if keys, _ := rdb.Keys(context.Background(), "airec:q2:*").Result(); len(keys) != 0 {
 		t.Fatalf("cached: %v", keys)
 	}
 }
@@ -112,5 +112,31 @@ func TestParseCachedResolvesGeminiArtists(t *testing.T) {
 	q, path := ParseCached(context.Background(), nil, g, db, testVocab, "미스터 칠드런")
 	if path != "gemini" || !reflect.DeepEqual(q.Artists, []string{"Mr.Children"}) {
 		t.Fatalf("path=%s %+v", path, q)
+	}
+}
+
+func TestParseCachedLikeAndExcludeArtists(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	mustExec(t, db, `insert into song_info (song_name, artist_name, song_number) values ('s','BIGBANG',1)`)
+	g, srv := newTestGemini(func(w http.ResponseWriter, r *http.Request) {
+		geminiReply(w, `{"artists":["bigbang"],"like_artists":["bigbang"],"exclude_artists":["bigbang"]}`)
+	})
+	defer srv.Close()
+	q, _ := ParseCached(context.Background(), nil, g, db, testVocab, "빅뱅 좋아하는데 빅뱅은 아닌 비슷한 분위기")
+	if len(q.Artists) != 0 || !reflect.DeepEqual(q.LikeArtists, []string{"BIGBANG"}) || !reflect.DeepEqual(q.ExcludeArtists, []string{"bigbang", "BIGBANG"}) {
+		t.Fatalf("%+v", q)
+	}
+	if !q.HasConditions() {
+		t.Fatal("like/exclude are conditions")
+	}
+}
+
+func TestParseCachedKeyVersion(t *testing.T) {
+	rdb := pkg.NewTestRedis(t)
+	g, srv := newTestGemini(func(w http.ResponseWriter, r *http.Request) { geminiReply(w, `{"exclude_artists":["x"]}`) })
+	defer srv.Close()
+	ParseCached(context.Background(), rdb, g, nil, testVocab, "x 말고")
+	if keys, _ := rdb.Keys(context.Background(), "airec:q2:*").Result(); len(keys) != 1 {
+		t.Fatalf("keys=%v", keys)
 	}
 }

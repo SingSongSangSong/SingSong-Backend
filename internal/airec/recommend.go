@@ -114,6 +114,9 @@ func Recommend(ctx context.Context, d Deps, u User, text string) (Result, error)
 	wg.Wait()
 
 	p := pool{}
+	if err := addLikeArtistCandidates(ctx, d.DB, p, &q); err != nil {
+		return Result{}, err
+	}
 	if err := addConditionCandidates(ctx, d.DB, p, q); err != nil {
 		return Result{}, err
 	}
@@ -129,6 +132,7 @@ func Recommend(ctx context.Context, d Deps, u User, text string) (Result, error)
 	if err != nil {
 		return Result{}, err
 	}
+	scored = slices.DeleteFunc(scored, func(s Scored) bool { return excluded(q, s.Artist) })
 	var uncapped []string // "similar to <song>" queries keep the cap even when an artist is named
 	if len(q.Songs) == 0 {
 		uncapped = q.Artists
@@ -232,4 +236,10 @@ func RecommendTags(ctx context.Context, d Deps, u User, tags []string) (Result, 
 		}
 	}
 	return Result{Songs: out}, nil
+}
+
+// excluded matches case-insensitively and inside collaborations ("빅뱅" drops "G-DRAGON, 빅뱅" too).
+func excluded(q Query, artist string) bool {
+	a := strings.ToLower(artist)
+	return slices.ContainsFunc(q.ExcludeArtists, func(x string) bool { return x != "" && strings.Contains(a, strings.ToLower(x)) })
 }

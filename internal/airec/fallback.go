@@ -14,6 +14,9 @@ var (
 	year4 = regexp.MustCompile(`(\d{4})년대`)
 	year2 = regexp.MustCompile(`(?:^|\D)(\d{2})년대`)
 	fill  = []string{"노래", "추천", "해줘", "해주세요", "같은", "비슷한", "좀", "곡", "가수"}
+	// a negation after the artist's name turns "X 노래" into "not X"; a likeness word also makes X the reference.
+	negation = regexp.MustCompile(`말고|빼고|제외|아닌|아니고`)
+	likeness = regexp.MustCompile(`비슷|같은|스타일|느낌|분위기|처럼`)
 )
 
 type kw struct {
@@ -144,6 +147,13 @@ func ParseFallback(ctx context.Context, db *sql.DB, v Vocab, text string) Query 
 				artist, exact = name, true
 				q.Artists = []string{name}
 			}
+		}
+	}
+	low := strings.ToLower(rest)
+	if i := strings.Index(low, strings.ToLower(artist)); artist != "" && i >= 0 && negation.MatchString(low[i:]) {
+		q.Artists, q.ExcludeArtists = nil, []string{artist}
+		if likeness.MatchString(rest) {
+			q.LikeArtists = []string{artist}
 		}
 	}
 	for _, k := range keywords {

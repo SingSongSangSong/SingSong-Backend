@@ -177,6 +177,62 @@ func addSeedCandidates(ctx context.Context, db *sql.DB, p pool, q Query) error {
 	return nil
 }
 
+// addLikeArtistCandidates seeds with the mean vector of each liked artist's 10 most popular embedded songs.
+// An artist with no embedded song lends its most common genre and singer gender to q instead (only where q states none),
+// so it must run before addConditionCandidates.
+func addLikeArtistCandidates(ctx context.Context, db *sql.DB, p pool, q *Query) error {
+	for _, artist := range q.LikeArtists[:min(len(q.LikeArtists), 3)] {
+		var vec sql.NullString
+		if err := db.QueryRowContext(ctx, `select avg(e.embedding)::text from (select e.embedding from song_embedding e
+			join song_info s using (song_info_id) where s.artist_name = $1 and s.deleted_at is null
+			order by coalesce(s.tj_score,0) + s.popularity desc limit 10) e`, artist).Scan(&vec); err != nil {
+			return err
+		}
+		if !vec.Valid {
+			if err := likeArtistConditions(ctx, db, q, artist); err != nil {
+				return err
+			}
+			continue
+		}
+		var id int64
+		var sim float64
+		if err := scan(ctx, db, `select s.song_info_id, 1 - (e.embedding <=> $3::vector) from song_embedding e
+			join song_info s using (song_info_id) where s.deleted_at is null and s.artist_name <> all($4)`+mrLive+
+			` order by e.embedding <=> $3::vector limit `+strconv.Itoa(semLimit),
+			// non-nil slice: a NULL array would make "<> all" drop every row
+			[]any{q.WantMR, q.WantLive, vec.String, append([]string{}, q.ExcludeArtists...)}, func() []any { return []any{&id, &sim} }, func() {
+				c := p.get(id)
+				if sim > c.SeedSim {
+					c.SeedSim, c.SeedTitle = sim, artist
+				}
+			}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func likeArtistConditions(ctx context.Context, db *sql.DB, q *Query, artist string) error {
+	var genre, gender sql.NullString
+	err := db.QueryRowContext(ctx, `select
+		(select trim(split_part(genre, ',', 1)) from song_info where artist_name = $1 and deleted_at is null and coalesce(genre,'') <> ''
+			group by 1 order by count(*) desc limit 1),
+		(select artist_gender from song_info where artist_name = $1 and deleted_at is null and artist_gender = any($2)
+			group by 1 order by count(*) desc limit 1)`, artist, []string{genderName["male"], genderName["female"], genderName["mixed"]}).Scan(&genre, &gender)
+	if err != nil {
+		return err
+	}
+	if len(q.Genres) == 0 && genre.String != "" {
+		q.Genres = []string{genre.String}
+	}
+	for k, v := range genderName {
+		if q.Gender == "" && gender.String == v {
+			q.Gender = k
+		}
+	}
+	return nil
+}
+
 func tagSelect() string {
 	parts := make([]string, len(Tags))
 	for i, t := range Tags {

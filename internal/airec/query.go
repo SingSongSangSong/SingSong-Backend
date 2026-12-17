@@ -19,7 +19,9 @@ type SongRef struct{ Title, Artist string }
 type Query struct {
 	Songs                      []SongRef
 	Artists, Genres, Tags      []string
-	Gender                     string // male|female|mixed|""
+	ExcludeArtists             []string // "X 말고": every X song is dropped
+	LikeArtists                []string // "X 같은/X 분위기": X's songs seed similar songs, X is not wanted itself
+	Gender                     string   // male|female|mixed|""
 	YearFrom, YearTo           int
 	Country, Difficulty, Vocal string // difficulty easy|hard, vocal high|low
 	Popular, WantMR, WantLive  bool
@@ -28,7 +30,7 @@ type Query struct {
 }
 
 func (q Query) HasConditions() bool {
-	return len(q.Songs)+len(q.Artists)+len(q.Genres)+len(q.Tags) > 0 || q.Gender != "" ||
+	return len(q.Songs)+len(q.Artists)+len(q.ExcludeArtists)+len(q.LikeArtists)+len(q.Genres)+len(q.Tags) > 0 || q.Gender != "" ||
 		q.YearFrom != 0 || q.YearTo != 0 || q.Country != "" || q.Difficulty != "" || q.Vocal != "" ||
 		q.Popular || q.WantMR || q.WantLive
 }
@@ -99,7 +101,7 @@ func strs() map[string]any {
 var querySchema = map[string]any{"type": "OBJECT", "properties": map[string]any{
 	"songs": map[string]any{"type": "ARRAY", "items": map[string]any{"type": "OBJECT", "properties": map[string]any{
 		"title": str(), "artist": str()}}},
-	"artists": strs(), "genres": strs(), "tags": strs(),
+	"artists": strs(), "exclude_artists": strs(), "like_artists": strs(), "genres": strs(), "tags": strs(),
 	"gender": str(), "year_from": map[string]any{"type": "INTEGER"}, "year_to": map[string]any{"type": "INTEGER"},
 	"country": str(), "difficulty": str(), "vocal": str(),
 	"popular": map[string]any{"type": "BOOLEAN"}, "want_mr": map[string]any{"type": "BOOLEAN"}, "want_live": map[string]any{"type": "BOOLEAN"},
@@ -110,7 +112,10 @@ func ParseWithGemini(ctx context.Context, g *Gemini, v Vocab, text string) (Quer
 		"genres must come from: " + strings.Join(v.Genres, ", ") + ". countries must come from: " + strings.Join(v.Countries, ", ") +
 		". tags must come from: " + strings.Join(Tags, ", ") +
 		". gender is male, female or mixed (singer gender). difficulty is easy or hard. vocal is high or low. " +
-		"songs are specific titles with artist; artists are singer names."
+		"songs are specific titles with artist. artists are singers whose own songs are wanted. " +
+		"exclude_artists are singers to leave out (X 말고, X 빼고, X 제외, X 아닌). " +
+		"like_artists are singers used only as a reference for the vibe (X 같은, X 스타일, X 느낌, X 분위기, X랑 비슷한); do not also put them in artists. " +
+		"A singer can be in both like_artists and exclude_artists (X 좋아하는데 X 말고 비슷한)."
 	raw, err := g.GenerateJSON(ctx, sys, text, querySchema)
 	if err != nil {
 		return Query{}, err
@@ -118,6 +123,8 @@ func ParseWithGemini(ctx context.Context, g *Gemini, v Vocab, text string) (Quer
 	var r struct {
 		Songs                              []struct{ Title, Artist string }
 		Artists, Genres, Tags              []string
+		ExcludeArtists                     []string `json:"exclude_artists"`
+		LikeArtists                        []string `json:"like_artists"`
 		Gender, Country, Difficulty, Vocal string
 		YearFrom                           int `json:"year_from"`
 		YearTo                             int `json:"year_to"`
@@ -128,7 +135,7 @@ func ParseWithGemini(ctx context.Context, g *Gemini, v Vocab, text string) (Quer
 	if err := json.Unmarshal(raw, &r); err != nil {
 		return Query{}, err
 	}
-	q := Query{Artists: r.Artists, Popular: r.Popular, WantMR: r.WantMR, WantLive: r.WantLive, YearFrom: r.YearFrom, YearTo: r.YearTo}
+	q := Query{Artists: r.Artists, ExcludeArtists: r.ExcludeArtists, LikeArtists: r.LikeArtists, Popular: r.Popular, WantMR: r.WantMR, WantLive: r.WantLive, YearFrom: r.YearFrom, YearTo: r.YearTo}
 	for _, s := range r.Songs {
 		if s.Title != "" || s.Artist != "" {
 			q.Songs = append(q.Songs, SongRef{s.Title, s.Artist})
@@ -166,7 +173,7 @@ const parseTimeout = 4 * time.Second
 func ParseCached(ctx context.Context, rdb *redis.Client, g *Gemini, db *sql.DB, v Vocab, text string) (q Query, path string) {
 	text = Normalize(text)
 	sum := sha1.Sum([]byte(text))
-	key := "airec:q:" + hex.EncodeToString(sum[:])
+	key := "airec:q2:" + hex.EncodeToString(sum[:]) // q2: exclude/like artists; old entries would lack them
 	if rdb != nil {
 		if b, err := rdb.Get(ctx, key).Bytes(); err == nil && json.Unmarshal(b, &q) == nil {
 			return q, "cache"
@@ -177,7 +184,7 @@ func ParseCached(ctx context.Context, rdb *redis.Client, g *Gemini, db *sql.DB, 
 		gq, err := ParseWithGemini(gctx, g, v, text)
 		cancel()
 		if err == nil {
-			gq.Artists = resolveArtists(ctx, db, gq.Artists)
+			resolveQueryArtists(ctx, db, &gq)
 			if b, err := json.Marshal(gq); err == nil && rdb != nil {
 				rdb.Set(ctx, key, b, 24*time.Hour) // cache errors are ignored
 			}
@@ -186,4 +193,19 @@ func ParseCached(ctx context.Context, rdb *redis.Client, g *Gemini, db *sql.DB, 
 		log.Printf("airec gemini fallback: %v", err) // errors carry status/URL only, never the sentence or key
 	}
 	return ParseFallback(ctx, db, v, text), "fallback"
+}
+
+// resolveQueryArtists maps every artist list to DB names. Exclusions also keep Gemini's spelling, so a song filed
+// under the other spelling still drops; artists that are only a reference or excluded are not wanted themselves.
+func resolveQueryArtists(ctx context.Context, db *sql.DB, q *Query) {
+	q.Artists = resolveArtists(ctx, db, q.Artists)
+	q.LikeArtists = resolveArtists(ctx, db, q.LikeArtists)
+	for _, n := range resolveArtists(ctx, db, q.ExcludeArtists) {
+		if !slices.Contains(q.ExcludeArtists, n) {
+			q.ExcludeArtists = append(q.ExcludeArtists, n)
+		}
+	}
+	q.Artists = slices.DeleteFunc(q.Artists, func(a string) bool {
+		return slices.Contains(q.LikeArtists, a) || slices.Contains(q.ExcludeArtists, a)
+	})
 }
