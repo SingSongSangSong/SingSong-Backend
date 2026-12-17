@@ -173,7 +173,7 @@ const parseTimeout = 4 * time.Second
 func ParseCached(ctx context.Context, rdb *redis.Client, g *Gemini, db *sql.DB, v Vocab, text string) (q Query, path string) {
 	text = Normalize(text)
 	sum := sha1.Sum([]byte(text))
-	key := "airec:q2:" + hex.EncodeToString(sum[:]) // q2: exclude/like artists; old entries would lack them
+	key := "airec:q3:" + hex.EncodeToString(sum[:]) // q3: q2 entries cached a negated singer as like-only
 	if rdb != nil {
 		if b, err := rdb.Get(ctx, key).Bytes(); err == nil && json.Unmarshal(b, &q) == nil {
 			return q, "cache"
@@ -184,6 +184,7 @@ func ParseCached(ctx context.Context, rdb *redis.Client, g *Gemini, db *sql.DB, 
 		gq, err := ParseWithGemini(gctx, g, v, text)
 		cancel()
 		if err == nil {
+			addNegatedArtists(&gq, text)
 			resolveQueryArtists(ctx, db, &gq)
 			if b, err := json.Marshal(gq); err == nil && rdb != nil {
 				rdb.Set(ctx, key, b, 24*time.Hour) // cache errors are ignored
@@ -193,6 +194,18 @@ func ParseCached(ctx context.Context, rdb *redis.Client, g *Gemini, db *sql.DB, 
 		log.Printf("airec gemini fallback: %v", err) // errors carry status/URL only, never the sentence or key
 	}
 	return ParseFallback(ctx, db, v, text), "fallback"
+}
+
+// addNegatedArtists backs Gemini up with the fallback's rule: a singer it named that the sentence follows with 말고/아닌/빼고/제외
+// is excluded too (flash-lite sometimes leaves "빅뱅은 아닌" in like_artists only). Names absent from the sentence are skipped.
+func addNegatedArtists(q *Query, text string) {
+	low := strings.ToLower(text)
+	for _, a := range slices.Concat(q.Artists, q.LikeArtists) {
+		la := strings.ToLower(a)
+		if la != "" && strings.Contains(low, la) && !slices.Contains(q.ExcludeArtists, a) && negatedArtist(low, la) {
+			q.ExcludeArtists = append(q.ExcludeArtists, a)
+		}
+	}
 }
 
 // resolveQueryArtists maps every artist list to DB names. Exclusions also keep Gemini's spelling, so a song filed
