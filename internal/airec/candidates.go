@@ -73,6 +73,9 @@ func conditionQuery(ctx context.Context, db *sql.DB, p pool, q Query, allHard bo
 	if len(q.Artists) > 0 {
 		where += " and s.artist_name = any(" + arg(q.Artists) + ")"
 	}
+	if q.SingGender == "male" || q.SingGender == "female" { // same rule as SingGenderOK
+		where += " and s.artist_gender = any(" + arg([]string{genderName[q.SingGender], genderName["mixed"]}) + ")"
+	}
 	if allHard {
 		if g := genderName[q.Gender]; g != "" {
 			where += " and s.artist_gender = " + arg(g)

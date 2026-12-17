@@ -520,3 +520,44 @@ func TestRecommendTagsEmpty(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, res.Songs)
 }
+
+func TestRecommendTagsSingGender(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	n := 0
+	for _, g := range []struct {
+		gender string
+		count  int
+	}{{"남성", 10}, {"여성", 10}, {"혼성", 2}, {"", 3}, {"알 수 없음", 1}} {
+		for i := 0; i < g.count; i++ {
+			n++
+			id := addSong(t, db, tsong{name: fmt.Sprintf("곡%d", n), artist: fmt.Sprintf("가수%d", n), gender: g.gender, tj: float64(n), tags: []string{"ballads"}})
+			if g.gender == "" {
+				mustExec(t, db, `update song_info set artist_gender = null where song_info_id = $1`, id)
+			}
+		}
+	}
+	var mid int64
+	require.NoError(t, db.QueryRow(`insert into member (email, provider, gender, birthyear) values ('a@b.c', 'kakao', 'MALE', 1990) returning member_id`).Scan(&mid))
+	res, err := RecommendTags(context.Background(), deps(db, nil), User{MemberID: mid, Gender: "MALE"}, []string{"ballads"})
+	require.NoError(t, err)
+	assert.Len(t, res.Songs, 12)
+	for _, s := range res.Songs {
+		assert.Contains(t, []string{"남성", "혼성"}, s.Gender, s.Title)
+	}
+	// 고른 값이 토큰 성별보다 먼저
+	mustExec(t, db, `insert into member_preference (member_id, sing_gender) values ($1, 'female')`, mid)
+	res, err = RecommendTags(context.Background(), deps(db, nil), User{MemberID: mid, Gender: "MALE"}, []string{"ballads"})
+	require.NoError(t, err)
+	assert.Len(t, res.Songs, 12)
+	for _, s := range res.Songs {
+		assert.Contains(t, []string{"여성", "혼성"}, s.Gender, s.Title)
+	}
+	mustExec(t, db, `update member_preference set sing_gender = 'any' where member_id = $1`, mid)
+	res, err = RecommendTags(context.Background(), deps(db, nil), User{MemberID: mid, Gender: "MALE"}, []string{"ballads"})
+	require.NoError(t, err)
+	assert.Len(t, res.Songs, 20)
+	// 애플·게스트: 필터 없음
+	res, err = RecommendTags(context.Background(), deps(db, nil), User{}, []string{"ballads"})
+	require.NoError(t, err)
+	assert.Len(t, res.Songs, 20)
+}

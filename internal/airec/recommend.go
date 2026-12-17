@@ -176,10 +176,18 @@ func scorePool(ctx context.Context, d Deps, u User, q Query, p pool) ([]Scored, 
 }
 
 // RecommendTags ranks each tag's songs separately and deals them out in turn so every chosen tag shows up; never calls Gemini.
+// The member's sing gender (chosen, else account gender) filters every list.
 func RecommendTags(ctx context.Context, d Deps, u User, tags []string) (Result, error) {
+	var pref Pref
+	if u.MemberID > 0 && len(tags) > 0 {
+		var err error
+		if pref, _, err = LoadPref(ctx, d.DB, u.MemberID); err != nil {
+			return Result{}, err
+		}
+	}
 	lists := make([][]Scored, len(tags))
 	for i, tag := range tags {
-		q := Query{Tags: []string{tag}, Popular: true}
+		q := Query{Tags: []string{tag}, Popular: true, SingGender: pref.EffectiveSingGender(u.Gender)}
 		p := pool{}
 		if err := addConditionCandidates(ctx, d.DB, p, q); err != nil {
 			return Result{}, err

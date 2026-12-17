@@ -23,6 +23,8 @@ type Query struct {
 	YearFrom, YearTo           int
 	Country, Difficulty, Vocal string // difficulty easy|hard, vocal high|low
 	Popular, WantMR, WantLive  bool
+	// SingGender (male|female) is a filter only, never parsed, scored or relaxed: keeps that gender and 혼성, drops unknown.
+	SingGender string `json:"-"`
 }
 
 func (q Query) HasConditions() bool {
