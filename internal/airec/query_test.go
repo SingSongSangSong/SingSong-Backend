@@ -140,3 +140,17 @@ func TestParseCachedKeyVersion(t *testing.T) {
 		t.Fatalf("keys=%v", keys)
 	}
 }
+
+// prod files singers as "한글/English"; Gemini names one half.
+func TestParseCachedResolvesSlashNames(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	mustExec(t, db, `insert into song_info (song_name, artist_name, song_number) values ('거짓말','빅뱅/BIGBANG',1), ('좋은 날','아이유/IU',2)`)
+	g, srv := newTestGemini(func(w http.ResponseWriter, r *http.Request) {
+		geminiReply(w, `{"artists":["iu"],"like_artists":["빅뱅"],"exclude_artists":["빅뱅"]}`)
+	})
+	defer srv.Close()
+	q, _ := ParseCached(context.Background(), nil, g, db, testVocab, "빅뱅 말고 비슷한 거랑 아이유")
+	if !reflect.DeepEqual(q.LikeArtists, []string{"빅뱅/BIGBANG"}) || !reflect.DeepEqual(q.Artists, []string{"아이유/IU"}) {
+		t.Fatalf("%+v", q)
+	}
+}

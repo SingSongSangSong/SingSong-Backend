@@ -215,6 +215,11 @@ func resolveArtists(ctx context.Context, db *sql.DB, names []string) []string {
 	var out []string
 	for _, n := range names {
 		name, _, ok := lookupArtist(ctx, db, n)
+		if !ok && n != "" { // prod files singers as "빅뱅/BIGBANG" and trigrams miss Hangul: match one "/" part exactly
+			ok = db.QueryRowContext(ctx, `select artist_name from song_info where deleted_at is null
+				and exists (select 1 from unnest(string_to_array(lower(artist_name), '/')) p where trim(p) = lower($1))
+				order by coalesce(tj_score,0) + popularity desc limit 1`, n).Scan(&name) == nil
+		}
 		if ok && !slices.Contains(out, name) {
 			out = append(out, name)
 		}
