@@ -164,8 +164,20 @@ func SetupRouter(db *sql.DB, rdb *redis.Client, firebaseApp *firebase.App) *gin.
 	}
 
 	// 노래 상세
+	keepLists := r.Group("/api/v1/keep-lists")
+	{
+		keepLists.GET("", middleware.AuthMiddleware(db), handler.ListKeepLists(db))
+		keepLists.POST("", middleware.AuthMiddleware(db), handler.CreateKeepList(db))
+		keepLists.PATCH("/:keepListId", middleware.AuthMiddleware(db), handler.RenameKeepList(db))
+		keepLists.DELETE("/:keepListId", middleware.AuthMiddleware(db), handler.DeleteKeepList(db))
+		keepLists.GET("/:keepListId/songs", middleware.AuthMiddleware(db), handler.GetKeepListSongs(db))
+		keepLists.POST("/:keepListId/songs", middleware.AuthMiddleware(db), handler.AddKeepListSongs(db))
+		keepLists.DELETE("/:keepListId/songs", middleware.AuthMiddleware(db), handler.RemoveKeepListSongs(db))
+	}
+
 	songs := r.Group("/api/v1/songs")
 	{
+		songs.GET("/:songId/keep-lists", middleware.AuthMiddleware(db), handler.SongKeepLists(db))
 		songs.GET("/:songId", middleware.AuthMiddleware(db), handler.GetSongInfo(db))
 		songs.GET("/:songId/reviews", middleware.AuthMiddleware(db), handler.GetSongReview(db))
 		songs.PUT("/:songId/reviews", middleware.AuthMiddleware(db), handler.PutSongReview(db))
