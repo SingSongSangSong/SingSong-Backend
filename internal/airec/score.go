@@ -153,7 +153,8 @@ func reasons(q Query, c Candidate, pop, nTJ float64) []string {
 
 var bracketed = regexp.MustCompile(`[(\[{（][^)\]}）]*[)\]}）]`)
 
-func dedupeKey(title, artist string) string {
+// DedupeKey: same song = same key (case, spaces, symbols, bracketed parts ignored).
+func DedupeKey(title, artist string) string {
 	f := func(s string) string {
 		return strings.Map(func(r rune) rune {
 			if unicode.IsSpace(r) || unicode.IsPunct(r) || unicode.IsSymbol(r) {
@@ -182,7 +183,7 @@ func Select(scored []Scored, n int, rnd *rand.Rand, artists []string) []Scored {
 	named := max(3, (n+len(artists)-1)/max(len(artists), 1)) // named artists share the list
 	var out []Scored
 	for _, c := range s {
-		k := dedupeKey(c.Title, c.Artist)
+		k := DedupeKey(c.Title, c.Artist)
 		if len(out) >= n || seen[k] || perArtist[c.Artist] >= map[bool]int{true: named, false: 3}[slices.Contains(artists, c.Artist)] {
 			continue
 		}

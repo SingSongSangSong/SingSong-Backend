@@ -50,6 +50,8 @@ var smokeReqs = []smokeReq{
 	{method: "POST", path: "/api/v1/recommend/home", body: `{"tags":["잠깐! 쉬어가실게요~","두근두근 듀엣송"]}`, list: true, check: requireHomeFallback},
 	{method: "POST", path: "/api/v1/recommend/refresh", body: `{"tag":"비도오고 그래서.."}`, list: true},
 	{method: "GET", path: "/api/v1/recommend/sing-now", list: true},
+	{method: "GET", path: "/api/v1/quiz/today/ranking", want200: true},
+	{method: "GET", path: "/api/v1/worldcup/themes", list: true},
 	{method: "POST", path: "/api/v2/recommend/refresh", body: `{"tag":"발라드송","page":1}`},
 	{method: "GET", path: "/api/v2/recommend/recommendation/1", want200: true},
 	{method: "GET", path: "/api/v2/songs/1/related", want200: true},

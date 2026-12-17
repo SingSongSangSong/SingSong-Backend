@@ -100,6 +100,20 @@ func SetupRouter(db *sql.DB, rdb *redis.Client, firebaseApp *firebase.App) *gin.
 		recommend.GET("/sing-now", middleware.AuthMiddleware(db), handler.SingNow(db, aiDeps))
 	}
 
+	quiz := r.Group("/api/v1/quiz", middleware.AuthMiddleware(db))
+	{
+		quiz.GET("/today", handler.QuizToday(db, time.Now))
+		quiz.POST("/today/questions/:no/open", handler.QuizOpen(db, time.Now))
+		quiz.POST("/today/questions/:no/answer", handler.QuizAnswer(db, time.Now))
+		quiz.GET("/today/ranking", handler.QuizRanking(db, time.Now))
+	}
+	worldcup := r.Group("/api/v1/worldcup", middleware.AuthMiddleware(db))
+	{
+		worldcup.GET("/themes", handler.WorldcupThemes(db))
+		worldcup.POST("/plays/:id/finish", handler.WorldcupFinish(db, time.Now))
+		worldcup.POST("/:theme/start", handler.WorldcupStart(db))
+	}
+
 	recommendV2 := r.Group("/api/v2/recommend")
 	{
 		recommendV2.GET("recommendation/ai", middleware.AuthMiddleware(db), handler.GetRecommendationV2(db, rdb))
