@@ -14,7 +14,7 @@ var (
 	year4 = regexp.MustCompile(`(\d{4})년대`)
 	year2 = regexp.MustCompile(`(?:^|\D)(\d{2})년대`)
 	fill  = []string{"노래", "추천", "해줘", "해주세요", "같은", "비슷한", "좀", "곡", "가수"}
-	// a negation after the artist's name turns "X 노래" into "not X"; a likeness word also makes X the reference.
+	// a negation right after the artist's name turns "X 노래" into "not X"; a likeness word also makes X the reference.
 	negation = regexp.MustCompile(`말고|빼고|제외|아닌|아니고`)
 	likeness = regexp.MustCompile(`비슷|같은|스타일|느낌|분위기|처럼`)
 )
@@ -149,8 +149,7 @@ func ParseFallback(ctx context.Context, db *sql.DB, v Vocab, text string) Query 
 			}
 		}
 	}
-	low := strings.ToLower(rest)
-	if i := strings.Index(low, strings.ToLower(artist)); artist != "" && i >= 0 && negation.MatchString(low[i:]) {
+	if artist != "" && negatedArtist(strings.ToLower(rest), strings.ToLower(artist)) {
 		q.Artists, q.ExcludeArtists = nil, []string{artist}
 		if likeness.MatchString(rest) {
 			q.LikeArtists = []string{artist}
@@ -225,4 +224,20 @@ func resolveArtists(ctx context.Context, db *sql.DB, names []string) []string {
 		}
 	}
 	return out
+}
+
+// negatedArtist: a negation must sit in the two words after some mention of the name ("빅뱅은 아닌", "빅뱅 말고"), so
+// "아이유 노래 중 이별 말고" keeps 아이유. A name matched by trigram is not in the text; then any negation counts.
+func negatedArtist(low, artist string) bool {
+	if !strings.Contains(low, artist) {
+		return negation.MatchString(low)
+	}
+	parts := strings.Split(low, artist)
+	for _, after := range parts[1:] {
+		next := strings.Fields(after)
+		if negation.MatchString(strings.Join(next[:min(len(next), 2)], " ")) {
+			return true
+		}
+	}
+	return false
 }

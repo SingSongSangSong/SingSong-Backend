@@ -238,8 +238,13 @@ func RecommendTags(ctx context.Context, d Deps, u User, tags []string) (Result, 
 	return Result{Songs: out}, nil
 }
 
-// excluded matches case-insensitively and inside collaborations ("빅뱅" drops "G-DRAGON, 빅뱅" too).
+// excluded matches the whole name or one part of it, case-insensitively: "빅뱅" drops "빅뱅/BIGBANG" and "G-DRAGON, 빅뱅",
+// but "V" does not drop "Davichi".
 func excluded(q Query, artist string) bool {
 	a := strings.ToLower(artist)
-	return slices.ContainsFunc(q.ExcludeArtists, func(x string) bool { return x != "" && strings.Contains(a, strings.ToLower(x)) })
+	parts := strings.FieldsFunc(a, func(r rune) bool { return strings.ContainsRune("/,&()[]+", r) })
+	return slices.ContainsFunc(q.ExcludeArtists, func(x string) bool {
+		x = strings.ToLower(strings.TrimSpace(x))
+		return x != "" && (a == x || slices.ContainsFunc(parts, func(p string) bool { return strings.TrimSpace(p) == x }))
+	})
 }

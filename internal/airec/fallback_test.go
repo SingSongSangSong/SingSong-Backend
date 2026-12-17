@@ -156,3 +156,12 @@ func TestFallbackExcludeArtist(t *testing.T) {
 		t.Fatalf("%+v", q)
 	}
 }
+
+func TestFallbackNegationMustFollowArtist(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	mustExec(t, db, `insert into song_info (song_name, artist_name, song_number) values ('좋은 날','아이유',1)`)
+	q := ParseFallback(context.Background(), db, testVocab, "아이유 노래 중 이별 말고 신나는 거")
+	if !reflect.DeepEqual(q.Artists, []string{"아이유"}) || len(q.ExcludeArtists) != 0 {
+		t.Fatalf("%+v", q)
+	}
+}

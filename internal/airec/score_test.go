@@ -229,3 +229,15 @@ func TestScoreSingGenderBonus(t *testing.T) {
 		t.Fatalf("any must not boost")
 	}
 }
+
+func TestExcludedMatchesNamePartsNotLetters(t *testing.T) {
+	q := Query{ExcludeArtists: []string{"V", "빅뱅", "IU", "거미"}}
+	for artist, want := range map[string]bool{
+		"V": true, "빅뱅/BIGBANG": true, "G-DRAGON, 빅뱅": true, "아이유/IU": true, "거미": true,
+		"Davichi": false, "SEVENTEEN": false, "거미줄밴드": false, "AKMU": false,
+	} {
+		if got := excluded(q, artist); got != want {
+			t.Errorf("excluded(%q)=%v", artist, got)
+		}
+	}
+}
