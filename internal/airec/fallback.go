@@ -14,6 +14,9 @@ var (
 	year4 = regexp.MustCompile(`(\d{4})년대`)
 	year2 = regexp.MustCompile(`(?:^|\D)(\d{2})년대`)
 	fill  = []string{"노래", "추천", "해줘", "해주세요", "같은", "비슷한", "좀", "곡", "가수"}
+	// a negation right after the artist's name turns "X 노래" into "not X"; a likeness word also makes X the reference.
+	negation = regexp.MustCompile(`말고|빼고|제외|아닌|아니고`)
+	likeness = regexp.MustCompile(`비슷|같은|스타일|느낌|분위기|처럼`)
 )
 
 type kw struct {
@@ -146,6 +149,12 @@ func ParseFallback(ctx context.Context, db *sql.DB, v Vocab, text string) Query 
 			}
 		}
 	}
+	if artist != "" && negatedArtist(strings.ToLower(rest), strings.ToLower(artist)) {
+		q.Artists, q.ExcludeArtists = nil, []string{artist}
+		if likeness.MatchString(rest) {
+			q.LikeArtists = []string{artist}
+		}
+	}
 	for _, k := range keywords {
 		for _, w := range k.words {
 			if exact && strings.Contains(strings.ToLower(artist), strings.ToLower(w)) {
@@ -205,9 +214,30 @@ func resolveArtists(ctx context.Context, db *sql.DB, names []string) []string {
 	var out []string
 	for _, n := range names {
 		name, _, ok := lookupArtist(ctx, db, n)
+		if !ok && n != "" { // prod files singers as "빅뱅/BIGBANG" and trigrams miss Hangul: match one "/" part exactly
+			ok = db.QueryRowContext(ctx, `select artist_name from song_info where deleted_at is null
+				and exists (select 1 from unnest(string_to_array(lower(artist_name), '/')) p where trim(p) = lower($1))
+				order by coalesce(tj_score,0) + popularity desc limit 1`, n).Scan(&name) == nil
+		}
 		if ok && !slices.Contains(out, name) {
 			out = append(out, name)
 		}
 	}
 	return out
+}
+
+// negatedArtist: a negation must sit in the two words after some mention of the name ("빅뱅은 아닌", "빅뱅 말고"), so
+// "아이유 노래 중 이별 말고" keeps 아이유. A name matched by trigram is not in the text; then any negation counts.
+func negatedArtist(low, artist string) bool {
+	if !strings.Contains(low, artist) {
+		return negation.MatchString(low)
+	}
+	parts := strings.Split(low, artist)
+	for _, after := range parts[1:] {
+		next := strings.Fields(after)
+		if negation.MatchString(strings.Join(next[:min(len(next), 2)], " ")) {
+			return true
+		}
+	}
+	return false
 }

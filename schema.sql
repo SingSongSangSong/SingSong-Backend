@@ -518,6 +518,7 @@ create table member_preference (
     vocal_range varchar(10),
     prefer_easy boolean,
     tags text[],
+    sing_gender varchar(10),
     created_at timestamptz default now(),
     updated_at timestamptz default now()
 );

@@ -181,3 +181,63 @@ func TestSelectMultiArtistSharesCap(t *testing.T) {
 		t.Fatalf("n=%d A=%d", len(out), a)
 	}
 }
+
+func TestSingGenderOK(t *testing.T) {
+	for _, c := range []struct {
+		want, artist string
+		ok           bool
+	}{
+		{"male", "남성", true}, {"male", "혼성", true}, {"male", "여성", false}, {"male", "", false}, {"male", "알 수 없음", false},
+		{"female", "여성", true}, {"female", "혼성", true}, {"female", "남성", false},
+		{"any", "여성", true}, {"any", "", true}, {"", "남성", true}, {"", "", true},
+	} {
+		if got := SingGenderOK(c.want, c.artist); got != c.ok {
+			t.Errorf("SingGenderOK(%q,%q)=%v", c.want, c.artist, got)
+		}
+	}
+}
+
+func TestEffectiveSingGender(t *testing.T) {
+	assert := func(p Pref, token, want string) {
+		t.Helper()
+		if got := p.EffectiveSingGender(token); got != want {
+			t.Errorf("%+v %q → %q, want %q", p, token, got, want)
+		}
+	}
+	assert(Pref{}, "MALE", "male")
+	assert(Pref{}, "FEMALE", "female")
+	assert(Pref{}, "", "")
+	assert(Pref{}, "Unknown", "")
+	assert(Pref{SingGender: "female"}, "MALE", "female")
+	assert(Pref{SingGender: "any"}, "MALE", "any")
+}
+
+func TestScoreSingGenderBonus(t *testing.T) {
+	m := Candidate{Title: "a", Artist: "a", Gender: "남성", Sim: -1, SeedSim: -1, PersonalSim: -1}
+	f := m
+	f.Gender = "여성"
+	s := ScoreAll(Query{}, Pref{SingGender: "male"}, []Candidate{m, f})
+	if d := s[0].Score - s[1].Score; math.Abs(d-0.03) > 1e-9 {
+		t.Fatalf("bonus=%v", d)
+	}
+	s = ScoreAll(Query{Gender: "female"}, Pref{SingGender: "male"}, []Candidate{m, f})
+	if s[0].Score > s[1].Score {
+		t.Fatalf("stated gender must win: %v %v", s[0].Score, s[1].Score)
+	}
+	s = ScoreAll(Query{}, Pref{SingGender: "any"}, []Candidate{m, f})
+	if s[0].Score != s[1].Score {
+		t.Fatalf("any must not boost")
+	}
+}
+
+func TestExcludedMatchesNamePartsNotLetters(t *testing.T) {
+	q := Query{ExcludeArtists: []string{"V", "빅뱅", "IU", "거미"}}
+	for artist, want := range map[string]bool{
+		"V": true, "빅뱅/BIGBANG": true, "G-DRAGON, 빅뱅": true, "아이유/IU": true, "거미": true,
+		"Davichi": false, "SEVENTEEN": false, "거미줄밴드": false, "AKMU": false,
+	} {
+		if got := excluded(q, artist); got != want {
+			t.Errorf("excluded(%q)=%v", artist, got)
+		}
+	}
+}
