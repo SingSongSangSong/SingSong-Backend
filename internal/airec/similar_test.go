@@ -80,3 +80,32 @@ func TestSimilarToSetNoSeedsPopular(t *testing.T) {
 	require.Len(t, got, 10)
 	assert.Equal(t, "발라드곡30", got[0].Title)
 }
+
+func TestSimilarToSetFillsWhenNeighboursOneArtist(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	s := addSong(t, db, tsong{name: "씨앗", artist: "씨앗가수", tj: 1})
+	addEmb(t, db, s, axisVec(1, 2, 0))
+	for i := 0; i < 12; i++ {
+		addEmb(t, db, addSong(t, db, tsong{name: fmt.Sprintf("이웃%d", i), artist: "한가수", tj: 1}), axisVec(1, 2, 0.1))
+	}
+	addMany(t, db, 40, "댄스", "")
+	got, err := SimilarToSet(context.Background(), deps(db, nil), User{}, []int64{s}, nil, 10)
+	require.NoError(t, err)
+	assert.Len(t, got, 10)
+}
+
+func TestSimilarToSetFillsWhenNeighboursAreTwins(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	s := addSong(t, db, tsong{name: "씨앗", artist: "씨앗가수", tj: 1})
+	addEmb(t, db, s, axisVec(1, 2, 0))
+	for i := 0; i < 12; i++ {
+		addEmb(t, db, addSong(t, db, tsong{name: "씨앗", artist: "씨앗가수", tj: 1}), axisVec(1, 2, 0.1))
+	}
+	addMany(t, db, 40, "댄스", "")
+	got, err := SimilarToSet(context.Background(), deps(db, nil), User{}, []int64{s}, nil, 10)
+	require.NoError(t, err)
+	assert.Len(t, got, 10)
+	for _, g := range got {
+		assert.NotEqual(t, DedupeKey("씨앗", "씨앗가수"), DedupeKey(g.Title, g.Artist))
+	}
+}
