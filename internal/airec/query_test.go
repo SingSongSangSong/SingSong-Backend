@@ -50,7 +50,7 @@ func TestParseCachedFallsBackOn429(t *testing.T) {
 	if path != "fallback" || q.Difficulty != "easy" {
 		t.Fatalf("path=%s %+v", path, q)
 	}
-	if keys, _ := rdb.Keys(context.Background(), "airec:q2:*").Result(); len(keys) != 0 {
+	if keys, _ := rdb.Keys(context.Background(), "airec:q3:*").Result(); len(keys) != 0 {
 		t.Fatalf("cached: %v", keys)
 	}
 }
@@ -131,12 +131,35 @@ func TestParseCachedLikeAndExcludeArtists(t *testing.T) {
 	}
 }
 
+// prod 2026-12-18: flash-lite put 빅뱅 only in like_artists for "빅뱅은 아닌", so 빅뱅 songs came back.
+func TestParseCachedNegatedLikeArtistIsExcluded(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	mustExec(t, db, `insert into song_info (song_name, artist_name, song_number) values ('거짓말','빅뱅',1), ('좋은 날','아이유',2)`)
+	g, srv := newTestGemini(func(w http.ResponseWriter, r *http.Request) {
+		geminiReply(w, `{"artists":["아이유"],"like_artists":["빅뱅"]}`)
+	})
+	defer srv.Close()
+	q, _ := ParseCached(context.Background(), nil, g, db, testVocab, "빅뱅 좋아하는데 빅뱅은 아닌 비슷한 노래 아이유도")
+	if !reflect.DeepEqual(q.ExcludeArtists, []string{"빅뱅"}) || !reflect.DeepEqual(q.LikeArtists, []string{"빅뱅"}) || !reflect.DeepEqual(q.Artists, []string{"아이유"}) {
+		t.Fatalf("%+v", q)
+	}
+	// a singer named but not negated stays wanted, and a spelling absent from the sentence is never guessed as negated
+	g2, srv2 := newTestGemini(func(w http.ResponseWriter, r *http.Request) {
+		geminiReply(w, `{"artists":["IU"],"like_artists":["빅뱅"]}`)
+	})
+	defer srv2.Close()
+	q, _ = ParseCached(context.Background(), nil, g2, db, testVocab, "아이유랑 빅뱅 같은 노래 발라드 말고")
+	if len(q.ExcludeArtists) != 0 {
+		t.Fatalf("%+v", q)
+	}
+}
+
 func TestParseCachedKeyVersion(t *testing.T) {
 	rdb := pkg.NewTestRedis(t)
 	g, srv := newTestGemini(func(w http.ResponseWriter, r *http.Request) { geminiReply(w, `{"exclude_artists":["x"]}`) })
 	defer srv.Close()
 	ParseCached(context.Background(), rdb, g, nil, testVocab, "x 말고")
-	if keys, _ := rdb.Keys(context.Background(), "airec:q2:*").Result(); len(keys) != 1 {
+	if keys, _ := rdb.Keys(context.Background(), "airec:q3:*").Result(); len(keys) != 1 {
 		t.Fatalf("keys=%v", keys)
 	}
 }
