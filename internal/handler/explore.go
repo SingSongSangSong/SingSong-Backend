@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"math/rand"
 	"net/http"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -79,31 +80,32 @@ func keepListSongIDs(ctx context.Context, db *sql.DB, keepListID int64) ([]int64
 }
 
 // keepListRecommend recommends songs like the list's 50 most recent ones, excluding the whole list and today's songs.
-func keepListRecommend(ctx context.Context, db *sql.DB, deps airec.Deps, u airec.User, keepListID int64, sungIDs []int64, sung map[int64]bool, n int) ([]ExploreSong, error) {
+func keepListRecommend(ctx context.Context, db *sql.DB, deps airec.Deps, u airec.User, keepListID int64, sungIDs, unknown []int64, sung map[int64]bool, n int) ([]ExploreSong, error) {
 	ids, err := keepListSongIDs(ctx, db, keepListID)
 	if err != nil {
 		return nil, err
 	}
 	seeds := ids[:min(len(ids), 50)]
-	ranked, err := airec.SimilarToSet(ctx, deps, u, seeds, append(append([]int64{}, ids...), sungIDs...), n)
+	ranked, err := airec.SimilarToSet(ctx, deps, u, seeds, slices.Concat(ids, sungIDs, unknown), n)
 	if err != nil {
 		return nil, err
 	}
 	return exploreSongs(ctx, db, u.MemberID, ranked, sung)
 }
 
-func exploreNext(ctx context.Context, db *sql.DB, deps airec.Deps, u airec.User, sungIDs []int64, sung map[int64]bool) (kind string, songs []ExploreSong, err error) {
+func exploreNext(ctx context.Context, db *sql.DB, deps airec.Deps, u airec.User, sungIDs, unknown []int64, sung map[int64]bool) (kind string, songs []ExploreSong, err error) {
 	var ranked []airec.Scored
+	skip := slices.Concat(sungIDs, unknown) // sung today + "몰라요" songs never come back
 	if len(sungIDs) > 0 {
 		kind = "sung"
-		ranked, err = airec.SimilarToSet(ctx, deps, u, sungIDs, sungIDs, 20)
+		ranked, err = airec.SimilarToSet(ctx, deps, u, sungIDs, skip, 20)
 	} else if recent, rerr := idQuery(ctx, db, `select song_info_id from member_action
 		where member_id = $1 and action_type in ('CLICK','KEEP') and deleted_at is null
 		group by song_info_id order by max(created_at) desc limit 10`, u.MemberID); rerr != nil {
 		err = rerr
 	} else if len(recent) > 0 {
 		kind = "recent"
-		ranked, err = airec.SimilarToSet(ctx, deps, u, recent, sungIDs, 20)
+		ranked, err = airec.SimilarToSet(ctx, deps, u, recent, skip, 20)
 	} else if pref, ok, perr := airec.LoadPref(ctx, db, u.MemberID); perr != nil {
 		err = perr
 	} else if ok && len(pref.Tags) > 0 {
@@ -111,17 +113,17 @@ func exploreNext(ctx context.Context, db *sql.DB, deps airec.Deps, u airec.User,
 		var res airec.Result
 		if res, err = airec.RecommendTags(ctx, deps, u, pref.Tags); err == nil {
 			for _, s := range res.Songs {
-				if !sung[s.SongInfoID] {
+				if !sung[s.SongInfoID] && !slices.Contains(unknown, s.SongInfoID) { // RecommendTags returns a fixed 20: filtering can leave it short
 					ranked = append(ranked, s)
 				}
 			}
 			if len(ranked) == 0 { // tags matched nothing: next must never be empty
-				ranked, err = airec.SimilarToSet(ctx, deps, u, nil, sungIDs, 20)
+				ranked, err = airec.SimilarToSet(ctx, deps, u, nil, skip, 20)
 			}
 		}
 	} else {
 		kind = "popular"
-		ranked, err = airec.SimilarToSet(ctx, deps, u, nil, sungIDs, 20)
+		ranked, err = airec.SimilarToSet(ctx, deps, u, nil, skip, 20)
 	}
 	if err != nil {
 		return "", nil, err
@@ -153,6 +155,11 @@ func Explore(db *sql.DB, deps airec.Deps) gin.HandlerFunc {
 		sung := make(map[int64]bool, len(sungIDs))
 		for _, id := range sungIDs {
 			sung[id] = true
+		}
+		unknown, err := unknownSongIDs(ctx, db, memberID)
+		if err != nil {
+			fail(err)
+			return
 		}
 		sungSongs, err := exploreSongs(ctx, db, memberID, scoredIDs(sungIDs), sung)
 		if err != nil {
@@ -197,13 +204,13 @@ func Explore(db *sql.DB, deps airec.Deps) gin.HandlerFunc {
 		go func() {
 			defer wg.Done()
 			d, u := exploreUser(c, deps)
-			kind, next, nextErr = exploreNext(ctx, db, d, u, sungIDs, sung)
+			kind, next, nextErr = exploreNext(ctx, db, d, u, sungIDs, unknown, sung)
 		}()
 		for i, l := range lists {
 			go func() {
 				defer wg.Done()
 				d, u := exploreUser(c, deps)
-				listSongs[i], listErrs[i] = keepListRecommend(ctx, db, d, u, l.id, sungIDs, sung, 10)
+				listSongs[i], listErrs[i] = keepListRecommend(ctx, db, d, u, l.id, sungIDs, unknown, sung, 10)
 			}()
 		}
 		wg.Wait()
@@ -248,6 +255,10 @@ func KeepListRecommend(db *sql.DB, deps airec.Deps) gin.HandlerFunc {
 		}
 		ctx := c.Request.Context()
 		sungIDs, err := sungToday(ctx, db, c.GetInt64("memberId"))
+		var unknown []int64
+		if err == nil {
+			unknown, err = unknownSongIDs(ctx, db, c.GetInt64("memberId"))
+		}
 		var songs []ExploreSong
 		if err == nil {
 			sung := make(map[int64]bool, len(sungIDs))
@@ -255,7 +266,7 @@ func KeepListRecommend(db *sql.DB, deps airec.Deps) gin.HandlerFunc {
 				sung[s] = true
 			}
 			d, u := exploreUser(c, deps)
-			songs, err = keepListRecommend(ctx, db, d, u, id, sungIDs, sung, 20)
+			songs, err = keepListRecommend(ctx, db, d, u, id, sungIDs, unknown, sung, 20)
 		}
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)

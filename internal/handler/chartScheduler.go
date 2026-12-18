@@ -129,7 +129,7 @@ func queryHistory(ctx context.Context, db *sql.DB) ([]SongStruct, error) {
 					ELSE 'ALL'
 				END AS age_group
 			FROM member_action AS ma
-			WHERE ma.created_at > now() - interval '8 weeks'
+			WHERE ma.created_at > now() - interval '8 weeks' AND ma.action_type <> 'UNKNOWN'
 			GROUP BY ma.song_info_id, ma.gender, 4
 		)
 		SELECT

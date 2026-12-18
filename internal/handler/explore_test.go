@@ -168,3 +168,41 @@ func TestExploreTasteNoMatchStillFillsNext(t *testing.T) {
 	_, d := callExplore(t, Explore(db, airec.Deps{DB: db}), m, nil)
 	assert.NotEmpty(t, d["next"])
 }
+
+func TestExploreSkipsUnknown(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	m := addTestMember(t, db)
+	ids := addSongs(t, db, 30)
+	_, err := db.Exec(`update song_info set melon_likes = 1e9 where song_info_id = $1`, ids[0])
+	require.NoError(t, err)
+	_, d := callExplore(t, Explore(db, airec.Deps{DB: db}), m, nil)
+	require.True(t, songIDs(d["next"])[ids[0]], "precondition: the popular song is recommended")
+	addAction(t, db, m, ids[0], "UNKNOWN")
+	_, d = callExplore(t, Explore(db, airec.Deps{DB: db}), m, nil)
+	assert.False(t, songIDs(d["next"])[ids[0]])
+	assert.Len(t, d["next"], 20)
+}
+
+func TestKeepListRecommendSkipsUnknown(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	m := addTestMember(t, db)
+	ids := addSongs(t, db, 30)
+	kl := addKeepList(t, db, m, "내꺼")
+	for _, s := range ids[:3] {
+		addKeepSongRow(t, db, kl, s)
+	}
+	_, err := db.Exec(`update song_info set melon_likes = 1e9 where song_info_id = $1`, ids[10])
+	require.NoError(t, err)
+	h := KeepListRecommend(db, airec.Deps{DB: db})
+	params := gin.Params{{Key: "keepListId", Value: itoa(kl)}}
+	_, d := callExplore(t, h, m, params)
+	require.True(t, songIDs(d["songs"])[ids[10]], "precondition")
+	addAction(t, db, m, ids[10], "UNKNOWN")
+	_, d = callExplore(t, h, m, params)
+	assert.False(t, songIDs(d["songs"])[ids[10]])
+	assert.Len(t, d["songs"], 20)
+	_, d = callExplore(t, Explore(db, airec.Deps{DB: db}), m, nil)
+	for _, r := range d["keepLists"].([]any) {
+		assert.False(t, songIDs(r.(map[string]any)["songs"])[ids[10]])
+	}
+}

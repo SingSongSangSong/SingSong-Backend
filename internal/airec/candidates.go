@@ -299,7 +299,7 @@ func personalVector(ctx context.Context, db *sql.DB, u User) ([]float32, error) 
 		return nil, nil
 	}
 	rows, err := db.QueryContext(ctx, `select e.embedding::text, a.w from (select song_info_id, sum(action_score) w from
-		(select song_info_id, action_score from member_action where member_id = $1 and deleted_at is null order by created_at desc limit 100) x group by 1) a
+		(select song_info_id, action_score from member_action where member_id = $1 and deleted_at is null and action_type <> 'UNKNOWN' order by created_at desc limit 100) x group by 1) a
 		join song_embedding e using (song_info_id)`, u.MemberID)
 	if err != nil {
 		return nil, err

@@ -186,12 +186,18 @@ func SetupRouter(db *sql.DB, rdb *redis.Client, firebaseApp *firebase.App) *gin.
 	}
 
 	r.GET("/api/v1/explore", middleware.AuthMiddleware(db), handler.Explore(db, aiDeps))
+	r.GET("/api/v1/pick", middleware.AuthMiddleware(db), handler.Pick(db))
+
+	r.GET("/api/v1/me/card", middleware.AuthMiddleware(db), handler.MyCard(db, rdb, aiDeps.Gemini, time.Now))
 
 	// 노래 상세
 	songs := r.Group("/api/v1/songs")
 	{
 		songs.GET("/:songId/keep-lists", middleware.AuthMiddleware(db), handler.SongKeepLists(db))
 		songs.GET("/:songId", middleware.AuthMiddleware(db), handler.GetSongInfo(db))
+		songs.GET("/unknown", middleware.AuthMiddleware(db), handler.ListUnknown(db))
+		songs.POST("/:songId/unknown", middleware.AuthMiddleware(db), handler.MarkUnknown(db))
+		songs.DELETE("/:songId/unknown", middleware.AuthMiddleware(db), handler.UnmarkUnknown(db))
 		songs.POST("/:songId/sing", middleware.AuthMiddleware(db), handler.SingSong(db))
 		songs.DELETE("/:songId/sing", middleware.AuthMiddleware(db), handler.UnsingSong(db))
 		songs.GET("/:songId/reviews", middleware.AuthMiddleware(db), handler.GetSongReview(db))

@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"math/rand"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -84,6 +85,14 @@ func SingNow(db *sql.DB, deps airec.Deps) gin.HandlerFunc {
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
 			return
 		}
+		unknown, err := unknownSongIDs(c.Request.Context(), db, memberId)
+		if err != nil {
+			pkg.SendToSentryWithStack(c, err)
+			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
+			return
+		}
+		// RecommendTags returns a fixed 20, so a "몰라요" song can leave the list one short
+		res.Songs = slices.DeleteFunc(res.Songs, func(s airec.Scored) bool { return slices.Contains(unknown, s.SongInfoID) })
 		songs, err := fillAiSongs(c.Request.Context(), db, memberId, res.Songs)
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
