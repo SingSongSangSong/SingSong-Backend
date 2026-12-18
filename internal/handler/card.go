@@ -275,11 +275,12 @@ func cardLineFor(c *gin.Context, rdb *redis.Client, gem *airec.Gemini, now time.
 	} else if ok {
 		return l
 	}
-	marked, err := rdb.Exists(ctx, dayKey).Result()
+	// Claim the day before calling the AI: failed or concurrent calls must not trigger a second one.
+	claimed, err := rdb.SetNX(ctx, dayKey, 1, 24*time.Hour).Result()
 	if err != nil {
 		return fail(err)
 	}
-	if marked > 0 {
+	if !claimed {
 		l, ok, err := read(lastKey)
 		if err != nil {
 			return fail(err)
@@ -307,7 +308,6 @@ func cardLineFor(c *gin.Context, rdb *redis.Client, gem *airec.Gemini, now time.
 	val, _ := json.Marshal(l)
 	pipe := rdb.Pipeline()
 	pipe.Set(ctx, cacheKey, val, 24*time.Hour)
-	pipe.Set(ctx, dayKey, 1, 24*time.Hour)
 	pipe.Set(ctx, lastKey, val, 30*24*time.Hour)
 	if _, err := pipe.Exec(ctx); err != nil {
 		pkg.SendToSentryWithStack(c, err) // the line is valid, so still return it

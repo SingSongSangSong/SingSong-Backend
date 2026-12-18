@@ -289,3 +289,15 @@ func TestRuleNickname(t *testing.T) {
 	n, _ := ruleNickname(CardStats{})
 	assert.Equal(t, "노래방 만능캐", n)
 }
+
+func TestMyCardFailedAICallsOncePerDay(t *testing.T) {
+	db, rdb := pkg.NewTestPG(t), pkg.NewTestRedis(t)
+	m, _, _, _ := seedCard(t, db)
+	gem, f := newCardGemini(t, 500, ``, 0)
+	for i := 0; i < 2; i++ {
+		code, r := callCard(t, db, rdb, gem, m)
+		assert.Equal(t, 200, code)
+		assert.Equal(t, "감성 발라더", r.Nickname)
+	}
+	assert.Equal(t, int32(1), f.calls.Load())
+}
