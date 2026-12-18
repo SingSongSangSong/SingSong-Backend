@@ -9,8 +9,10 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/redis/go-redis/v9"
 	"github.com/volatiletech/sqlboiler/v4/queries/qm"
 )
 
@@ -148,7 +150,7 @@ type KonoDetailResponse struct {
 // @Param        konoId path int true "코노 ID"
 // @Success      200 {object} pkg.BaseResponseStruct{data=KonoDetailResponse} "성공"
 // @Router       /v1/konos/{konoId} [get]
-func KonoDetail(db *sql.DB, lookup PlaceLookup) gin.HandlerFunc {
+func KonoDetail(db *sql.DB, rdb *redis.Client, lookup PlaceLookup) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id, err := strconv.ParseInt(c.Param("konoId"), 10, 64)
 		if err != nil {
@@ -182,9 +184,11 @@ func KonoDetail(db *sql.DB, lookup PlaceLookup) gin.HandlerFunc {
 			return
 		}
 		// Kakao outage must not reach Sentry (it would bury real alerts); just log and omit phone/link.
-		phone, link, err := lookup(c.Request.Context(), d.Name, lat, lng)
-		if err != nil {
-			log.Printf("kono %d kakao lookup: %v", id, err)
+		var phone, link string
+		if kakaoAllowed(c.Request.Context(), rdb, clientIP(c), time.Now()) {
+			if phone, link, err = lookup(c.Request.Context(), d.Name, lat, lng); err != nil {
+				log.Printf("kono %d kakao lookup: %v", id, err)
+			}
 		}
 		if phone != "" {
 			d.Phone = &phone

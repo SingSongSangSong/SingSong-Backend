@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -127,9 +128,14 @@ func TestKonoListBadBox(t *testing.T) {
 
 func konoDetail(t *testing.T, db *sql.DB, id string, lookup PlaceLookup) (int, map[string]any) {
 	t.Helper()
+	return konoDetailWith(t, db, pkg.NewTestRedis(t), id, lookup)
+}
+
+func konoDetailWith(t *testing.T, db *sql.DB, rdb *redis.Client, id string, lookup PlaceLookup) (int, map[string]any) {
+	t.Helper()
 	c, rec := pkg.NewTestGinContext("GET", "/konos/"+id, "")
 	c.Params = gin.Params{{Key: "konoId", Value: id}}
-	KonoDetail(db, lookup)(c)
+	KonoDetail(db, rdb, lookup)(c)
 	var out struct{ Data map[string]any }
 	_ = json.Unmarshal(rec.Body.Bytes(), &out)
 	return rec.Code, out.Data
