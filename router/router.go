@@ -98,6 +98,7 @@ func SetupRouter(db *sql.DB, rdb *redis.Client, firebaseApp *firebase.App) *gin.
 		recommend.POST("/home", handler.HomeRecommendation(db, rdb))
 		recommend.POST("/refresh", middleware.AuthMiddleware(db), handler.RefreshRecommendation(db, rdb)) //일단 새로고침에만 적용
 		recommend.GET("/sing-now", middleware.AuthMiddleware(db), handler.SingNow(db, aiDeps))
+		recommend.GET("/popular-sung", middleware.AuthMiddleware(db), handler.PopularSung(db))
 	}
 
 	quiz := r.Group("/api/v1/quiz", middleware.AuthMiddleware(db))
