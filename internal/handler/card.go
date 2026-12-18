@@ -195,22 +195,34 @@ var cardSchema = map[string]any{
 	"required": []string{"nickname", "oneLine"},
 }
 
-var ruleNicknames = map[string]string{
-	"발라드": "감성 발라더", "댄스": "분위기 메이커", "랩/힙합": "랩 좀 하는 사람", "R&B": "그루브 장인",
-	"록/메탈": "샤우팅 담당", "인디": "숨은 명곡 수집가", "트로트": "흥 부자", "J-POP": "제이팝 덕후", "POP": "팝송 장인",
+// ruleNicknames is ordered: stored genres are often compound ("R&B/Soul"), so the first substring hit wins (J-POP before POP).
+var ruleNicknames = []struct{ key, nick string }{
+	{"발라드", "감성 발라더"}, {"댄스", "분위기 메이커"}, {"랩", "랩 좀 하는 사람"}, {"힙합", "랩 좀 하는 사람"},
+	{"R&B", "그루브 장인"}, {"록", "샤우팅 담당"}, {"메탈", "샤우팅 담당"}, {"인디", "숨은 명곡 수집가"},
+	{"트로트", "흥 부자"}, {"J-POP", "제이팝 덕후"}, {"POP", "팝송 장인"},
 }
 
 // ruleNickname is the no-AI fallback: first genre picks the nickname, top artist the one-liner.
 func ruleNickname(s CardStats) (nickname, oneLine string) {
 	nickname = "노래방 만능캐"
 	if len(s.Genres) > 0 {
-		if n, ok := ruleNicknames[s.Genres[0].Name]; ok {
-			nickname = n
+		for _, r := range ruleNicknames {
+			if strings.Contains(s.Genres[0].Name, r.key) {
+				nickname = r.nick
+				break
+			}
 		}
 	}
 	oneLine = "뭐든 잘 부르는 사람"
-	if len(s.Artists) > 0 {
-		oneLine = s.Artists[0] + "를 자주 부르는 사람"
+	if len(s.Artists) > 0 && s.Artists[0] != "" {
+		a := s.Artists[0]
+		rs := []rune(a)
+		r := rs[len(rs)-1]
+		josa := "를"
+		if r >= 0xAC00 && r <= 0xD7A3 && (r-0xAC00)%28 != 0 {
+			josa = "을"
+		}
+		oneLine = a + josa + " 자주 부르는 사람"
 	}
 	return
 }
