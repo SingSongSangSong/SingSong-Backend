@@ -182,6 +182,9 @@ func SetupRouter(db *sql.DB, rdb *redis.Client, firebaseApp *firebase.App) *gin.
 	{
 		songs.GET("/:songId/keep-lists", middleware.AuthMiddleware(db), handler.SongKeepLists(db))
 		songs.GET("/:songId", middleware.AuthMiddleware(db), handler.GetSongInfo(db))
+		songs.GET("/unknown", middleware.AuthMiddleware(db), handler.ListUnknown(db))
+		songs.POST("/:songId/unknown", middleware.AuthMiddleware(db), handler.MarkUnknown(db))
+		songs.DELETE("/:songId/unknown", middleware.AuthMiddleware(db), handler.UnmarkUnknown(db))
 		songs.POST("/:songId/sing", middleware.AuthMiddleware(db), handler.SingSong(db))
 		songs.DELETE("/:songId/sing", middleware.AuthMiddleware(db), handler.UnsingSong(db))
 		songs.GET("/:songId/reviews", middleware.AuthMiddleware(db), handler.GetSongReview(db))

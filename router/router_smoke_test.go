@@ -58,6 +58,8 @@ var smokeReqs = []smokeReq{
 	{method: "POST", path: "/api/v2/recommend/recommendation/functionCallingWithTypes", body: `{"userInput":"신나는 노래"}`, list: true},
 	{method: "GET", path: "/api/v2/recommend/recommendation/searchLog"},
 	{method: "GET", path: "/api/v1/songs/1"},
+	// /songs/unknown must reach ListUnknown (200 + array), not GetSongInfo (400 for a non-numeric id)
+	{method: "GET", path: "/api/v1/songs/unknown", want200: true, list: true},
 	{method: "GET", path: "/api/v1/songs/1/reviews"},
 	{needsRows: true, method: "PUT", path: "/api/v1/songs/1/reviews", body: `{"songReviewOptionId":1}`},
 	{method: "GET", path: "/api/v1/songs/1/related", check: requireEmptySongs},
@@ -70,6 +72,8 @@ var smokeReqs = []smokeReq{
 	{method: "GET", path: "/api/v1/chart", list: true},
 	{method: "GET", path: "/api/v2/chart", list: true},
 	{method: "GET", path: "/api/v1/keep", list: true},
+	{needsRows: true, method: "POST", path: "/api/v1/songs/1/unknown"},
+	{needsRows: true, method: "DELETE", path: "/api/v1/songs/1/unknown"},
 	{needsRows: true, method: "POST", path: "/api/v1/keep", body: `{"songId":[5,6]}`},
 	{method: "GET", path: "/api/v1/keep/story", list: true},
 	{method: "GET", path: "/api/v1/keep/1", list: true},
@@ -211,4 +215,17 @@ func TestSmokeHealth(t *testing.T) {
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		require.JSONEq(t, `{"status":"ok"}`, rec.Body.String())
 	})
+}
+
+// gin must send GET /songs/unknown to ListUnknown, not to GetSongInfo (:songId); needs no Redis.
+func TestRouteSongsUnknown(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	seedBase(t, db)
+	r := router.SetupRouter(db, nil, nil)
+	req := httptest.NewRequest("GET", "/api/v1/songs/unknown", nil)
+	req.Header.Set("Authorization", "Bearer "+memberToken(t, 1))
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.JSONEq(t, `{"data":[]}`, strings.ReplaceAll(rec.Body.String(), `"message":"success",`, ""))
 }
