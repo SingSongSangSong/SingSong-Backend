@@ -115,6 +115,11 @@ func SetupRouter(db *sql.DB, rdb *redis.Client, firebaseApp *firebase.App) *gin.
 		worldcup.POST("/:theme/start", handler.WorldcupStart(db))
 	}
 
+	konos := r.Group("/api/v1/konos")
+	{
+		konos.GET("", handler.KonoList(db))
+	}
+
 	recommendV2 := r.Group("/api/v2/recommend")
 	{
 		recommendV2.GET("recommendation/ai", middleware.AuthMiddleware(db), handler.GetRecommendationV2(db, rdb))
