@@ -581,6 +581,7 @@ create table if not exists kono_rating (
     updated_at timestamptz not null default now(),
     primary key (member_id, kono_id)
 );
+create index if not exists kono_rating_kono on kono_rating (kono_id);
 
 -- seed
 insert into board (name) values ('자유 게시판');

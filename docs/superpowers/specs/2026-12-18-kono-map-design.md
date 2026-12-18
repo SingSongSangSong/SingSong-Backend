@@ -92,6 +92,7 @@ create table if not exists kono_rating (
     updated_at timestamptz not null default now(),
     primary key (member_id, kono_id)
 );
+create index if not exists kono_rating_kono on kono_rating (kono_id);
 ```
 
 - 평가는 사람·코노당 한 줄, 다시 답하면 그 항목만 덮어쓴다.

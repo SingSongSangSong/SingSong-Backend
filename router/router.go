@@ -51,7 +51,9 @@ func SetupRouter(db *sql.DB, rdb *redis.Client, firebaseApp *firebase.App) *gin.
 	}
 
 	//gin.SetMode(gin.ReleaseMode)
-	r := gin.Default()
+	// gin.Default() 로거는 쿼리스트링을 그대로 찍는다. /konos의 좌표 범위가 IP와 함께 로그에 남지 않게 뺀다.
+	r := gin.New()
+	r.Use(gin.LoggerWithConfig(gin.LoggerConfig{SkipPaths: []string{"/api/v1/konos"}}), gin.Recovery())
 
 	aiDeps := airec.Deps{DB: db, RDB: rdb, Gemini: airec.NewGeminiFromEnv(), Vocab: cachedVocab(db), Now: time.Now}
 
