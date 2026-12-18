@@ -52,3 +52,31 @@ func TestKonoDetailRateLimited(t *testing.T) {
 	assert.Nil(t, d["phone"])
 	assert.Nil(t, d["placeUrl"])
 }
+
+func TestKakaoAllowedSetsTTL(t *testing.T) {
+	rdb, ctx := pkg.NewTestRedis(t), context.Background()
+	now := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC) // 19:00 KST
+	require.True(t, kakaoAllowed(ctx, rdb, "1.1.1.1", now))
+	assert.Greater(t, rdb.TTL(ctx, "kono:kakao:ip:1.1.1.1:202612181900").Val(), time.Duration(0))
+	assert.Greater(t, rdb.TTL(ctx, "kono:kakao:day:20261218").Val(), time.Duration(0))
+}
+
+func TestKakaoIPDenialKeepsDayCount(t *testing.T) {
+	rdb, ctx := pkg.NewTestRedis(t), context.Background()
+	now := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
+	for i := 0; i < kakaoPerIPPerMinute+5; i++ {
+		kakaoAllowed(ctx, rdb, "1.1.1.1", now)
+	}
+	assert.Equal(t, strconv.Itoa(kakaoPerIPPerMinute), rdb.Get(ctx, "kono:kakao:day:20261218").Val())
+}
+
+func TestClientIP(t *testing.T) {
+	for header, want := range map[string]string{"203.0.113.9": "203.0.113.9", "not-an-ip": "192.0.2.1", "": "192.0.2.1"} {
+		c, _ := pkg.NewTestGinContext("GET", "/", "")
+		c.Request.RemoteAddr = "192.0.2.1:1234"
+		if header != "" {
+			c.Request.Header.Set("CF-Connecting-IP", header)
+		}
+		assert.Equal(t, want, clientIP(c), header)
+	}
+}
