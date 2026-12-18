@@ -1,14 +1,17 @@
 package handler
 
 import (
+	"SingSong-Server/internal/db/models"
 	"SingSong-Server/internal/pkg"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
 	"strconv"
 
 	"github.com/gin-gonic/gin"
+	"github.com/volatiletech/sqlboiler/v4/queries/qm"
 )
 
 // The one place the 코노지도 thresholds live (A2/A3 reuse them).
@@ -190,5 +193,101 @@ func KonoDetail(db *sql.DB, lookup PlaceLookup) gin.HandlerFunc {
 			d.PlaceURL = &link
 		}
 		pkg.BaseResponse(c, http.StatusOK, "success", d)
+	}
+}
+
+type KonoRateRequest struct {
+	Mic      *int16  `json:"mic"`
+	Echo     *int16  `json:"echo"`
+	Sound    *int16  `json:"sound"`
+	Clean    *int16  `json:"clean"`
+	NewSongs *int16  `json:"newSongs"`
+	Wait     *int16  `json:"wait"`
+	Machine  *string `json:"machine"`
+	IsCoin   *bool   `json:"isCoin"`
+}
+
+// KonoRate godoc
+// @Summary      코노 평가 저장 (회원 전용)
+// @Description  보낸 항목만 덮어쓴다(안 보낸 항목은 유지). 항목은 1~3, machine은 TJ|KY|BOTH. 게스트는 403.
+// @Tags         Kono
+// @Accept       json
+// @Produce      json
+// @Param        konoId path int true "코노 ID"
+// @Param        body body KonoRateRequest true "평가"
+// @Success      200 {object} pkg.BaseResponseStruct "성공"
+// @Router       /v1/konos/{konoId}/rating [put]
+func KonoRate(db *sql.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		id, err := strconv.ParseInt(c.Param("konoId"), 10, 64)
+		if err != nil {
+			pkg.BaseResponse(c, http.StatusBadRequest, "bad konoId", nil)
+			return
+		}
+		var req KonoRateRequest
+		if err := c.ShouldBindJSON(&req); err != nil {
+			pkg.BaseResponse(c, http.StatusBadRequest, "error - "+err.Error(), nil)
+			return
+		}
+		scores := []*int16{req.Mic, req.Echo, req.Sound, req.Clean, req.NewSongs, req.Wait}
+		anySet := req.Machine != nil || req.IsCoin != nil
+		for _, v := range scores {
+			if v != nil {
+				anySet = true
+				if *v < 1 || *v > 3 {
+					pkg.BaseResponse(c, http.StatusBadRequest, "rating must be 1..3", nil)
+					return
+				}
+			}
+		}
+		if req.Machine != nil && *req.Machine != "TJ" && *req.Machine != "KY" && *req.Machine != "BOTH" {
+			pkg.BaseResponse(c, http.StatusBadRequest, "machine must be TJ, KY or BOTH", nil)
+			return
+		}
+		if !anySet {
+			pkg.BaseResponse(c, http.StatusBadRequest, "no rating given", nil)
+			return
+		}
+
+		memberId, exists := c.Get("memberId")
+		if !exists {
+			pkg.BaseResponse(c, http.StatusInternalServerError, "error - memberId not found", nil)
+			return
+		}
+		member, err := models.Members(qm.Where("member_id = ?", memberId.(int64))).One(c.Request.Context(), db)
+		if errors.Is(err, sql.ErrNoRows) {
+			pkg.BaseResponse(c, http.StatusBadRequest, "error - invalid member", nil)
+			return
+		}
+		if err != nil {
+			pkg.SendToSentryWithStack(c, err)
+			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
+			return
+		}
+		if rejectGuest(c, member) {
+			return
+		}
+
+		// Insert-select from open konos only: 0 rows means missing or closed.
+		res, err := db.ExecContext(c.Request.Context(), `insert into kono_rating
+				(member_id, kono_id, mic, echo, sound, clean, new_songs, wait, machine, is_coin, updated_at)
+			select $1, k.kono_id, $3, $4, $5, $6, $7, $8, $9, $10, now() from kono k where k.kono_id = $2 and k.open
+			on conflict (member_id, kono_id) do update set
+				mic = coalesce(excluded.mic, kono_rating.mic), echo = coalesce(excluded.echo, kono_rating.echo),
+				sound = coalesce(excluded.sound, kono_rating.sound), clean = coalesce(excluded.clean, kono_rating.clean),
+				new_songs = coalesce(excluded.new_songs, kono_rating.new_songs), wait = coalesce(excluded.wait, kono_rating.wait),
+				machine = coalesce(excluded.machine, kono_rating.machine), is_coin = coalesce(excluded.is_coin, kono_rating.is_coin),
+				updated_at = now()`,
+			memberId.(int64), id, req.Mic, req.Echo, req.Sound, req.Clean, req.NewSongs, req.Wait, req.Machine, req.IsCoin)
+		if err != nil {
+			pkg.SendToSentryWithStack(c, err)
+			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
+			return
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			pkg.BaseResponse(c, http.StatusNotFound, "kono not found", nil)
+			return
+		}
+		pkg.BaseResponse(c, http.StatusOK, "success", nil)
 	}
 }

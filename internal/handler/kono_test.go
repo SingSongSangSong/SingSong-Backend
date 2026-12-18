@@ -203,3 +203,67 @@ func TestKonoDetailNoStore(t *testing.T) {
 	konoDetail(t, db, strconv.FormatInt(k, 10), fakeLookup("02-1", "http://u", nil))
 	assert.Equal(t, "address,kono_id,lat,lng,name,name_coin,open,source_key,updated_at", cols())
 }
+
+func konoRate(t *testing.T, db *sql.DB, member int64, id, body string) int {
+	t.Helper()
+	c, rec := pkg.NewTestGinContext("PUT", "/konos/"+id+"/rating", body)
+	c.Params = gin.Params{{Key: "konoId", Value: id}}
+	c.Set("memberId", member)
+	KonoRate(db)(c)
+	return rec.Code
+}
+
+func TestKonoRateGuest403(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	k := addKono(t, db, "k", 37.5, 127.5, true, false)
+	g := addProviderMember(t, db, "Anonymous")
+	assert.Equal(t, http.StatusForbidden, konoRate(t, db, g, strconv.FormatInt(k, 10), `{"mic":3}`))
+	var n int
+	require.NoError(t, db.QueryRow(`select count(*) from kono_rating`).Scan(&n))
+	assert.Zero(t, n)
+}
+
+func TestKonoRatePartialOverwrite(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	k := strconv.FormatInt(addKono(t, db, "k", 37.5, 127.5, true, false), 10)
+	m := addProviderMember(t, db, "Kakao")
+	get := func() (mic, echo sql.NullInt64, at string) {
+		require.NoError(t, db.QueryRow(`select mic, echo, updated_at::text from kono_rating where member_id=$1`, m).Scan(&mic, &echo, &at))
+		return
+	}
+	assert.Equal(t, http.StatusOK, konoRate(t, db, m, k, `{"mic":3}`))
+	_, err := db.Exec(`update kono_rating set updated_at = now() - interval '1 day'`)
+	require.NoError(t, err)
+	_, _, before := get()
+	assert.Equal(t, http.StatusOK, konoRate(t, db, m, k, `{"echo":1,"machine":"TJ","isCoin":true}`))
+	mic, echo, after := get()
+	assert.Equal(t, int64(3), mic.Int64)
+	assert.Equal(t, int64(1), echo.Int64)
+	assert.NotEqual(t, before, after)
+	assert.Equal(t, http.StatusOK, konoRate(t, db, m, k, `{"mic":1}`))
+	mic, echo, _ = get()
+	assert.Equal(t, int64(1), mic.Int64)
+	assert.Equal(t, int64(1), echo.Int64)
+	var n int
+	require.NoError(t, db.QueryRow(`select count(*) from kono_rating`).Scan(&n))
+	assert.Equal(t, 1, n)
+}
+
+func TestKonoRateValidation(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	k := strconv.FormatInt(addKono(t, db, "k", 37.5, 127.5, true, false), 10)
+	m := addProviderMember(t, db, "Kakao")
+	for _, body := range []string{`{}`, `{"mic":4}`, `{"wait":0}`, `{"machine":"X"}`, `{bad`} {
+		assert.Equal(t, http.StatusBadRequest, konoRate(t, db, m, k, body), body)
+	}
+	assert.Equal(t, http.StatusBadRequest, konoRate(t, db, m, "abc", `{"mic":1}`))
+}
+
+func TestKonoRateClosedOr404(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	closed := addKono(t, db, "c", 37.5, 127.5, false, false)
+	m := addProviderMember(t, db, "Kakao")
+	for _, id := range []string{"999999", strconv.FormatInt(closed, 10)} {
+		assert.Equal(t, http.StatusNotFound, konoRate(t, db, m, id, `{"mic":2}`), id)
+	}
+}
