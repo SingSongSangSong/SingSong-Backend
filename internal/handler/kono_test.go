@@ -2,10 +2,14 @@ package handler
 
 import (
 	"SingSong-Server/internal/pkg"
+	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"github.com/gin-gonic/gin"
 	"net/http"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -119,4 +123,83 @@ func TestKonoListBadBox(t *testing.T) {
 		code, _ := konoList(t, db, q)
 		assert.Equal(t, http.StatusBadRequest, code, q)
 	}
+}
+
+func konoDetail(t *testing.T, db *sql.DB, id string, lookup PlaceLookup) (int, map[string]any) {
+	t.Helper()
+	c, rec := pkg.NewTestGinContext("GET", "/konos/"+id, "")
+	c.Params = gin.Params{{Key: "konoId", Value: id}}
+	KonoDetail(db, lookup)(c)
+	var out struct{ Data map[string]any }
+	_ = json.Unmarshal(rec.Body.Bytes(), &out)
+	return rec.Code, out.Data
+}
+
+func fakeLookup(phone, url string, err error) PlaceLookup {
+	return func(context.Context, string, float64, float64) (string, string, error) { return phone, url, err }
+}
+
+func TestKonoDetailSummary(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	k := addKono(t, db, "k", 37.5, 127.5, true, true)
+	m1, m2, m3 := addProviderMember(t, db, "kakao"), addProviderMember(t, db, "kakao"), addProviderMember(t, db, "kakao")
+	rate(t, db, m1, k, map[string]any{"mic": 3, "machine": "TJ"}, "1 day")
+	rate(t, db, m2, k, map[string]any{"mic": 1, "machine": "TJ"}, "1 day")
+	rate(t, db, m3, k, map[string]any{"mic": 3, "machine": "KY"}, "181 days")
+	rate(t, db, addProviderMember(t, db, "SAMPLE"), k, map[string]any{"mic": 3, "machine": "KY"}, "1 day")
+
+	code, d := konoDetail(t, db, strconv.FormatInt(k, 10), fakeLookup("02-1", "http://u", nil))
+	require.Equal(t, http.StatusOK, code)
+	assert.Equal(t, "k", d["name"])
+	assert.EqualValues(t, 2, d["raters"])
+	assert.Equal(t, "TJ", d["machine"])
+	assert.Equal(t, "02-1", d["phone"])
+	assert.Equal(t, "http://u", d["placeUrl"])
+	assert.Equal(t, true, d["coin"]) // name_coin, votes < 2
+	r := d["ratings"].(map[string]any)
+	assert.Equal(t, map[string]any{"avg": 2.0, "count": 2.0}, r["mic"])
+	assert.Equal(t, map[string]any{"avg": nil, "count": 0.0}, r["echo"])
+}
+
+func TestKonoDetailMachineTieNull(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	k := addKono(t, db, "k", 37.5, 127.5, true, false)
+	rate(t, db, addProviderMember(t, db, "kakao"), k, map[string]any{"machine": "TJ"}, "1 day")
+	rate(t, db, addProviderMember(t, db, "kakao"), k, map[string]any{"machine": "KY"}, "1 day")
+	_, d := konoDetail(t, db, strconv.FormatInt(k, 10), fakeLookup("", "", nil))
+	assert.Nil(t, d["machine"])
+	assert.Nil(t, d["phone"]) // empty from Kakao -> null
+	assert.Nil(t, d["placeUrl"])
+}
+
+func TestKonoDetailLookupFails(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	k := addKono(t, db, "k", 37.5, 127.5, true, false)
+	code, d := konoDetail(t, db, strconv.FormatInt(k, 10), fakeLookup("", "", errors.New("down")))
+	require.Equal(t, http.StatusOK, code)
+	assert.Nil(t, d["phone"])
+	assert.Nil(t, d["placeUrl"])
+}
+
+func TestKonoDetailNotFound(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	closed := addKono(t, db, "c", 37.5, 127.5, false, false)
+	for _, id := range []string{"999999", strconv.FormatInt(closed, 10)} {
+		code, _ := konoDetail(t, db, id, fakeLookup("", "", nil))
+		assert.Equal(t, http.StatusNotFound, code, id)
+	}
+	code, _ := konoDetail(t, db, "abc", fakeLookup("", "", nil))
+	assert.Equal(t, http.StatusBadRequest, code)
+}
+
+func TestKonoDetailNoStore(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	cols := func() string {
+		var s string
+		require.NoError(t, db.QueryRow(`select string_agg(column_name, ',' order by column_name) from information_schema.columns where table_schema = current_schema() and table_name = 'kono'`).Scan(&s))
+		return s
+	}
+	k := addKono(t, db, "k", 37.5, 127.5, true, false)
+	konoDetail(t, db, strconv.FormatInt(k, 10), fakeLookup("02-1", "http://u", nil))
+	assert.Equal(t, "address,kono_id,lat,lng,name,name_coin,open,source_key,updated_at", cols())
 }

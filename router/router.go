@@ -118,6 +118,7 @@ func SetupRouter(db *sql.DB, rdb *redis.Client, firebaseApp *firebase.App) *gin.
 	konos := r.Group("/api/v1/konos")
 	{
 		konos.GET("", handler.KonoList(db))
+		konos.GET("/:konoId", handler.KonoDetail(db, handler.KakaoPlaceLookup("https://dapi.kakao.com", conf.AuthConfigInstance.KAKAO_REST_API_KEY)))
 	}
 
 	recommendV2 := r.Group("/api/v2/recommend")

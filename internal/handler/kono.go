@@ -4,6 +4,7 @@ import (
 	"SingSong-Server/internal/pkg"
 	"database/sql"
 	"fmt"
+	"log"
 	"net/http"
 	"strconv"
 
@@ -107,5 +108,87 @@ func KonoList(db *sql.DB) gin.HandlerFunc {
 			out.Konos, out.Truncated = out.Konos[:konoMaxList], true
 		}
 		pkg.BaseResponse(c, http.StatusOK, "success", out)
+	}
+}
+
+type KonoAvg struct {
+	Avg   *float64 `json:"avg"`
+	Count int      `json:"count"`
+}
+
+type KonoRatings struct {
+	Mic      KonoAvg `json:"mic"`
+	Echo     KonoAvg `json:"echo"`
+	Sound    KonoAvg `json:"sound"`
+	Clean    KonoAvg `json:"clean"`
+	NewSongs KonoAvg `json:"newSongs"`
+	Wait     KonoAvg `json:"wait"`
+}
+
+type KonoDetailResponse struct {
+	KonoID   int64       `json:"konoId"`
+	Name     string      `json:"name"`
+	Address  *string     `json:"address"`
+	Coin     *bool       `json:"coin"`
+	Raters   int         `json:"raters"`
+	Ratings  KonoRatings `json:"ratings"`
+	Machine  *string     `json:"machine"`
+	Phone    *string     `json:"phone"`
+	PlaceURL *string     `json:"placeUrl"`
+}
+
+// KonoDetail godoc
+// @Summary      코노 상세
+// @Description  최근 180일 평가 요약. 전화·링크는 카카오에서 실시간 조회(저장 안 함, 실패하면 null).
+// @Tags         Kono
+// @Produce      json
+// @Param        konoId path int true "코노 ID"
+// @Success      200 {object} pkg.BaseResponseStruct{data=KonoDetailResponse} "성공"
+// @Router       /v1/konos/{konoId} [get]
+func KonoDetail(db *sql.DB, lookup PlaceLookup) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		id, err := strconv.ParseInt(c.Param("konoId"), 10, 64)
+		if err != nil {
+			pkg.BaseResponse(c, http.StatusBadRequest, "bad konoId", nil)
+			return
+		}
+		var d KonoDetailResponse
+		var lat, lng float64
+		r := &d.Ratings
+		err = db.QueryRowContext(c.Request.Context(), fmt.Sprintf(`select k.kono_id, k.name, k.address, k.lat, k.lng, %s,
+				(select count(*) from %[2]s r where r.kono_id = k.kono_id),
+				(select round(avg(mic)::numeric, 2)::float8 from %[2]s r where r.kono_id = k.kono_id), (select count(mic) from %[2]s r where r.kono_id = k.kono_id),
+				(select round(avg(echo)::numeric, 2)::float8 from %[2]s r where r.kono_id = k.kono_id), (select count(echo) from %[2]s r where r.kono_id = k.kono_id),
+				(select round(avg(sound)::numeric, 2)::float8 from %[2]s r where r.kono_id = k.kono_id), (select count(sound) from %[2]s r where r.kono_id = k.kono_id),
+				(select round(avg(clean)::numeric, 2)::float8 from %[2]s r where r.kono_id = k.kono_id), (select count(clean) from %[2]s r where r.kono_id = k.kono_id),
+				(select round(avg(new_songs)::numeric, 2)::float8 from %[2]s r where r.kono_id = k.kono_id), (select count(new_songs) from %[2]s r where r.kono_id = k.kono_id),
+				(select round(avg(wait)::numeric, 2)::float8 from %[2]s r where r.kono_id = k.kono_id), (select count(wait) from %[2]s r where r.kono_id = k.kono_id),
+				(select case when count(*) = 1 or (array_agg(n order by n desc))[1] > (array_agg(n order by n desc))[2] then (array_agg(machine order by n desc))[1] end
+				 from (select machine, count(*) n from %[2]s r where r.kono_id = k.kono_id and machine is not null group by machine) t)
+			from kono k %s where k.open and k.kono_id = $1`, konoCoinExpr, konoRealRatings, konoVotes), id).
+			Scan(&d.KonoID, &d.Name, &d.Address, &lat, &lng, &d.Coin, &d.Raters,
+				&r.Mic.Avg, &r.Mic.Count, &r.Echo.Avg, &r.Echo.Count, &r.Sound.Avg, &r.Sound.Count,
+				&r.Clean.Avg, &r.Clean.Count, &r.NewSongs.Avg, &r.NewSongs.Count, &r.Wait.Avg, &r.Wait.Count, &d.Machine)
+		if err == sql.ErrNoRows {
+			pkg.BaseResponse(c, http.StatusNotFound, "kono not found", nil)
+			return
+		}
+		if err != nil {
+			pkg.SendToSentryWithStack(c, err)
+			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
+			return
+		}
+		// Kakao outage must not reach Sentry (it would bury real alerts); just log and omit phone/link.
+		phone, link, err := lookup(c.Request.Context(), d.Name, lat, lng)
+		if err != nil {
+			log.Printf("kono %d kakao lookup: %v", id, err)
+		}
+		if phone != "" {
+			d.Phone = &phone
+		}
+		if link != "" {
+			d.PlaceURL = &link
+		}
+		pkg.BaseResponse(c, http.StatusOK, "success", d)
 	}
 }
