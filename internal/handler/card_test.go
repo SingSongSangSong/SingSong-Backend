@@ -1,12 +1,22 @@
 package handler
 
 import (
+	"SingSong-Server/internal/airec"
 	"SingSong-Server/internal/pkg"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -106,4 +116,176 @@ func TestCardStatsEmptyGenresHidden(t *testing.T) {
 	assert.True(t, s.Ready)
 	assert.NotNil(t, s.Genres)
 	assert.Len(t, s.Genres, 0)
+}
+
+// fakeCardGemini counts calls and records the request bodies; reply is the model's JSON text.
+type fakeCardGemini struct {
+	calls  atomic.Int32
+	bodies []string
+}
+
+func newCardGemini(t *testing.T, status int, reply string, delay time.Duration) (*airec.Gemini, *fakeCardGemini) {
+	f := &fakeCardGemini{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.calls.Add(1)
+		b, _ := io.ReadAll(r.Body)
+		f.bodies = append(f.bodies, string(b))
+		select {
+		case <-time.After(delay):
+		case <-r.Context().Done():
+			return
+		}
+		if status != 200 {
+			w.WriteHeader(status)
+			return
+		}
+		out, _ := json.Marshal(map[string]any{"candidates": []any{map[string]any{"content": map[string]any{"parts": []any{map[string]any{"text": reply}}}}}})
+		w.Write(out)
+	}))
+	t.Cleanup(srv.Close)
+	return &airec.Gemini{Key: "k", BaseURL: srv.URL, Model: "m", HTTP: srv.Client()}, f
+}
+
+const cardGoodReply = `{"nickname":"새벽 감성 발라더","oneLine":"조용히 시작해서 3절에 터지는 타입"}`
+
+var cardNow = func() time.Time { return time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC) }
+
+func callCard(t *testing.T, db *sql.DB, rdb *redis.Client, gem *airec.Gemini, m int64) (int, MyCardResponse) {
+	t.Helper()
+	c, rec := pkg.NewTestGinContext("GET", "/api/v1/me/card", "")
+	memberCtx(m)(c)
+	MyCard(db, rdb, gem, cardNow)(c)
+	var out struct{ Data MyCardResponse }
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
+	return rec.Code, out.Data
+}
+
+func TestMyCardGuest401(t *testing.T) {
+	c, rec := pkg.NewTestGinContext("GET", "/api/v1/me/card", "")
+	memberCtx(0)(c)
+	MyCard(nil, nil, nil, cardNow)(c)
+	assert.Equal(t, 401, rec.Code)
+}
+
+func TestMyCardNotReady(t *testing.T) {
+	db, rdb := pkg.NewTestPG(t), pkg.NewTestRedis(t)
+	m := addQuizMember(t, db, "few@test.com")
+	addAction(t, db, m, addCardSong(t, db, "X", "발라드"), "SING")
+	addAction(t, db, m, addCardSong(t, db, "X", "발라드"), "SING")
+	gem, f := newCardGemini(t, 200, cardGoodReply, 0)
+	code, r := callCard(t, db, rdb, gem, m)
+	assert.Equal(t, 200, code)
+	assert.False(t, r.Ready)
+	assert.Equal(t, "", r.Nickname)
+	assert.Zero(t, f.calls.Load())
+}
+
+func TestMyCardUsesGemini(t *testing.T) {
+	db, rdb := pkg.NewTestPG(t), pkg.NewTestRedis(t)
+	m, _, _, _ := seedCard(t, db)
+	gem, f := newCardGemini(t, 200, cardGoodReply, 0)
+	code, r := callCard(t, db, rdb, gem, m)
+	assert.Equal(t, 200, code)
+	assert.True(t, r.Ready)
+	assert.Equal(t, "새벽 감성 발라더", r.Nickname)
+	assert.Equal(t, "조용히 시작해서 3절에 터지는 타입", r.OneLine)
+	require.Len(t, f.bodies, 1)
+	assert.NotContains(t, f.bodies[0], "card@test.com")
+	assert.Contains(t, f.bodies[0], "발라드")
+}
+
+func TestMyCardCacheHit(t *testing.T) {
+	db, rdb := pkg.NewTestPG(t), pkg.NewTestRedis(t)
+	m, _, _, _ := seedCard(t, db)
+	gem, f := newCardGemini(t, 200, cardGoodReply, 0)
+	callCard(t, db, rdb, gem, m)
+	_, r := callCard(t, db, rdb, gem, m)
+	assert.Equal(t, int32(1), f.calls.Load())
+	assert.Equal(t, "새벽 감성 발라더", r.Nickname)
+}
+
+func TestMyCardDailyLimit(t *testing.T) {
+	db, rdb := pkg.NewTestPG(t), pkg.NewTestRedis(t)
+	m, _, _, _ := seedCard(t, db)
+	gem, f := newCardGemini(t, 200, cardGoodReply, 0)
+	callCard(t, db, rdb, gem, m)
+	addAction(t, db, m, addCardSong(t, db, "Z", "록"), "SING") // changes the hash
+	_, r := callCard(t, db, rdb, gem, m)
+	assert.Equal(t, int32(1), f.calls.Load())
+	assert.Equal(t, "새벽 감성 발라더", r.Nickname)
+	assert.Equal(t, "조용히 시작해서 3절에 터지는 타입", r.OneLine)
+}
+
+func TestMyCardGeminiBadOutput(t *testing.T) {
+	old := cardAITimeout
+	cardAITimeout = 50 * time.Millisecond
+	t.Cleanup(func() { cardAITimeout = old })
+	cases := []struct {
+		name   string
+		status int
+		reply  string
+		delay  time.Duration
+	}{
+		{"13 rune nickname", 200, `{"nickname":"` + strings.Repeat("가", 13) + `","oneLine":"ok"}`, 0},
+		{"41 rune oneLine", 200, `{"nickname":"별명","oneLine":"` + strings.Repeat("가", 41) + `"}`, 0},
+		{"broken json", 200, `{"nickname":`, 0},
+		{"empty", 200, ``, 0},
+		{"http 500", 500, ``, 0},
+		{"timeout", 200, cardGoodReply, 500 * time.Millisecond},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			db, rdb := pkg.NewTestPG(t), pkg.NewTestRedis(t)
+			m, _, _, _ := seedCard(t, db)
+			gem, _ := newCardGemini(t, tc.status, tc.reply, tc.delay)
+			code, r := callCard(t, db, rdb, gem, m)
+			wantN, wantO := ruleNickname(r.CardStats)
+			assert.Equal(t, 200, code)
+			assert.Equal(t, wantN, r.Nickname)
+			assert.Equal(t, wantO, r.OneLine)
+			assert.Equal(t, "감성 발라더", r.Nickname)
+		})
+	}
+}
+
+func TestMyCardNilGemini(t *testing.T) {
+	db, rdb := pkg.NewTestPG(t), pkg.NewTestRedis(t)
+	m, _, _, _ := seedCard(t, db)
+	code, r := callCard(t, db, rdb, nil, m)
+	assert.Equal(t, 200, code)
+	assert.Equal(t, "감성 발라더", r.Nickname)
+}
+
+func TestMyCardRedisDown(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	pkg.NewTestRedis(t) // skips without TEST_REDIS_ADDR
+	dead := redis.NewClient(&redis.Options{Addr: os.Getenv("TEST_REDIS_ADDR")})
+	dead.Close()
+	m, _, _, _ := seedCard(t, db)
+	gem, f := newCardGemini(t, 200, cardGoodReply, 0)
+	code, r := callCard(t, db, dead, gem, m)
+	assert.Equal(t, 200, code)
+	assert.Equal(t, "감성 발라더", r.Nickname)
+	assert.Zero(t, f.calls.Load())
+}
+
+func TestRuleNickname(t *testing.T) {
+	cases := []struct {
+		genre, artist, wantN, wantO string
+	}{
+		{"발라드", "아이유", "감성 발라더", "아이유를 자주 부르는 사람"},
+		{"댄스", "", "분위기 메이커", "뭐든 잘 부르는 사람"},
+		{"클래식", "X", "노래방 만능캐", "X를 자주 부르는 사람"},
+	}
+	for _, tc := range cases {
+		s := CardStats{Genres: []CardGenre{{tc.genre, 1}}}
+		if tc.artist != "" {
+			s.Artists = []string{tc.artist}
+		}
+		n, o := ruleNickname(s)
+		assert.Equal(t, tc.wantN, n)
+		assert.Equal(t, tc.wantO, o)
+	}
+	n, _ := ruleNickname(CardStats{})
+	assert.Equal(t, "노래방 만능캐", n)
 }

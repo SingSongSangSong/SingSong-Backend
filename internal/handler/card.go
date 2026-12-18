@@ -1,11 +1,23 @@
 package handler
 
 import (
+	"SingSong-Server/internal/airec"
+	"SingSong-Server/internal/game"
+	"SingSong-Server/internal/pkg"
 	"context"
+	"crypto/sha1"
 	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
+
+	"github.com/gin-gonic/gin"
+	"github.com/redis/go-redis/v9"
 )
 
 type CardGenre struct {
@@ -156,4 +168,179 @@ func topNames(m map[string]int, n int) []string {
 		names = names[:n]
 	}
 	return names
+}
+
+type MyCardResponse struct {
+	CardStats
+	Nickname string `json:"nickname"`
+	OneLine  string `json:"oneLine"`
+}
+
+type cardLine struct {
+	Nickname string `json:"nickname"`
+	OneLine  string `json:"oneLine"`
+}
+
+var cardAITimeout = 8 * time.Second // var so tests can shorten it
+
+const cardSystem = "너는 노래방 취향 카드에 붙일 별명을 짓는 작가야. 한국어로, 장난스럽고 칭찬하는 말투로 써. " +
+	"비꼬기, 외모 언급, 노래 실력 깎아내리기는 절대 하지 마. 별명은 12자 이내, 한 줄 소개는 40자 이내로."
+
+var cardSchema = map[string]any{
+	"type": "object",
+	"properties": map[string]any{
+		"nickname": map[string]any{"type": "string"},
+		"oneLine":  map[string]any{"type": "string"},
+	},
+	"required": []string{"nickname", "oneLine"},
+}
+
+var ruleNicknames = map[string]string{
+	"발라드": "감성 발라더", "댄스": "분위기 메이커", "랩/힙합": "랩 좀 하는 사람", "R&B": "그루브 장인",
+	"록/메탈": "샤우팅 담당", "인디": "숨은 명곡 수집가", "트로트": "흥 부자", "J-POP": "제이팝 덕후", "POP": "팝송 장인",
+}
+
+// ruleNickname is the no-AI fallback: first genre picks the nickname, top artist the one-liner.
+func ruleNickname(s CardStats) (nickname, oneLine string) {
+	nickname = "노래방 만능캐"
+	if len(s.Genres) > 0 {
+		if n, ok := ruleNicknames[s.Genres[0].Name]; ok {
+			nickname = n
+		}
+	}
+	oneLine = "뭐든 잘 부르는 사람"
+	if len(s.Artists) > 0 {
+		oneLine = s.Artists[0] + "를 자주 부르는 사람"
+	}
+	return
+}
+
+// cardHash fingerprints what the AI sees (genres, artists, top song ids) so unchanged taste hits the cache.
+func cardHash(s CardStats) string {
+	var b strings.Builder
+	for _, g := range s.Genres {
+		fmt.Fprintf(&b, "%s:%v,", g.Name, g.Ratio)
+	}
+	b.WriteString("|" + strings.Join(s.Artists, ",") + "|")
+	for _, t := range s.TopSongs {
+		fmt.Fprintf(&b, "%d,", t.SongID)
+	}
+	return fmt.Sprintf("%x", sha1.Sum([]byte(b.String())))[:12]
+}
+
+// cardPrompt carries only genre names/ratios, artist names and song titles.
+func cardPrompt(s CardStats) string {
+	var b strings.Builder
+	b.WriteString("장르:")
+	for _, g := range s.Genres {
+		fmt.Fprintf(&b, " %s %d%%,", g.Name, int(g.Ratio*100+0.5))
+	}
+	b.WriteString("\n가수: " + strings.Join(s.Artists, ", ") + "\n곡:")
+	for _, t := range s.TopSongs {
+		b.WriteString(" " + t.SongName + ",")
+	}
+	return b.String()
+}
+
+func validCardLine(l cardLine) bool {
+	n, o := strings.TrimSpace(l.Nickname), strings.TrimSpace(l.OneLine)
+	return n != "" && o != "" && utf8.RuneCountInString(n) <= 12 && utf8.RuneCountInString(o) <= 40
+}
+
+// cardLineFor returns the AI line (cached, once per KST day) or the rule line; any AI/Redis failure goes to Sentry.
+func cardLineFor(c *gin.Context, rdb *redis.Client, gem *airec.Gemini, now time.Time, memberID int64, s CardStats) cardLine {
+	rn, ro := ruleNickname(s)
+	rule := cardLine{rn, ro}
+	if gem == nil {
+		return rule
+	}
+	ctx := c.Request.Context()
+	prefix := fmt.Sprintf("card:%d:", memberID)
+	cacheKey, dayKey, lastKey := prefix+cardHash(s), prefix+"day:"+game.KSTDate(now), prefix+"last"
+	fail := func(err error) cardLine { pkg.SendToSentryWithStack(c, err); return rule }
+
+	read := func(key string) (cardLine, bool, error) {
+		raw, err := rdb.Get(ctx, key).Result()
+		if errors.Is(err, redis.Nil) {
+			return cardLine{}, false, nil
+		}
+		var l cardLine
+		if err == nil {
+			err = json.Unmarshal([]byte(raw), &l)
+		}
+		return l, err == nil, err
+	}
+	if l, ok, err := read(cacheKey); err != nil {
+		return fail(err)
+	} else if ok {
+		return l
+	}
+	marked, err := rdb.Exists(ctx, dayKey).Result()
+	if err != nil {
+		return fail(err)
+	}
+	if marked > 0 {
+		l, ok, err := read(lastKey)
+		if err != nil {
+			return fail(err)
+		}
+		if !ok {
+			return rule
+		}
+		return l
+	}
+
+	aiCtx, cancel := context.WithTimeout(ctx, cardAITimeout)
+	defer cancel()
+	out, err := gem.GenerateJSON(aiCtx, cardSystem, cardPrompt(s), cardSchema)
+	if err != nil {
+		return fail(err)
+	}
+	var l cardLine
+	if err := json.Unmarshal(out, &l); err != nil {
+		return fail(err)
+	}
+	if !validCardLine(l) {
+		return fail(errors.New("card nickname: AI output failed validation"))
+	}
+	l.Nickname, l.OneLine = strings.TrimSpace(l.Nickname), strings.TrimSpace(l.OneLine)
+	val, _ := json.Marshal(l)
+	pipe := rdb.Pipeline()
+	pipe.Set(ctx, cacheKey, val, 24*time.Hour)
+	pipe.Set(ctx, dayKey, 1, 24*time.Hour)
+	pipe.Set(ctx, lastKey, val, 30*24*time.Hour)
+	if _, err := pipe.Exec(ctx); err != nil {
+		pkg.SendToSentryWithStack(c, err) // the line is valid, so still return it
+	}
+	return l
+}
+
+// MyCard godoc
+// @Summary      내 노래방 카드
+// @Description  부른 곡·킵한 곡으로 만든 취향 카드와 AI 별명입니다. 곡이 3개 미만이면 ready=false이고 별명은 비어 있습니다. AI가 안 되면 규칙 별명입니다. 비회원은 401입니다.
+// @Tags         Card
+// @Produce      json
+// @Security     BearerAuth
+// @Success      200 {object} MyCardResponse
+// @Router       /api/v1/me/card [get]
+func MyCard(db *sql.DB, rdb *redis.Client, gem *airec.Gemini, now func() time.Time) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		memberID := c.GetInt64("memberId")
+		if memberID <= 0 {
+			pkg.BaseResponse(c, http.StatusUnauthorized, "unauthorized", nil)
+			return
+		}
+		stats, err := cardStats(c.Request.Context(), db, memberID)
+		if err != nil {
+			pkg.SendToSentryWithStack(c, err)
+			pkg.BaseResponse(c, http.StatusInternalServerError, "error - card", nil)
+			return
+		}
+		resp := MyCardResponse{CardStats: stats}
+		if stats.Ready {
+			l := cardLineFor(c, rdb, gem, now(), memberID, stats)
+			resp.Nickname, resp.OneLine = l.Nickname, l.OneLine
+		}
+		pkg.BaseResponse(c, http.StatusOK, "success", resp)
+	}
 }

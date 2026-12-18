@@ -178,6 +178,8 @@ func SetupRouter(db *sql.DB, rdb *redis.Client, firebaseApp *firebase.App) *gin.
 	r.GET("/api/v1/explore", middleware.AuthMiddleware(db), handler.Explore(db, aiDeps))
 	r.GET("/api/v1/pick", middleware.AuthMiddleware(db), handler.Pick(db))
 
+	r.GET("/api/v1/me/card", middleware.AuthMiddleware(db), handler.MyCard(db, rdb, aiDeps.Gemini, time.Now))
+
 	// 노래 상세
 	songs := r.Group("/api/v1/songs")
 	{
