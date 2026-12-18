@@ -115,29 +115,28 @@
 
 ## 앱
 
-### Task 3: 이름·문구 바꾸기, 코노 지도 빼기
+### Task 3: 이름·문구 바꾸기 (코노 지도는 건드리지 않음)
 
 **Files:**
 - Modify: `src/constants/navigations.ts:13` (`PLAYGROUND: '놀이터'`)
 - Modify: `src/components/module/PlaygroundGameCards.tsx` (배너·아이콘·오늘 해볼 것 문구, 지도 제거)
 - Modify: `src/navigations/stack/PlaygroundStackNavigator.tsx` 또는 `src/screens/playground/SongPickScreen.tsx` (노래 뽑기 화면 제목 → `뭐 부를지 모를 때`)
-- Delete: `src/utils/map.ts`, `__tests__/map.test.ts`
 - Test: `__tests__/playgroundScreen.test.tsx`, `__tests__/game.test.tsx`(배너 문구를 검사하는 기존 테스트), `__tests__/songPickScreen.test.tsx`
 
 **Interfaces:**
-- Produces: 아이콘 줄 4번째 자리 `IconTile label="내 카드"`와 오늘 해볼 것 마지막 줄 `title="내 노래방 카드"`는 이 Task에서 자리만 만들고 `onPress`는 `navigation.navigate(playgroundStackNavigations.PLAYGROUND_MY_CARD)` — 상수와 화면은 Task 6이 만든다. 이 Task에서는 상수 `PLAYGROUND_MY_CARD: '_PlaygroundMyCard'`와 `types/navigation.ts`의 `[PLAYGROUND_MY_CARD]: undefined`까지 넣고, 스택 화면 등록은 Task 6.
+- Produces: 오늘 해볼 것에 새 줄 `title="내 노래방 카드"`는 이 Task에서 자리만 만들고 `onPress`는 `navigation.navigate(playgroundStackNavigations.PLAYGROUND_MY_CARD)` — 상수와 화면은 Task 6이 만든다. 이 Task에서는 상수 `PLAYGROUND_MY_CARD: '_PlaygroundMyCard'`와 `types/navigation.ts`의 `[PLAYGROUND_MY_CARD]: undefined`까지 넣고, 스택 화면 등록은 Task 6.
 
 - [ ] **Step 1: 실패하는 테스트 (문구는 스펙 1.3 그대로)**
-  - 허브: `getByText('노래 퀴즈')`, `getByText('최애 월드컵')`, `getByText('랜덤 노래')`, `getByText('내 카드')`; `queryByText('코노 지도')`·`queryByText('근처 코인노래방')`는 null.
+  - 허브: `getByText('노래 퀴즈')`, `getByText('최애 월드컵')`, `getByText('랜덤 노래')`, 그리고 `getByText('코노 지도')`·`getByText('근처 코인노래방')`는 그대로 있다.
   - 오늘 해볼 것: `'노래 맞히기 퀴즈'` + `'앨범 표지·발매연도 보고 맞히기'`; 테마 "가수 월드컵"이면 `'최애 가수 월드컵'` + `'둘 중 더 좋은 쪽을 골라 1등 찾기'`; `'나온 곡은 무조건 부르기'` + `'뭐 부를지 모를 때'`; `'내 노래방 카드'` + `'내 노래방 카드 만들고 자랑하기'`.
   - 배너: 테마 "가수 월드컵" → `'이번 주 최애 가수 월드컵'`.
   - 퀴즈 끝난 날은 기존 `오늘 완료 {n}/5`를 그대로 둔다(제목만 대체).
   - 노래 뽑기 화면 제목 `'뭐 부를지 모를 때'`.
   - 탭 라벨: `mainTabNavigations.PLAYGROUND === '놀이터'`.
 - [ ] **Step 2:** `npx jest __tests__/playgroundScreen.test.tsx __tests__/game.test.tsx __tests__/songPickScreen.test.tsx` → FAIL
-- [ ] **Step 3: 구현** — 문구 교체, `openMapChooser` import·아이콘·줄 삭제, `map.ts`·`map.test.ts` 삭제. 접근성 라벨도 새 이름으로.
+- [ ] **Step 3: 구현** — 문구 교체와 "내 노래방 카드" 줄 추가. 코노 지도 아이콘·줄·`map.ts`·`map.test.ts`는 건드리지 않는다(다른 세션 담당). 접근성 라벨도 새 이름으로.
 - [ ] **Step 4:** 같은 명령 → PASS, `npx tsc --noEmit` → 0
-- [ ] **Step 5:** `git commit -m "feat(playground): clear names, drop coin karaoke map"`
+- [ ] **Step 5:** `git commit -m "feat(playground): clear names, my card entry"`
 
 ### Task 4: 불렀어요 | 몰라요 한 줄
 
@@ -200,7 +199,7 @@
   - 오류 → `'카드를 불러오지 못했어요'` + `다시 시도`.
   - `이미지로 공유하기` 누르면 `captureRef` → `Share.open({url})`; 사용자가 취소(`Share.open`이 `{message:'User did not share'}` 등 취소 오류로 reject)하면 알림 없음, 그 밖의 오류는 `Alert.alert('공유하지 못했어요')`.
 - [ ] **Step 2:** `npx jest __tests__/myCardScreen.test.tsx` → FAIL
-- [ ] **Step 3: 구현** — 카드 영역 `ref`에 `captureRef(ref, {format:'png', quality:1})`. 세로형 카드, 색은 `designatedColor`. 허브의 "내 카드" 아이콘과 "내 노래방 카드" 줄이 이 화면으로 간다.
+- [ ] **Step 3: 구현** — 카드 영역 `ref`에 `captureRef(ref, {format:'png', quality:1})`. 세로형 카드, 색은 `designatedColor`. 허브의 "내 노래방 카드" 줄이 이 화면으로 간다.
 - [ ] **Step 4:** 같은 명령 → PASS, 전체 `npx tsc --noEmit && npx jest` → 모두 통과
 - [ ] **Step 5:** `git commit -m "feat(playground): my karaoke card screen with image share"` (pbxproj가 pod install로 바뀌면 그 변경이 의존성 추가 때문인지 확인하고, 새 라이브러리 때문이면 같이 커밋; 무관한 로케일·경로 변경이면 되돌린다)
 
