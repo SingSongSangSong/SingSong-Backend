@@ -25,7 +25,8 @@ type SentryConfig struct {
 type AuthConfig struct {
 	SECRET_KEY                   string
 	ADMIN_TOKEN                  string // 관리용 쓰기 API(X-Admin-Token). 비어 있으면 그 API들은 늘 403
-	KAKAO_REST_API_KEY           string
+	KAKAO_REST_API_KEY           string // 실제로는 네이티브 앱 키: 로그인 id_token의 aud 검사용
+	KAKAO_LOCAL_API_KEY          string // 카카오 REST API 키: 코노 장소 검색(Kakao Local)용. 비어 있으면 전화번호·링크 없이 응답
 	KAKAO_ISSUER                 string
 	APPLE_CLIENT_ID              string
 	APPLE_ISSUER                 string
@@ -74,6 +75,7 @@ func init() {
 		SECRET_KEY:                   os.Getenv("SECRET_KEY"),
 		ADMIN_TOKEN:                  os.Getenv("ADMIN_TOKEN"),
 		KAKAO_REST_API_KEY:           os.Getenv("KAKAO_REST_API_KEY"),
+		KAKAO_LOCAL_API_KEY:          os.Getenv("KAKAO_LOCAL_API_KEY"),
 		KAKAO_ISSUER:                 os.Getenv("KAKAO_ISSUER"),
 		APPLE_CLIENT_ID:              os.Getenv("APPLE_CLIENT_ID"),
 		APPLE_ISSUER:                 os.Getenv("APPLE_ISSUER"),
