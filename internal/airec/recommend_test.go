@@ -637,3 +637,22 @@ func TestRecommendLikeArtistWithoutEmbeddings(t *testing.T) {
 		assert.True(t, s.Genre == "댄스" && s.Gender == "남성", "top 5: %v", titlesOf(res))
 	}
 }
+
+func TestPersonalVectorIgnoresUnknown(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	var ids []int64
+	for i := 0; i < 4; i++ {
+		id := addSong(t, db, tsong{name: fmt.Sprintf("곡%d", i), artist: fmt.Sprintf("가수%d", i)})
+		addEmb(t, db, id, axisVec(0, 1, 0))
+		ids = append(ids, id)
+	}
+	for _, id := range ids[:3] {
+		mustExec(t, db, `insert into member_action (member_id, song_info_id, action_type, action_score, created_at) values (7,$1,'KEEP',2, now() - interval '1 day')`, id)
+	}
+	// 100 newer UNKNOWN marks must not push the KEEP signals out of the latest-100 window
+	mustExec(t, db, `insert into member_action (member_id, song_info_id, action_type, action_score) select 7, $1, 'UNKNOWN', 0 from generate_series(1,100)`, ids[3])
+	pv, err := personalVector(context.Background(), db, User{MemberID: 7})
+	if err != nil || pv == nil {
+		t.Fatalf("pv=%v err=%v", pv != nil, err)
+	}
+}

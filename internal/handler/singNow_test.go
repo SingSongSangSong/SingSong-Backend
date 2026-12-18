@@ -95,3 +95,27 @@ func TestSingNowBasis(t *testing.T) {
 	_, d = callSingNow(t, db, memberCtx(id))
 	assert.Equal(t, "발라드·이별 · 보관한 곡 포함", d["basis"])
 }
+
+func TestSingNowSkipsUnknown(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	id := addTestMember(t, db)
+	var songs []int64
+	for i := 1; i <= 25; i++ {
+		var s int64
+		require.NoError(t, db.QueryRow(`insert into song_info (song_name, artist_name, genre, artist_gender, tj_score, song_number, ballads) values ($1,$2,'발라드','남성',$3,$4,true) returning song_info_id`,
+			fmt.Sprintf("곡%d", i), fmt.Sprintf("가수%d", i), float64(i), 5000+i).Scan(&s))
+		songs = append(songs, s)
+	}
+	_, err := db.Exec(`insert into member_preference (member_id, tags) values ($1, '{ballads}')`, id)
+	require.NoError(t, err)
+	for _, s := range songs[:5] {
+		addAction(t, db, id, s, "UNKNOWN")
+	}
+	for i := 0; i < 10; i++ { // RecommendTags shuffles: repeat so a leak would show
+		_, d := callSingNow(t, db, memberCtx(id))
+		got := songIDs(d["songs"])
+		for _, s := range songs[:5] {
+			assert.False(t, got[s])
+		}
+	}
+}

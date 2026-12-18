@@ -71,3 +71,18 @@ func TestBuildChartEmptyDB(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "[]", v)
 }
+
+func TestChartSkipsUnknownOnly(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	for i := 1; i <= 2; i++ {
+		_, err := db.Exec(`insert into song_info(song_name, artist_name, song_number) values ($1,'a',$2)`, fmt.Sprintf("s%d", i), 1000+i)
+		require.NoError(t, err)
+	}
+	_, err := db.Exec(`insert into member_action(member_id, gender, birthyear, song_info_id, action_type, action_score)
+		values (1,'MALE', extract(year from now())::int - 24, 1, 'LIKE', 5), (1,'MALE', extract(year from now())::int - 24, 2, 'UNKNOWN', 0)`)
+	require.NoError(t, err)
+	songs, err := queryHistory(context.Background(), db)
+	require.NoError(t, err)
+	require.Len(t, songs, 1)
+	assert.Equal(t, "s1", songs[0].SongName)
+}
