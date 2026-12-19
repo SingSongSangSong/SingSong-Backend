@@ -3,11 +3,13 @@ package handler
 import (
 	"SingSong-Server/internal/pkg"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"testing"
 	"time"
 
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -45,10 +47,11 @@ func TestBuildChartScoresAndSkipsMR(t *testing.T) {
 			fmt.Sprintf("s%d", i), 1000+i, float32(i), i == 3)
 		require.NoError(t, err)
 	}
-	// s1에 남성 20대 행동 -> 남성 20 차트 1위, MR(s3)은 폴백에서 제외
-	_, err := db.Exec(`insert into member_action(member_id, gender, birthyear, song_info_id, action_type, action_score)
-		values (1,'MALE', extract(year from now())::int - 24, 1, 'LIKE', 5)`)
-	require.NoError(t, err)
+	// s1에 남성 20대 회원 3명 행동 -> 남성 20 차트 1위, MR(s3)은 폴백에서 제외
+	for m := 1; m <= 3; m++ {
+		insertAction(t, db, m, 1)
+	}
+	var err error
 	now := time.Now()
 	require.NoError(t, BuildChart(ctx, db, rdb, now))
 
@@ -85,4 +88,96 @@ func TestChartSkipsUnknownOnly(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, songs, 1)
 	assert.Equal(t, "s1", songs[0].SongName)
+}
+
+func insertSongs(t *testing.T, db *sql.DB, n int) {
+	for i := 1; i <= n; i++ {
+		_, err := db.Exec(`insert into song_info(song_name, artist_name, song_number, popularity) values ($1,'a',$2,$3)`,
+			fmt.Sprintf("s%d", i), 1000+i, float32(i)/100)
+		require.NoError(t, err)
+	}
+}
+
+// 남성 24세 회원 memberID가 songID에 LIKE(5점)
+func insertAction(t *testing.T, db *sql.DB, memberID, songID int) {
+	_, err := db.Exec(`insert into member_action(member_id, gender, birthyear, song_info_id, action_type, action_score)
+		values ($1,'MALE', extract(year from now())::int - 24, $2, 'LIKE', 5)`, memberID, songID)
+	require.NoError(t, err)
+}
+
+func insertPicks(t *testing.T, db *sql.DB, gender, age string, songIDs ...int) {
+	for i, id := range songIDs {
+		_, err := db.Exec(`insert into chart_pick(gender, age_group, position, song_info_id) values ($1,$2,$3,$4)`, gender, age, i+1, id)
+		require.NoError(t, err)
+	}
+}
+
+func chartNames(t *testing.T, rdb *redis.Client, now time.Time, cell string) []string {
+	base, _ := chartKeyBase(now)
+	v, err := rdb.Get(context.Background(), base+"_"+cell).Result()
+	require.NoError(t, err)
+	var songs []SongStruct
+	require.NoError(t, json.Unmarshal([]byte(v), &songs))
+	names := make([]string, len(songs))
+	for i, s := range songs {
+		names[i] = s.SongName
+	}
+	return names
+}
+
+func TestBuildChartNeedsThreeMembers(t *testing.T) {
+	db, rdb := pkg.NewTestPG(t), pkg.NewTestRedis(t)
+	insertSongs(t, db, 3)
+	insertAction(t, db, 1, 1)
+	insertAction(t, db, 2, 1) // s1: 회원 2명 -> 사용자 기반 아님
+	for m := 1; m <= 3; m++ {
+		insertAction(t, db, m, 2) // s2: 회원 3명
+	}
+	insertPicks(t, db, "MALE", "20", 3)
+	now := time.Now()
+	require.NoError(t, BuildChart(context.Background(), db, rdb, now))
+	assert.Equal(t, []string{"s2", "s3", "s1"}, chartNames(t, rdb, now, "MALE_20"))
+}
+
+func TestBuildChartPicksThenPopular(t *testing.T) {
+	db, rdb := pkg.NewTestPG(t), pkg.NewTestRedis(t)
+	insertSongs(t, db, 25)
+	insertPicks(t, db, "MIXED", "ALL", 1, 2)
+	now := time.Now()
+	require.NoError(t, BuildChart(context.Background(), db, rdb, now))
+	mixed := chartNames(t, rdb, now, "MIXED_ALL")
+	require.Len(t, mixed, 20)
+	assert.Equal(t, []string{"s1", "s2", "s25"}, mixed[:3])
+	assert.Equal(t, "s25", chartNames(t, rdb, now, "FEMALE_10")[0])
+}
+
+func TestBuildChartPicksSkipDuplicates(t *testing.T) {
+	db, rdb := pkg.NewTestPG(t), pkg.NewTestRedis(t)
+	insertSongs(t, db, 2)
+	for m := 1; m <= 3; m++ {
+		insertAction(t, db, m, 1)
+	}
+	insertPicks(t, db, "MALE", "20", 1, 2)
+	now := time.Now()
+	require.NoError(t, BuildChart(context.Background(), db, rdb, now))
+	assert.Equal(t, []string{"s1", "s2"}, chartNames(t, rdb, now, "MALE_20"))
+}
+
+func TestBuildChartWithoutPickTable(t *testing.T) {
+	db, rdb := pkg.NewTestPG(t), pkg.NewTestRedis(t)
+	insertSongs(t, db, 25)
+	_, err := db.Exec(`drop table chart_pick`)
+	require.NoError(t, err)
+	now := time.Now()
+	require.NoError(t, BuildChart(context.Background(), db, rdb, now))
+	assert.Equal(t, "s25", chartNames(t, rdb, now, "MIXED_ALL")[0])
+}
+
+func TestBuildChartPickListedTwiceShowsOnce(t *testing.T) {
+	db, rdb := pkg.NewTestPG(t), pkg.NewTestRedis(t)
+	insertSongs(t, db, 2)
+	insertPicks(t, db, "MALE", "20", 1, 1, 2)
+	now := time.Now()
+	require.NoError(t, BuildChart(context.Background(), db, rdb, now))
+	assert.Equal(t, []string{"s1", "s2"}, chartNames(t, rdb, now, "MALE_20"))
 }

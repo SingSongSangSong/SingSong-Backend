@@ -32,9 +32,14 @@ type SongStruct struct {
 	Ranking         int         `json:"ranking"`
 	RankingChange   int         `json:"ranking_change"`
 	New             int         `json:"new"`
+	Members         int         `json:"-"` // 행동한 서로 다른 회원 수(사용자 기반 기준)
 }
 
-const chartSize = 20
+const (
+	chartSize = 20
+	// 이보다 적은 회원이 행동한 곡은 사용자 기반으로 올리지 않는다(한 사람이 띄우는 것 방지).
+	minChartMembers = 3
+)
 
 var (
 	chartGenders   = []string{"MALE", "FEMALE", "MIXED"}
@@ -67,6 +72,12 @@ func BuildChart(ctx context.Context, db *sql.DB, rdb *redis.Client, now time.Tim
 	if err != nil {
 		return err
 	}
+	// 편집 차트를 못 읽어도 차트는 만든다. 이 작업은 CronJob이라 Sentry 대신 로그가 보이는 곳이다.
+	picks, err := queryPicks(ctx, db)
+	if err != nil {
+		log.Printf("chart_pick skipped: %v", err)
+		picks = map[string]map[string][]SongStruct{}
+	}
 
 	scored := map[string]map[string][]SongStruct{}
 	for _, g := range chartGenders {
@@ -97,7 +108,8 @@ func BuildChart(ctx context.Context, db *sql.DB, rdb *redis.Client, now time.Tim
 	for _, g := range chartGenders {
 		cur[g], next[g] = map[string][]SongStruct{}, map[string][]SongStruct{}
 		for _, a := range chartAgeGroups {
-			top := fillFromPopular(getTop20ByScore(scored[g][a]), popular, g, a)
+			top := getTop20ByScore(withMembers(scored[g][a], minChartMembers))
+			top = fillFromPopular(fillFromPopular(top, picks[g][a], g, a), popular, g, a)
 			cur[g][a] = addRankingInfo(top, prev[g][a])
 			next[g][a] = addRankingInfo(top, cur[g][a])
 		}
@@ -119,6 +131,7 @@ func queryHistory(ctx context.Context, db *sql.DB) ([]SongStruct, error) {
 			SELECT
 				ma.song_info_id,
 				SUM(ma.action_score) AS total_score,
+				COUNT(DISTINCT ma.member_id) AS members,
 				ma.gender,
 				CASE
 					WHEN ma.birthyear IS NULL OR ma.birthyear = 0 OR ma.birthyear > extract(year from now())::int THEN 'ALL'
@@ -130,11 +143,12 @@ func queryHistory(ctx context.Context, db *sql.DB) ([]SongStruct, error) {
 				END AS age_group
 			FROM member_action AS ma
 			WHERE ma.created_at > now() - interval '8 weeks' AND ma.action_type <> 'UNKNOWN'
-			GROUP BY ma.song_info_id, ma.gender, 4
+			GROUP BY ma.song_info_id, ma.gender, 5
 		)
 		SELECT
 			ss.song_info_id,
 			ss.total_score,
+			ss.members,
 			s.song_name,
 			s.artist_name,
 			s.song_number,
@@ -158,7 +172,7 @@ func queryHistory(ctx context.Context, db *sql.DB) ([]SongStruct, error) {
 	results := make([]SongStruct, 0)
 	for rows.Next() {
 		var s SongStruct
-		if err := rows.Scan(&s.SongInfoID, &s.TotalScore, &s.SongName, &s.ArtistName, &s.SongNumber, &s.IsMR, &s.IsLive,
+		if err := rows.Scan(&s.SongInfoID, &s.TotalScore, &s.Members, &s.SongName, &s.ArtistName, &s.SongNumber, &s.IsMR, &s.IsLive,
 			&s.Album, &s.Gender, &s.AgeGroup, &s.MelonSongID, &s.LyricsVideoLink, &s.TJYoutubeLink); err != nil {
 			return nil, errors.Wrap(err, "인기차트 생성을 위한 쿼리 조회 실패")
 		}
@@ -193,6 +207,44 @@ func queryPopular(ctx context.Context, db *sql.DB) ([]SongStruct, error) {
 	return results, errors.Wrap(rows.Err(), "인기도 폴백 쿼리 실패")
 }
 
+// 칸별 편집 곡(chart_pick), position 순.
+func queryPicks(ctx context.Context, db *sql.DB) (map[string]map[string][]SongStruct, error) {
+	rows, err := db.QueryContext(ctx, `
+		SELECT cp.gender, cp.age_group, s.song_info_id, s.song_name, s.artist_name, s.song_number,
+		       COALESCE(s.is_mr, false)::int, COALESCE(s.is_live, false)::int, s.album, s.melon_song_id, s.lyrics_video_link, s.tj_youtube_link
+		FROM chart_pick cp JOIN song_info s ON s.song_info_id = cp.song_info_id
+		ORDER BY cp.gender, cp.age_group, cp.position`)
+	if err != nil {
+		return nil, errors.Wrap(err, "편집 차트 조회 실패")
+	}
+	defer rows.Close()
+
+	out := map[string]map[string][]SongStruct{}
+	for rows.Next() {
+		var g, a string
+		var s SongStruct
+		if err := rows.Scan(&g, &a, &s.SongInfoID, &s.SongName, &s.ArtistName, &s.SongNumber, &s.IsMR, &s.IsLive,
+			&s.Album, &s.MelonSongID, &s.LyricsVideoLink, &s.TJYoutubeLink); err != nil {
+			return nil, errors.Wrap(err, "편집 차트 조회 실패")
+		}
+		if out[g] == nil {
+			out[g] = map[string][]SongStruct{}
+		}
+		out[g][a] = append(out[g][a], s)
+	}
+	return out, errors.Wrap(rows.Err(), "편집 차트 조회 실패")
+}
+
+func withMembers(dataList []SongStruct, min int) []SongStruct {
+	out := make([]SongStruct, 0, len(dataList))
+	for _, s := range dataList {
+		if s.Members >= min {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
 func fillFromPopular(top, popular []SongStruct, gender, ageGroup string) []SongStruct {
 	have := map[int]bool{}
 	for _, s := range top {
@@ -207,6 +259,7 @@ func fillFromPopular(top, popular []SongStruct, gender, ageGroup string) []SongS
 		}
 		p.Gender, p.AgeGroup = null.StringFrom(gender), ageGroup
 		top = append(top, p)
+		have[p.SongInfoID] = true
 	}
 	return top
 }
@@ -215,6 +268,7 @@ func updateData(dataList []SongStruct, row SongStruct, gender, ageGroup string) 
 	for i := range dataList {
 		if dataList[i].SongInfoID == row.SongInfoID {
 			dataList[i].TotalScore += row.TotalScore
+			dataList[i].Members += row.Members // 회원은 성별·나이 그룹 하나에만 속하므로 합이 곧 전체
 			return dataList
 		}
 	}

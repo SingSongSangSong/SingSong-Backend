@@ -614,3 +614,12 @@ create table if not exists weekly_playlist_song (
     position smallint not null,
     primary key (weekly_playlist_id, song_info_id)
 );
+
+-- 인기차트 편집 곡. 칸(gender, age_group)마다 position 순. 사용자 행동이 모자란 자리를 채운다.
+create table if not exists chart_pick (
+    gender varchar(10) not null,
+    age_group varchar(5) not null,
+    position smallint not null,
+    song_info_id bigint not null references song_info(song_info_id),
+    primary key (gender, age_group, position)
+);
