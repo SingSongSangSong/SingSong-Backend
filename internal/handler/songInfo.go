@@ -151,7 +151,7 @@ func GetSongInfo(db *sql.DB) gin.HandlerFunc {
 			LyricsYoutubeLink: one.LyricsVideoLink.String,
 			TJYoutubeLink:     one.TJYoutubeLink.String,
 			LyricsVideoID:     ExtractVideoID(one.LyricsVideoLink.String),
-			TJVideoID:         ExtractVideoID(one.TJYoutubeLink.String),
+			TJVideoID:         TJVideoID(one.TJYoutubeLink.String),
 			IsSungToday:       isSungToday,
 			IsUnknown:         isUnknown,
 		}
@@ -208,3 +208,7 @@ func ExtractVideoID(inputURL string) string {
 	// 동영상 ID를 찾지 못한 경우 빈 문자열 반환
 	return ""
 }
+
+// TJVideoID는 항상 빈 값이다: TJ(Ziller)가 우리 앱 임베드를 막아 재생 불가 화면이 뜬다.
+// 빈 값이면 앱은 가사 영상만 보여주거나 '유튜브에서 찾기'로 넘어간다. 다시 열려면 ExtractVideoID(tjLink)를 돌려준다.
+func TJVideoID(tjLink string) string { return "" }

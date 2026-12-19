@@ -77,7 +77,7 @@ func convertOldToNewV2(old []V2RedisChartResponse) []V2ChartSong {
 			LyricsYoutubeLink: o.LyricsYoutubeLink.String,
 			TJYoutubeLink:     o.TJYoutubeLink.String,
 			LyricsVideoID:     ExtractVideoID(o.LyricsYoutubeLink.String),
-			TJVideoID:         ExtractVideoID(o.TJYoutubeLink.String),
+			TJVideoID:         TJVideoID(o.TJYoutubeLink.String),
 		})
 	}
 	return newCharts

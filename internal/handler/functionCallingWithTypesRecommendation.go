@@ -152,7 +152,7 @@ func fillAiSongs(ctx context.Context, db *sql.DB, memberId int64, ranked []airec
 		d.Album, d.IsMr, d.IsLive = album.String, isMr.Bool, isLive.Bool
 		d.MelonLink = CreateMelonLinkByMelonSongId(melonSongId)
 		d.LyricsYoutubeLink, d.TJYoutubeLink = lyricsLink.String, tjLink.String
-		d.LyricsVideoID, d.TJVideoID = ExtractVideoID(lyricsLink.String), ExtractVideoID(tjLink.String)
+		d.LyricsVideoID, d.TJVideoID = ExtractVideoID(lyricsLink.String), TJVideoID(tjLink.String)
 		byID[d.SongInfoId] = d
 	}
 	if err := rows.Err(); err != nil {
