@@ -98,6 +98,7 @@ func pendingSongs(ctx context.Context, db *sql.DB) ([]embedJob, error) {
 }
 
 // RunEmbed embeds changed songs 100 per request until done, budget requests are used, or Gemini rate-limits (not an error).
+// A failed request is retried once (it uses budget); a second failure in a row is returned.
 func RunEmbed(ctx context.Context, db *sql.DB, g *Gemini, budget int) (embedded int, err error) {
 	if g == nil {
 		return 0, nil
@@ -106,6 +107,7 @@ func RunEmbed(ctx context.Context, db *sql.DB, g *Gemini, budget int) (embedded 
 	if err != nil {
 		return 0, err
 	}
+	retried := false
 	for calls := 0; len(jobs) > 0 && calls < budget; calls++ {
 		if calls > 0 {
 			select {
@@ -115,15 +117,19 @@ func RunEmbed(ctx context.Context, db *sql.DB, g *Gemini, budget int) (embedded 
 			}
 		}
 		chunk := jobs[:min(embedBatch, len(jobs))]
-		jobs = jobs[len(chunk):]
 		texts := make([]string, len(chunk))
 		for i, j := range chunk {
 			texts[i] = j.text
 		}
 		vecs, err := g.Embed(ctx, texts, "RETRIEVAL_DOCUMENT")
 		if errors.Is(err, ErrRateLimited) {
-			log.Printf("embed stopped: gemini rate limited (429) after %d songs, %d songs left", embedded, len(jobs)+len(chunk))
+			log.Printf("embed stopped: gemini rate limited (429) after %d songs, %d songs left", embedded, len(jobs))
 			return embedded, nil
+		}
+		if err != nil && !retried && ctx.Err() == nil { // Gemini's odd 500 or slow reply: send the same chunk once more after the pause
+			retried = true
+			log.Printf("embed retry after %d songs: %v", embedded, err)
+			continue
 		}
 		if err != nil {
 			return embedded, err
@@ -131,7 +137,9 @@ func RunEmbed(ctx context.Context, db *sql.DB, g *Gemini, budget int) (embedded 
 		if err := saveVectors(ctx, db, chunk, vecs); err != nil {
 			return embedded, err
 		}
+		jobs = jobs[len(chunk):]
 		embedded += len(chunk)
+		retried = false
 	}
 	if len(jobs) > 0 {
 		log.Printf("embed budget used: %d songs left", len(jobs))

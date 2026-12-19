@@ -13,13 +13,12 @@ import (
 	"SingSong-Server/internal/pkg"
 )
 
-// embedGemini answers every embed request with one unit vector per request item; the failOn-th call (1-based, 0 = never) gets 429.
-func embedGemini(failOn int32) (*Gemini, *atomic.Int32, func()) {
+// embedGemini answers every embed request with one unit vector per request item; call n (1-based) gets status fail[n] instead.
+func embedGemini(fail map[int32]int) (*Gemini, *atomic.Int32, func()) {
 	var calls atomic.Int32
 	g, srv := newTestGemini(func(w http.ResponseWriter, r *http.Request) {
-		n := calls.Add(1)
-		if n == failOn {
-			w.WriteHeader(http.StatusTooManyRequests)
+		if code, ok := fail[calls.Add(1)]; ok {
+			w.WriteHeader(code)
 			return
 		}
 		var body struct{ Requests []any }
@@ -72,7 +71,7 @@ func TestRunEmbedOnlyChanged(t *testing.T) {
 	embedPause = 0
 	db := pkg.NewTestPG(t)
 	addMany(t, db, 3, "발라드", "남성")
-	g, calls, stop := embedGemini(0)
+	g, calls, stop := embedGemini(nil)
 	defer stop()
 	n, err := RunEmbed(context.Background(), db, g, 10)
 	if err != nil || n != 3 || countEmb(t, db) != 3 || calls.Load() != 1 {
@@ -99,7 +98,7 @@ func TestRunEmbedBudget(t *testing.T) {
 	embedPause = 0
 	db := pkg.NewTestPG(t)
 	addMany(t, db, 250, "발라드", "남성")
-	g, calls, stop := embedGemini(0)
+	g, calls, stop := embedGemini(nil)
 	defer stop()
 	n, err := RunEmbed(context.Background(), db, g, 2)
 	if err != nil || n != 200 || calls.Load() != 2 || countEmb(t, db) != 200 {
@@ -111,10 +110,34 @@ func TestRunEmbedStopsOn429(t *testing.T) {
 	embedPause = 0
 	db := pkg.NewTestPG(t)
 	addMany(t, db, 250, "발라드", "남성")
-	g, calls, stop := embedGemini(2)
+	g, calls, stop := embedGemini(map[int32]int{2: http.StatusTooManyRequests})
 	defer stop()
 	n, err := RunEmbed(context.Background(), db, g, 10)
 	if err != nil || n != 100 || calls.Load() != 2 || countEmb(t, db) != 100 {
+		t.Fatalf("n=%d err=%v calls=%d", n, err, calls.Load())
+	}
+}
+
+func TestRunEmbedRetriesOneFailedRequest(t *testing.T) {
+	embedPause = 0
+	db := pkg.NewTestPG(t)
+	addMany(t, db, 250, "발라드", "남성")
+	g, calls, stop := embedGemini(map[int32]int{2: http.StatusInternalServerError, 4: http.StatusInternalServerError})
+	defer stop()
+	n, err := RunEmbed(context.Background(), db, g, 10)
+	if err != nil || n != 250 || calls.Load() != 5 || countEmb(t, db) != 250 {
+		t.Fatalf("n=%d err=%v calls=%d", n, err, calls.Load())
+	}
+}
+
+func TestRunEmbedFailsWhenRetryFails(t *testing.T) {
+	embedPause = 0
+	db := pkg.NewTestPG(t)
+	addMany(t, db, 250, "발라드", "남성")
+	g, calls, stop := embedGemini(map[int32]int{2: http.StatusInternalServerError, 3: http.StatusInternalServerError})
+	defer stop()
+	n, err := RunEmbed(context.Background(), db, g, 10)
+	if err == nil || n != 100 || calls.Load() != 3 || countEmb(t, db) != 100 {
 		t.Fatalf("n=%d err=%v calls=%d", n, err, calls.Load())
 	}
 }
