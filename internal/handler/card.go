@@ -110,11 +110,15 @@ func cardStats(ctx context.Context, db *sql.DB, memberID int64) (CardStats, erro
 		return songs[i].SongID < songs[j].SongID
 	})
 	genreScore, artistScore := map[string]int{}, map[string]int{}
+	artists := []string{} // first-seen order in the ranked songs, so ties match the top songs
 	for i, s := range songs {
 		if i < 3 {
 			out.TopSongs = append(out.TopSongs, s.CardSong)
 		}
 		if s.SingerName != "" {
+			if _, seen := artistScore[s.SingerName]; !seen {
+				artists = append(artists, s.SingerName)
+			}
 			artistScore[s.SingerName] += s.score
 		}
 		for _, g := range strings.Split(s.genre, ",") {
@@ -123,7 +127,11 @@ func cardStats(ctx context.Context, db *sql.DB, memberID int64) (CardStats, erro
 			}
 		}
 	}
-	out.Artists = topNames(artistScore, 3)
+	sort.SliceStable(artists, func(i, j int) bool { return artistScore[artists[i]] > artistScore[artists[j]] })
+	if len(artists) > 3 {
+		artists = artists[:3]
+	}
+	out.Artists = artists
 	names := topNames(genreScore, 3)
 	total := 0
 	for _, n := range names {
