@@ -23,15 +23,20 @@ func TestListPostsHotSort(t *testing.T) {
 	add("중간", 5)
 	add("최신", 0)
 
+	var lastCursor int64
 	titles := func(q string) []string {
 		c, rec := pkg.NewTestGinContext("GET", "/posts?"+q, "")
 		c.Set("memberId", viewer)
 		ListPosts(db)(c)
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		var out struct {
-			Data struct{ Posts []struct{ Title string } }
+			Data struct {
+				Posts      []struct{ Title string }
+				LastCursor int64
+			}
 		}
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
+		lastCursor = out.Data.LastCursor
 		var ts []string
 		for _, p := range out.Data.Posts {
 			ts = append(ts, p.Title)
@@ -39,5 +44,7 @@ func TestListPostsHotSort(t *testing.T) {
 		return ts
 	}
 	assert.Equal(t, []string{"인기", "중간", "조용"}, titles("sort=hot&size=3"))
+	assert.Zero(t, lastCursor, "hot has no next page: post_id cursor would skip/repeat")
+	assert.Equal(t, []string{"인기", "중간", "조용"}, titles("sort=hot&size=3&cursor=2"), "cursor ignored for hot")
 	assert.Equal(t, []string{"최신", "중간", "인기"}, titles("size=3"))
 }

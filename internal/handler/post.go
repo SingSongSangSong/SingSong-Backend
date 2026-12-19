@@ -11,6 +11,7 @@ import (
 	"github.com/volatiletech/null/v8"
 	"github.com/volatiletech/sqlboiler/v4/boil"
 	"github.com/volatiletech/sqlboiler/v4/queries/qm"
+	"math"
 	"net/http"
 	"strconv"
 	"time"
@@ -395,8 +396,11 @@ func ListPosts(db *sql.DB) gin.HandlerFunc {
 
 		// sort=hot: 좋아요 많은 순(놀이터 핫게시글). shortcut: 기간 제한 없음, 글이 많아지면 최근 N일로
 		order := "post.post_id DESC"
-		if c.Query("sort") == "hot" {
+		hot := c.Query("sort") == "hot"
+		if hot {
+			// post_id 커서는 좋아요순과 안 맞아 건너뛰거나 겹친다 → 첫 페이지만
 			order = "post.likes DESC, post.post_id DESC"
+			cursorInt = math.MaxInt64
 		}
 
 		//차단 유저 제외
@@ -456,7 +460,7 @@ func ListPosts(db *sql.DB) gin.HandlerFunc {
 
 		// 다음 페이지를 위한 커서 값 설정
 		var lastCursor int64 = 0
-		if len(previews) > 0 {
+		if len(previews) > 0 && !hot {
 			lastCursor = previews[len(previews)-1].PostId
 		}
 
