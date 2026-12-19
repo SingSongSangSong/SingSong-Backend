@@ -25,7 +25,7 @@
 
 - **새 표 `chart_pick`** (gender, age_group, position, song_info_id; 기본키 gender+age_group+position). gender는 MIXED·MALE·FEMALE, age_group은 ALL·10·20·30·40+ — 서버 칸 이름 그대로.
 - **칸 채우는 순서** (`BuildChart`, 칸마다):
-  1. 사용자 기반: 최근 8주 행동 점수 순. 단 **서로 다른 회원 3명 이상**이 행동한 곡만 (Claude 판단: 한 사람이 띄우는 걸 막는 최소선).
+  1. 사용자 기반: 최근 8주 행동 점수 순. 단 **서로 다른 회원 10명 이상**이 행동한 곡만 (처음 3명 → 2026-12-19 사용자 결정으로 10명: 칸당 8~14명 헤비유저가 편집 곡을 다 밀어냄).
   2. 편집 차트: 그 칸의 `chart_pick`을 position 순으로, 1에서 이미 들어간 곡은 건너뜀.
   3. 그래도 20곡이 안 되면 지금처럼 TJ 인기 폴백.
 - 순위 변동·NEW 표시는 지금 로직 그대로.

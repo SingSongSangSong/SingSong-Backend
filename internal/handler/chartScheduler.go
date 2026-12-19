@@ -38,7 +38,7 @@ type SongStruct struct {
 const (
 	chartSize = 20
 	// 이보다 적은 회원이 행동한 곡은 사용자 기반으로 올리지 않는다(한 사람이 띄우는 것 방지).
-	minChartMembers = 3
+	minChartMembers = 10
 )
 
 var (
