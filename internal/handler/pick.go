@@ -21,6 +21,8 @@ var pickGenres = map[string]string{
 	"trot":   "genre like '%트로트%'",
 	"pop":    "(genre like '%POP%' and genre not like '%J-POP%')",
 	"jpop":   "genre like '%J-POP%'",
+	"duet":   "duet",
+	"high":   "high",
 }
 
 var pickGenders = map[string]string{
@@ -43,7 +45,7 @@ type PickSong struct {
 // @Description  장르·가수 성별에 맞는 인기곡 상위 100곡을 인기 순으로 반환합니다(앱이 이 중 하나를 무작위로 뽑습니다). 회원이 몰라요로 표시한 곡은 빼고 순위를 다시 매깁니다. 0곡이면 빈 배열입니다.
 // @Tags         Songs
 // @Produce      json
-// @Param        genre  query string true "all, ballad, dance, hiphop, rnb, rock, trot, pop, jpop"
+// @Param        genre  query string true "all, ballad, dance, hiphop, rnb, rock, trot, pop, jpop, duet, high"
 // @Param        gender query string true "male, female, any"
 // @Success      200 {object} pkg.BaseResponseStruct{data=[]PickSong} "성공"
 // @Router       /v1/pick [get]
