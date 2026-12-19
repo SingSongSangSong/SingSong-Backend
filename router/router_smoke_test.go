@@ -53,6 +53,7 @@ var smokeReqs = []smokeReq{
 	{method: "GET", path: "/api/v1/recommend/popular-sung", list: true},
 	{method: "GET", path: "/api/v1/quiz/today/ranking", want200: true},
 	{method: "GET", path: "/api/v1/worldcup/themes", list: true},
+	{method: "GET", path: "/api/v1/playlists/weekly", list: true},
 	{method: "POST", path: "/api/v2/recommend/refresh", body: `{"tag":"발라드송","page":1}`},
 	{method: "GET", path: "/api/v2/recommend/recommendation/1", want200: true},
 	{method: "GET", path: "/api/v2/songs/1/related", want200: true},
