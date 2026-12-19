@@ -172,3 +172,12 @@ func TestBuildChartWithoutPickTable(t *testing.T) {
 	require.NoError(t, BuildChart(context.Background(), db, rdb, now))
 	assert.Equal(t, "s25", chartNames(t, rdb, now, "MIXED_ALL")[0])
 }
+
+func TestBuildChartPickListedTwiceShowsOnce(t *testing.T) {
+	db, rdb := pkg.NewTestPG(t), pkg.NewTestRedis(t)
+	insertSongs(t, db, 2)
+	insertPicks(t, db, "MALE", "20", 1, 1, 2)
+	now := time.Now()
+	require.NoError(t, BuildChart(context.Background(), db, rdb, now))
+	assert.Equal(t, []string{"s1", "s2"}, chartNames(t, rdb, now, "MALE_20"))
+}

@@ -259,6 +259,7 @@ func fillFromPopular(top, popular []SongStruct, gender, ageGroup string) []SongS
 		}
 		p.Gender, p.AgeGroup = null.StringFrom(gender), ageGroup
 		top = append(top, p)
+		have[p.SongInfoID] = true
 	}
 	return top
 }

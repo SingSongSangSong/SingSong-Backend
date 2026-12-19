@@ -1,7 +1,8 @@
 -- 2026-12-19 인기차트 편집 곡 초안 (15칸 × 20곡). 멜론 TOP100·TJ TOP100(2026-12-19) + 나이대 상식.
 -- 성별 칸은 그 성별 가수 곡만(남: artist_gender 남성, 여: 여성·혼성). 전체 칸은 섞음, 성별 모르는 곡은 전체 칸에만.
--- 운영 DB 실행: 사용자가 "넣어"라고 한 뒤, 서버 이미지보다 먼저. psql --set ON_ERROR_STOP=1, `set role singsong`.
+-- 운영 DB 실행: 사용자가 "넣어"라고 한 뒤, 서버 이미지보다 먼저. psql --set ON_ERROR_STOP=1 -f 이 파일 (첫 줄이 set role singsong).
 -- 갱신할 때는 이 파일을 복사해 values만 바꾼다(전부 지우고 다시 넣음).
+set role singsong;
 begin;
 create table if not exists chart_pick (
     gender varchar(10) not null,
@@ -311,11 +312,12 @@ insert into chart_pick (gender, age_group, position, song_info_id) values
   ('FEMALE', '40+', 17, 44232), -- 만찬가 – 태연 (TJ 70427)
   ('FEMALE', '40+', 18, 51073), -- 사계 – 태연 (TJ 53710)
   ('FEMALE', '40+', 19, 95233), -- 스물다섯, 스물하나 – 자우림 (TJ 37545)
-  ('FEMALE', '40+', 20, 67864) -- 어떻게 이별까지 사랑하겠어 – AKMU (TJ 24183);
+  ('FEMALE', '40+', 20, 67864) -- 어떻게 이별까지 사랑하겠어 – AKMU (TJ 24183)
+;
 do $$
 begin
   if (select count(*) from chart_pick) <> 300
-     or exists (select 1 from chart_pick group by gender, age_group having count(*) <> 20)
+     or exists (select 1 from chart_pick group by gender, age_group having count(*) <> 20 or count(distinct song_info_id) <> 20)
      or exists (select 1 from chart_pick cp join song_info s using (song_info_id) where coalesce(s.is_mr, false))
      or exists (select 1 from chart_pick cp join song_info s using (song_info_id)
                 where (cp.gender = 'MALE' and s.artist_gender is distinct from '남성')
