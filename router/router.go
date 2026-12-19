@@ -183,6 +183,7 @@ func SetupRouter(db *sql.DB, rdb *redis.Client, firebaseApp *firebase.App) *gin.
 	{
 		keepLists.GET("", middleware.AuthMiddleware(db), handler.ListKeepLists(db))
 		keepLists.POST("", middleware.AuthMiddleware(db), handler.CreateKeepList(db))
+		keepLists.GET("/slots", middleware.AuthMiddleware(db), handler.GetKeepListSlots(db))
 		keepLists.PATCH("/:keepListId", middleware.AuthMiddleware(db), handler.RenameKeepList(db))
 		keepLists.DELETE("/:keepListId", middleware.AuthMiddleware(db), handler.DeleteKeepList(db))
 		keepLists.GET("/:keepListId/songs", middleware.AuthMiddleware(db), handler.GetKeepListSongs(db))
