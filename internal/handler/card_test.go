@@ -61,6 +61,25 @@ func TestCardStatsScoring(t *testing.T) {
 	assert.Equal(t, 2, s.KeptCount)
 }
 
+// 모두 한 번씩 불렀으면 자주 고른 가수는 대표곡 순서를 따라야 한다(이름순 X).
+func TestCardStatsArtistTiesFollowTopSongs(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	m := addQuizMember(t, db, "card-tie@test.com")
+	for _, artist := range []string{"정승환", "윤하", "이승기", "야다"} {
+		addAction(t, db, m, addCardSong(t, db, artist, "발라드"), "SING")
+	}
+	_, err := db.Exec(`update member_action set created_at = '2026-12-01' where member_id = $1`, m)
+	require.NoError(t, err)
+	s, err := cardStats(context.Background(), db, m)
+	require.NoError(t, err)
+	require.Len(t, s.TopSongs, 3)
+	got := []string{}
+	for _, song := range s.TopSongs {
+		got = append(got, song.SingerName)
+	}
+	assert.Equal(t, got, s.Artists)
+}
+
 func TestCardStatsGenreRatios(t *testing.T) {
 	db := pkg.NewTestPG(t)
 	m, _, _, _ := seedCard(t, db)
