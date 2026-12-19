@@ -108,8 +108,10 @@ func BuildChart(ctx context.Context, db *sql.DB, rdb *redis.Client, now time.Tim
 	for _, g := range chartGenders {
 		cur[g], next[g] = map[string][]SongStruct{}, map[string][]SongStruct{}
 		for _, a := range chartAgeGroups {
-			top := getTop20ByScore(withMembers(scored[g][a], minChartMembers))
-			top = fillFromPopular(fillFromPopular(top, picks[g][a], g, a), popular, g, a)
+			// 편집 차트 → 회원 기반 → TJ 인기 순으로 채운다(2026-12-19 사용자 결정).
+			members := getTop20ByScore(withMembers(scored[g][a], minChartMembers))
+			top := fillFromPopular([]SongStruct{}, picks[g][a], g, a)
+			top = fillFromPopular(fillFromPopular(top, members, g, a), popular, g, a)
 			cur[g][a] = addRankingInfo(top, prev[g][a])
 			next[g][a] = addRankingInfo(top, cur[g][a])
 		}
