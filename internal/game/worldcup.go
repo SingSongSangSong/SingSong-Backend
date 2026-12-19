@@ -57,6 +57,7 @@ func ThemeName(theme string) (string, bool) {
 // Themes: 가수 먼저, 그다음 airec.Tags 순서. 참가자가 16 미만인 주제는 뺀다.
 func Themes(ctx context.Context, db *sql.DB) ([]Theme, error) {
 	out := []Theme{}
+	used := map[string]bool{} // a hit song tops many themes; skip albums an earlier theme already shows
 	for _, key := range append([]string{ArtistTheme}, airec.Tags...) {
 		pool, err := themePool(ctx, db, key)
 		if err != nil {
@@ -66,7 +67,15 @@ func Themes(ctx context.Context, db *sql.DB) ([]Theme, error) {
 			continue
 		}
 		name, _ := ThemeName(key)
-		out = append(out, Theme{Key: key, Name: name, Cover: pool[0].Album})
+		cover := pool[0].Album
+		for _, e := range pool {
+			if !used[e.Album] {
+				cover = e.Album
+				break
+			}
+		}
+		used[cover] = true
+		out = append(out, Theme{Key: key, Name: name, Cover: cover})
 	}
 	return out, nil
 }

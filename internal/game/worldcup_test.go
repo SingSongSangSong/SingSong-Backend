@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math/rand"
 	"slices"
+	"strings"
 	"testing"
 
 	"SingSong-Server/internal/pkg"
@@ -152,4 +153,33 @@ func TestWorldcupStatsLatestPlayOnly(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 0, wins)
 	assert.Equal(t, 0.0, rate)
+}
+
+func TestThemesUseDistinctCovers(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	// one hit song tops every theme it is tagged with; each theme also has its own songs
+	n := 0
+	ins := func(title, artist, cols string, likes int) {
+		n++
+		_, err := db.Exec(fmt.Sprintf(`insert into song_info (song_name, artist_name, album, melon_likes, song_number, %s)
+			values ($1,$2,$3,$4,$5,%s)`, cols, strings.TrimSuffix(strings.Repeat("true,", strings.Count(cols, ",")+1), ",")),
+			title, artist, fmt.Sprintf("http://img/%d", n), likes, n)
+		require.NoError(t, err)
+	}
+	ins("봄날", "히트가수", "ballads, classics", 99999)
+	for i := 0; i < EntryCount; i++ {
+		ins(fmt.Sprintf("발라드%d", i), fmt.Sprintf("발라드가수%d", i), "ballads", 1000-i)
+		ins(fmt.Sprintf("명곡%d", i), fmt.Sprintf("명곡가수%d", i), "classics", 1000-i)
+	}
+
+	ts, err := Themes(ctx, db)
+	require.NoError(t, err)
+	covers := map[string]string{}
+	for _, th := range ts {
+		if prev, dup := covers[th.Cover]; dup {
+			t.Errorf("%s and %s share cover %s", prev, th.Key, th.Cover)
+		}
+		covers[th.Cover] = th.Key
+	}
+	assert.GreaterOrEqual(t, len(ts), 3) // artist, classics, ballads
 }
