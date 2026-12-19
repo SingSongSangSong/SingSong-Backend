@@ -138,7 +138,7 @@ func SearchSongsV2(db *sql.DB) gin.HandlerFunc {
 					LyricsYoutubeLink: song.LyricsVideoLink.String,
 					TJYoutubeLink:     song.TJYoutubeLink.String,
 					LyricsVideoID:     ExtractVideoID(song.LyricsVideoLink.String),
-					TJVideoID:         ExtractVideoID(song.TJYoutubeLink.String),
+					TJVideoID:         TJVideoID(song.TJYoutubeLink.String),
 				})
 			}
 		}
@@ -385,7 +385,7 @@ func ConvertToSongSearchInfoResponses(songs models.SongInfoSlice, keepSongMap ma
 			LyricsYoutubeLink: song.LyricsVideoLink.String,
 			TJYoutubeLink:     song.TJYoutubeLink.String,
 			LyricsVideoID:     ExtractVideoID(song.LyricsVideoLink.String),
-			TJVideoID:         ExtractVideoID(song.TJYoutubeLink.String),
+			TJVideoID:         TJVideoID(song.TJYoutubeLink.String),
 		})
 	}
 

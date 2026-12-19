@@ -173,7 +173,7 @@ func RefreshRecommendation(db *sql.DB, redisClient *redis.Client) gin.HandlerFun
 				refreshedSongs[i].LyricsYoutubeLink = foundSong.LyricsVideoLink.String
 				refreshedSongs[i].TJYoutubeLink = foundSong.TJYoutubeLink.String
 				refreshedSongs[i].LyricsVideoID = ExtractVideoID(foundSong.LyricsVideoLink.String)
-				refreshedSongs[i].TJVideoID = ExtractVideoID(foundSong.TJYoutubeLink.String)
+				refreshedSongs[i].TJVideoID = TJVideoID(foundSong.TJYoutubeLink.String)
 			}
 
 			// 댓글 수 및 Keep 수 추가

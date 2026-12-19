@@ -94,7 +94,7 @@ func querySongsByTag(ctx context.Context, db *sql.DB, memberId int64, column str
 			LyricsYoutubeLink: lyricsLink.String,
 			TJYoutubeLink:     tjLink.String,
 			LyricsVideoID:     ExtractVideoID(lyricsLink.String),
-			TJVideoID:         ExtractVideoID(tjLink.String),
+			TJVideoID:         TJVideoID(tjLink.String),
 		})
 	}
 	return songs, rows.Err()

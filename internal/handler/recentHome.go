@@ -124,7 +124,7 @@ func GetRecentKeepSongs(db *sql.DB) gin.HandlerFunc {
 				LyricsYoutubeLink: songInfo.LyricsVideoLink.String,
 				TJYoutubeLink:     songInfo.TJYoutubeLink.String,
 				LyricsVideoID:     ExtractVideoID(songInfo.LyricsVideoLink.String),
-				TJVideoID:         ExtractVideoID(songInfo.TJYoutubeLink.String),
+				TJVideoID:         TJVideoID(songInfo.TJYoutubeLink.String),
 			}
 		}
 
@@ -201,7 +201,7 @@ func GetRecentCommentsongs(db *sql.DB) gin.HandlerFunc {
 				LyricsYoutubeLink: songInfo.LyricsVideoLink.String,
 				TJYoutubeLink:     songInfo.TJYoutubeLink.String,
 				LyricsVideoID:     ExtractVideoID(songInfo.LyricsVideoLink.String),
-				TJVideoID:         ExtractVideoID(songInfo.TJYoutubeLink.String),
+				TJVideoID:         TJVideoID(songInfo.TJYoutubeLink.String),
 			}
 		}
 

@@ -255,7 +255,7 @@ func GetKeepForStory(db *sql.DB) gin.HandlerFunc {
 				LyricsYoutubeLink: songInfo.LyricsVideoLink.String,
 				TJYoutubeLink:     songInfo.TJYoutubeLink.String,
 				LyricsVideoID:     ExtractVideoID(songInfo.LyricsVideoLink.String),
-				TJVideoID:         ExtractVideoID(songInfo.TJYoutubeLink.String),
+				TJVideoID:         TJVideoID(songInfo.TJYoutubeLink.String),
 			}
 		}
 
@@ -514,7 +514,7 @@ func GetSongsFromKeepInStory(db *sql.DB) gin.HandlerFunc {
 				LyricsYoutubeLink: v.LyricsVideoLink.String,
 				TJYoutubeLink:     v.TJYoutubeLink.String,
 				LyricsVideoID:     ExtractVideoID(v.LyricsVideoLink.String),
-				TJVideoID:         ExtractVideoID(v.TJYoutubeLink.String),
+				TJVideoID:         TJVideoID(v.TJYoutubeLink.String),
 			}
 		}
 		// 좋아요 여부 확인

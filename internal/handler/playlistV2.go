@@ -164,7 +164,7 @@ func keepSongsPage(c *gin.Context, db *sql.DB, keepListID int64) {
 			LyricsYoutubeLink: keepSong.LyricsYoutubeLink.String,
 			TJYoutubeLink:     keepSong.TJYoutubeLink.String,
 			LyricsVideoID:     ExtractVideoID(keepSong.LyricsYoutubeLink.String),
-			TJVideoID:         ExtractVideoID(keepSong.TJYoutubeLink.String),
+			TJVideoID:         TJVideoID(keepSong.TJYoutubeLink.String),
 		}
 		keepSongs = append(keepSongs, playlistAddResponse)
 	}

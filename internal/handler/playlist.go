@@ -142,7 +142,7 @@ func AddSongsToKeep(db *sql.DB) gin.HandlerFunc {
 				LyricsYoutubeLink: row.LyricsVideoLink.String,
 				TJYoutubeLink:     row.TJYoutubeLink.String,
 				LyricsVideoID:     ExtractVideoID(row.LyricsVideoLink.String),
-				TJVideoID:         ExtractVideoID(row.TJYoutubeLink.String),
+				TJVideoID:         TJVideoID(row.TJYoutubeLink.String),
 			}
 			PlaylistAddResponseList = append(PlaylistAddResponseList, response)
 		}
@@ -229,7 +229,7 @@ func DeleteSongsFromKeep(db *sql.DB) gin.HandlerFunc {
 				LyricsYoutubeLink: row.LyricsVideoLink.String,
 				TJYoutubeLink:     row.TJYoutubeLink.String,
 				LyricsVideoID:     ExtractVideoID(row.LyricsVideoLink.String),
-				TJVideoID:         ExtractVideoID(row.TJYoutubeLink.String),
+				TJVideoID:         TJVideoID(row.TJYoutubeLink.String),
 			}
 			keepSongs = append(keepSongs, response)
 		}
@@ -293,7 +293,7 @@ func GetSongsFromKeep(db *sql.DB) gin.HandlerFunc {
 				LyricsYoutubeLink: row.LyricsVideoLink.String,
 				TJYoutubeLink:     row.TJYoutubeLink.String,
 				LyricsVideoID:     ExtractVideoID(row.LyricsVideoLink.String),
-				TJVideoID:         ExtractVideoID(row.TJYoutubeLink.String),
+				TJVideoID:         TJVideoID(row.TJYoutubeLink.String),
 			}
 			PlaylistAddResponseList = append(PlaylistAddResponseList, response)
 		}
