@@ -47,8 +47,8 @@ func TestBuildChartScoresAndSkipsMR(t *testing.T) {
 			fmt.Sprintf("s%d", i), 1000+i, float32(i), i == 3)
 		require.NoError(t, err)
 	}
-	// s1에 남성 20대 회원 3명 행동 -> 남성 20 차트 1위, MR(s3)은 폴백에서 제외
-	for m := 1; m <= 3; m++ {
+	// s1에 남성 20대 회원 minChartMembers명 행동 -> 남성 20 차트 1위, MR(s3)은 폴백에서 제외
+	for m := 1; m <= minChartMembers; m++ {
 		insertAction(t, db, m, 1)
 	}
 	var err error
@@ -125,13 +125,14 @@ func chartNames(t *testing.T, rdb *redis.Client, now time.Time, cell string) []s
 	return names
 }
 
-func TestBuildChartNeedsThreeMembers(t *testing.T) {
+func TestBuildChartNeedsTenMembers(t *testing.T) {
 	db, rdb := pkg.NewTestPG(t), pkg.NewTestRedis(t)
 	insertSongs(t, db, 3)
-	insertAction(t, db, 1, 1)
-	insertAction(t, db, 2, 1) // s1: 회원 2명 -> 사용자 기반 아님
-	for m := 1; m <= 3; m++ {
-		insertAction(t, db, m, 2) // s2: 회원 3명
+	for m := 1; m <= 9; m++ {
+		insertAction(t, db, m, 1) // s1: 회원 9명 -> 사용자 기반 아님
+	}
+	for m := 1; m <= 10; m++ {
+		insertAction(t, db, m, 2) // s2: 회원 10명
 	}
 	insertPicks(t, db, "MALE", "20", 3)
 	now := time.Now()
@@ -154,7 +155,7 @@ func TestBuildChartPicksThenPopular(t *testing.T) {
 func TestBuildChartPicksSkipDuplicates(t *testing.T) {
 	db, rdb := pkg.NewTestPG(t), pkg.NewTestRedis(t)
 	insertSongs(t, db, 2)
-	for m := 1; m <= 3; m++ {
+	for m := 1; m <= minChartMembers; m++ {
 		insertAction(t, db, m, 1)
 	}
 	insertPicks(t, db, "MALE", "20", 1, 2)
