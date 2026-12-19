@@ -178,6 +178,7 @@ func TestKeepListCRUD(t *testing.T) {
 	items := listItems(t, db, m)
 	require.Len(t, items, 1)
 	assert.Equal(t, true, items[0]["isDefault"])
+	rateKonos(t, db, m, 5)
 
 	code, d := callList(t, CreateKeepList(db), m, "POST", "/v1/keep-lists", `{"name":"  회식  "}`)
 	require.Equal(t, http.StatusOK, code)
@@ -212,14 +213,64 @@ func TestKeepListCRUD(t *testing.T) {
 	assert.Equal(t, 1, n)
 }
 
-func TestKeepListLimit30(t *testing.T) {
+// rateKonos makes n open konos and rates each once as member m.
+func rateKonos(t *testing.T, db *sql.DB, m int64, n int) {
+	t.Helper()
+	for i := 0; i < n; i++ {
+		rate(t, db, m, addKono(t, db, fmt.Sprintf("코노%d", i), 37.5, 127, true, false), map[string]any{"mic": 2}, "0 day")
+	}
+}
+
+func TestKeepListSlotsRule(t *testing.T) {
+	for rated, want := range map[int]int{0: 1, 4: 1, 5: 2, 9: 2, 10: 3} {
+		assert.Equal(t, want, keepListSlots(rated), "rated %d", rated)
+	}
+}
+
+func TestKeepListLimitByKonoRatings(t *testing.T) {
 	db := pkg.NewTestPG(t)
 	m := addTestMember(t, db)
-	for i := 0; i < 30; i++ {
+	var other int64
+	require.NoError(t, db.QueryRow(`insert into member (email, provider, gender, birthyear) values ('other@test.com', 'kakao', 'MALE', 1990) returning member_id`).Scan(&other))
+	rateKonos(t, db, other, 5) // someone else's ratings never count
+
+	code, d := callList(t, CreateKeepList(db), m, "POST", "/v1/keep-lists", `{"name":"둘째"}`)
+	require.Equal(t, http.StatusBadRequest, code)
+	assert.Equal(t, float64(1), d["allowed"])
+	assert.Equal(t, float64(5), d["nextSlotIn"])
+
+	rateKonos(t, db, m, 5)
+	code, d = callList(t, CreateKeepList(db), m, "POST", "/v1/keep-lists", `{"name":"둘째"}`)
+	require.Equal(t, http.StatusOK, code)
+	second := fmt.Sprint(int64(d["keepListId"].(float64)))
+	code, _ = callList(t, CreateKeepList(db), m, "POST", "/v1/keep-lists", `{"name":"셋째"}`)
+	assert.Equal(t, http.StatusBadRequest, code)
+
+	// a deleted list frees its slot
+	code, _ = callList(t, DeleteKeepList(db), m, "DELETE", "/v1/keep-lists/"+second, "", "keepListId", second)
+	require.Equal(t, http.StatusOK, code)
+	code, _ = callList(t, CreateKeepList(db), m, "POST", "/v1/keep-lists", `{"name":"셋째"}`)
+	assert.Equal(t, http.StatusOK, code)
+}
+
+func TestKeepListOverLimitKeepsLists(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	m := addTestMember(t, db)
+	for i := 0; i < 30; i++ { // made under the old 30 cap
 		addKeepList(t, db, m, fmt.Sprintf("L%d", i))
 	}
 	code, _ := callList(t, CreateKeepList(db), m, "POST", "/v1/keep-lists", `{"name":"31"}`)
 	assert.Equal(t, http.StatusBadRequest, code)
+	assert.Len(t, listItems(t, db, m), 30)
+}
+
+func TestKeepListSlotsEndpoint(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	m := addTestMember(t, db)
+	rateKonos(t, db, m, 7)
+	code, d := callList(t, GetKeepListSlots(db), m, "GET", "/v1/keep-lists/slots", "")
+	require.Equal(t, http.StatusOK, code)
+	assert.Equal(t, map[string]any{"used": float64(1), "allowed": float64(2), "ratedKonos": float64(7), "konosPerSlot": float64(5), "nextSlotIn": float64(3)}, d)
 }
 
 func TestKeepListOthers404(t *testing.T) {
@@ -310,6 +361,7 @@ func TestListNewSongsTwoKeepLists(t *testing.T) {
 func TestCreateKeepListFirstCreatesDefault(t *testing.T) {
 	db := pkg.NewTestPG(t)
 	m := addTestMember(t, db)
+	rateKonos(t, db, m, 5)
 	code, _ := callKeep(t, CreateKeepList(db), m, "POST", "/keep-lists", `{"name":"회식"}`)
 	require.Equal(t, http.StatusOK, code)
 	items := listItems(t, db, m)

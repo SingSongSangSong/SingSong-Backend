@@ -14,7 +14,27 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-const maxKeepLists = 30
+// konosPerKeepListSlot and keepListSlots are the whole keep list limit rule: one list, plus one per this many different konos rated (any age).
+const konosPerKeepListSlot = 5
+
+func keepListSlots(ratedKonos int) int { return 1 + ratedKonos/konosPerKeepListSlot }
+
+type KeepListSlots struct {
+	Used         int `json:"used"`
+	Allowed      int `json:"allowed"`
+	RatedKonos   int `json:"ratedKonos"`
+	KonosPerSlot int `json:"konosPerSlot"`
+	NextSlotIn   int `json:"nextSlotIn"` // more konos to rate for the next slot
+}
+
+func memberKeepListSlots(ctx context.Context, db *sql.DB, memberID int64) (KeepListSlots, error) {
+	s := KeepListSlots{KonosPerSlot: konosPerKeepListSlot}
+	err := db.QueryRowContext(ctx, `select (select count(*) from keep_list where member_id = $1 and deleted_at is null),
+		(select count(distinct kono_id) from kono_rating where member_id = $1)`, memberID).Scan(&s.Used, &s.RatedKonos)
+	s.Allowed = keepListSlots(s.RatedKonos)
+	s.NextSlotIn = konosPerKeepListSlot - s.RatedKonos%konosPerKeepListSlot
+	return s, err
+}
 
 type KeepListItem struct {
 	KeepListID int64    `json:"keepListId"`
@@ -145,13 +165,18 @@ func CreateKeepList(db *sql.DB) gin.HandlerFunc {
 			keepListFail(c, err)
 			return
 		}
+		slots, err := memberKeepListSlots(c.Request.Context(), db, memberID)
+		if err != nil {
+			keepListFail(c, err)
+			return
+		}
 		var id int64
-		// One statement so the 30-list cap is checked where the row is inserted.
-		err := db.QueryRowContext(c.Request.Context(), `insert into keep_list (member_id, keep_name)
+		// Count checked where the row is inserted, so two creates at once cannot both pass.
+		err = db.QueryRowContext(c.Request.Context(), `insert into keep_list (member_id, keep_name)
 			select $1, $2 where (select count(*) from keep_list where member_id = $1 and deleted_at is null) < $3 returning keep_list_id`,
-			memberID, name, maxKeepLists).Scan(&id)
+			memberID, name, slots.Allowed).Scan(&id)
 		if errors.Is(err, sql.ErrNoRows) {
-			pkg.BaseResponse(c, http.StatusBadRequest, "error - keep list limit reached", nil)
+			pkg.BaseResponse(c, http.StatusBadRequest, "error - keep list limit reached", slots)
 			return
 		}
 		if err != nil {
@@ -159,6 +184,22 @@ func CreateKeepList(db *sql.DB) gin.HandlerFunc {
 			return
 		}
 		respondKeepListItem(c, db, id)
+	}
+}
+
+func GetKeepListSlots(db *sql.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		memberID := c.GetInt64("memberId")
+		if _, err := defaultKeepList(c.Request.Context(), db, memberID); err != nil { // the default list counts as used
+			keepListFail(c, err)
+			return
+		}
+		slots, err := memberKeepListSlots(c.Request.Context(), db, memberID)
+		if err != nil {
+			keepListFail(c, err)
+			return
+		}
+		pkg.BaseResponse(c, http.StatusOK, "success", slots)
 	}
 }
 
