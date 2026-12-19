@@ -134,10 +134,22 @@ func TestBuildChartNeedsTenMembers(t *testing.T) {
 	for m := 1; m <= 10; m++ {
 		insertAction(t, db, m, 2) // s2: 회원 10명
 	}
-	insertPicks(t, db, "MALE", "20", 3)
 	now := time.Now()
 	require.NoError(t, BuildChart(context.Background(), db, rdb, now))
 	assert.Equal(t, []string{"s2", "s3", "s1"}, chartNames(t, rdb, now, "MALE_20"))
+}
+
+// 편집 차트가 회원 기반 곡보다 먼저 온다(2026-12-19 사용자 결정).
+func TestBuildChartPicksBeforeMembers(t *testing.T) {
+	db, rdb := pkg.NewTestPG(t), pkg.NewTestRedis(t)
+	insertSongs(t, db, 3)
+	for m := 1; m <= minChartMembers; m++ {
+		insertAction(t, db, m, 1) // s1: 회원 기반
+	}
+	insertPicks(t, db, "MALE", "20", 3, 2)
+	now := time.Now()
+	require.NoError(t, BuildChart(context.Background(), db, rdb, now))
+	assert.Equal(t, []string{"s3", "s2", "s1"}, chartNames(t, rdb, now, "MALE_20"))
 }
 
 func TestBuildChartPicksThenPopular(t *testing.T) {
