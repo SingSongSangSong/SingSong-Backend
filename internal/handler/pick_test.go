@@ -141,3 +141,18 @@ func TestPickEmptyArray(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.JSONEq(t, `{"message":"success","data":[]}`, rec.Body.String())
 }
+
+func TestPickDuetHighTags(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	d := addPickSong(t, db, "발라드", "혼성", 1, 0, 0)
+	h := addPickSong(t, db, "록/메탈", "남성", 1, 0, 0)
+	addPickSong(t, db, "댄스", "여성", 1, 0, 0)
+	_, err := db.Exec(`update song_info set duet = true where song_info_id = $1`, d)
+	require.NoError(t, err)
+	_, err = db.Exec(`update song_info set high = true where song_info_id = $1`, h)
+	require.NoError(t, err)
+	_, list := callPick(t, db, 0, "genre=duet&gender=any")
+	assert.Equal(t, []int64{d}, pickIDs(list))
+	_, list = callPick(t, db, 0, "genre=high&gender=male")
+	assert.Equal(t, []int64{h}, pickIDs(list))
+}

@@ -11,6 +11,7 @@ import (
 	"github.com/volatiletech/null/v8"
 	"github.com/volatiletech/sqlboiler/v4/boil"
 	"github.com/volatiletech/sqlboiler/v4/queries/qm"
+	"math"
 	"net/http"
 	"strconv"
 	"time"
@@ -363,6 +364,7 @@ type postPreviewResponse struct {
 // @Accept       json
 // @Produce      json
 // @Param        cursor query int false "마지막에 조회했던 커서의 postId(이전 요청에서 lastCursor값을 주면 됨), 없다면 default로 가장 최신 글부터 조회"
+// @Param        sort query string false "hot이면 좋아요 많은 순(커서 없이 첫 쪽만 쓸 것)"
 // @Param        size query int false "한번에 조회할 게시글 개수. 입력하지 않는다면 기본값인 20개씩 조회"
 // @Success      200 {object} pkg.BaseResponseStruct{data=postPageResponse} "성공"
 // @Failure      400 "query param 값이 들어왔는데, 숫자가 아니라면 400 실패"
@@ -392,6 +394,15 @@ func ListPosts(db *sql.DB) gin.HandlerFunc {
 			return
 		}
 
+		// sort=hot: 좋아요 많은 순(놀이터 핫게시글). shortcut: 기간 제한 없음, 글이 많아지면 최근 N일로
+		order := "post.post_id DESC"
+		hot := c.Query("sort") == "hot"
+		if hot {
+			// post_id 커서는 좋아요순과 안 맞아 건너뛰거나 겹친다 → 첫 페이지만
+			order = "post.likes DESC, post.post_id DESC"
+			cursorInt = math.MaxInt64
+		}
+
 		//차단 유저 제외
 		blacklists, err := models.Blacklists(qm.Where("blocker_member_id = ?", memberId)).All(c.Request.Context(), db)
 		if err != nil {
@@ -413,7 +424,7 @@ func ListPosts(db *sql.DB) gin.HandlerFunc {
 			qm.Where("post.post_id < ?", cursorInt),
 			qm.Where("post.deleted_at is null"),
 			qm.WhereNotIn("post.member_id not IN ?", blockedMemberIds...),
-			qm.OrderBy("post.post_id DESC"),
+			qm.OrderBy(order),
 			qm.Limit(sizeInt),
 		).All(c.Request.Context(), db)
 		if err != nil {
@@ -449,7 +460,7 @@ func ListPosts(db *sql.DB) gin.HandlerFunc {
 
 		// 다음 페이지를 위한 커서 값 설정
 		var lastCursor int64 = 0
-		if len(previews) > 0 {
+		if len(previews) > 0 && !hot {
 			lastCursor = previews[len(previews)-1].PostId
 		}
 
