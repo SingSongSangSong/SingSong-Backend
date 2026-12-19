@@ -117,6 +117,12 @@ func SetupRouter(db *sql.DB, rdb *redis.Client, firebaseApp *firebase.App) *gin.
 		worldcup.POST("/:theme/start", handler.WorldcupStart(db))
 	}
 
+	playlists := r.Group("/api/v1/playlists")
+	{
+		playlists.GET("/weekly", handler.WeeklyPlaylists(db, time.Now))
+		playlists.GET("/weekly/:id", handler.WeeklyPlaylist(db, time.Now))
+	}
+
 	konos := r.Group("/api/v1/konos")
 	{
 		konos.GET("", handler.KonoList(db))
