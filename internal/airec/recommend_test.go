@@ -28,14 +28,15 @@ type tsong struct {
 	likes                       int // melon_likes; 0 leaves it NULL
 	mr, live, high              bool
 	tags                        []string // Tags column names set to true
+	country                     string   // KOR/ENG/JPN; "" leaves it NULL
 }
 
 func addSong(t *testing.T, db *sql.DB, s tsong) int64 {
 	t.Helper()
 	var id int64
-	err := db.QueryRow(`insert into song_info (song_name, artist_name, genre, artist_gender, tj_score, is_mr, is_live, high, song_number, melon_likes)
-		values ($1,$2,$3,$4,$5,$6,$7,$8,$9,nullif($10,0)) returning song_info_id`,
-		s.name, s.artist, s.genre, s.gender, s.tj, s.mr, s.live, s.high, 1000+int(songSeq.Add(1)), s.likes).Scan(&id)
+	err := db.QueryRow(`insert into song_info (song_name, artist_name, genre, artist_gender, tj_score, is_mr, is_live, high, song_number, melon_likes, country)
+		values ($1,$2,$3,$4,$5,$6,$7,$8,$9,nullif($10,0),nullif($11,'')) returning song_info_id`,
+		s.name, s.artist, s.genre, s.gender, s.tj, s.mr, s.live, s.high, 1000+int(songSeq.Add(1)), s.likes, s.country).Scan(&id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -729,4 +730,125 @@ func TestConditionQueryPopularKeepsTopHits(t *testing.T) {
 	for id := range p {
 		assert.True(t, top[id], "a 인기 query must draw the top 300 known songs, got id %d", id)
 	}
+}
+
+// addMember makes a member who keeps the given songs in one list.
+func addMember(t *testing.T, db *sql.DB, keeps ...int64) int64 {
+	t.Helper()
+	var mid, kl int64
+	require.NoError(t, db.QueryRow(`insert into member (email, provider) values ($1,'test') returning member_id`, fmt.Sprintf("m%d@t.t", songSeq.Add(1))).Scan(&mid))
+	require.NoError(t, db.QueryRow(`insert into keep_list (member_id, keep_name) values ($1,'플리') returning keep_list_id`, mid).Scan(&kl))
+	for _, id := range keeps {
+		mustExec(t, db, `insert into keep_song (keep_list_id, song_info_id, song_number) values ($1,$2,1)`, kl, id)
+	}
+	return mid
+}
+
+// popTagPool adds 40 ENG and 20 KOR known "dance" songs; ENG songs chart higher.
+func popTagPool(t *testing.T, db *sql.DB) {
+	for i := 0; i < 40; i++ {
+		addSong(t, db, tsong{name: fmt.Sprintf("팝%d", i), artist: fmt.Sprintf("팝가수%d", i), tj: float64(100 + i), likes: 20000, tags: []string{"dance"}, country: "ENG"})
+	}
+	for i := 0; i < 20; i++ {
+		addSong(t, db, tsong{name: fmt.Sprintf("국내%d", i), artist: fmt.Sprintf("국내가수%d", i), tj: float64(i), likes: 20000, tags: []string{"dance"}, country: "KOR"})
+	}
+}
+
+func popCount(t *testing.T, d Deps, u User) (pop, n int) {
+	t.Helper()
+	res, err := RecommendTags(context.Background(), d, u, []string{"dance"})
+	require.NoError(t, err)
+	for _, s := range res.Songs {
+		if strings.HasPrefix(s.Title, "팝") {
+			pop++
+		}
+	}
+	return pop, len(res.Songs)
+}
+
+func TestRecommendTagsGuestGetsNoPop(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	popTagPool(t, db)
+	d := deps(db, nil)
+	d.Rand = rand.New(rand.NewSource(1))
+	pop, n := popCount(t, d, User{})
+	assert.Equal(t, 0, pop)
+	assert.Equal(t, 20, n)
+}
+
+func TestRecommendTagsFewRecordsNoPop(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	popTagPool(t, db)
+	var keeps []int64
+	for i := 0; i < PopMinSongs-1; i++ { // all pop, but too few to trust
+		keeps = append(keeps, addSong(t, db, tsong{name: fmt.Sprintf("담은팝%d", i), artist: "x", country: "ENG"}))
+	}
+	d := deps(db, nil)
+	d.Rand = rand.New(rand.NewSource(1))
+	pop, _ := popCount(t, d, User{MemberID: addMember(t, db, keeps...)})
+	assert.Equal(t, 0, pop)
+}
+
+func TestRecommendTagsPopShareFollowsKeepsAndSings(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	popTagPool(t, db)
+	var keeps []int64
+	for i := 0; i < 7; i++ {
+		keeps = append(keeps, addSong(t, db, tsong{name: fmt.Sprintf("담은국내%d", i), artist: "x", country: "KOR"}))
+	}
+	keeps = append(keeps, addSong(t, db, tsong{name: "담은팝1", artist: "y", country: "ENG"}), addSong(t, db, tsong{name: "담은제이팝", artist: "z", country: "JPN"}))
+	mid := addMember(t, db, keeps...)
+	sung := addSong(t, db, tsong{name: "부른팝", artist: "w", country: "ENG"})
+	mustExec(t, db, `insert into member_action (member_id, gender, birthyear, song_info_id, action_type, action_score) values ($1,'MALE',1995,$2,'SING',3)`, mid, sung)
+	for seed := int64(0); seed < 3; seed++ { // 3 of 10 songs are pop: 6 of 20
+		d := deps(db, nil)
+		d.Rand = rand.New(rand.NewSource(seed))
+		pop, n := popCount(t, d, User{MemberID: mid})
+		assert.Equal(t, 6, pop)
+		assert.Equal(t, 20, n)
+	}
+}
+
+func TestRecommendTagsKeepsTasteTop20(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	var mine []int64
+	for i := 0; i < 3; i++ {
+		id := addSong(t, db, tsong{name: fmt.Sprintf("들은곡%d", i), artist: "x", country: "KOR"})
+		addEmb(t, db, id, axisVec(0, 1, 0))
+		mine = append(mine, id)
+	}
+	mid := addMember(t, db)
+	for _, id := range mine {
+		mustExec(t, db, `insert into member_action (member_id, gender, birthyear, song_info_id, action_type, action_score) values ($1,'MALE',1995,$2,'SING',3)`, mid, id)
+	}
+	for i := 0; i < 20; i++ {
+		id := addSong(t, db, tsong{name: fmt.Sprintf("취향%d", i), artist: fmt.Sprintf("취향가수%d", i), likes: 20000, tags: []string{"dance"}, country: "KOR"})
+		addEmb(t, db, id, axisVec(0, 1, 0))
+	}
+	for i := 0; i < 40; i++ {
+		id := addSong(t, db, tsong{name: fmt.Sprintf("남%d", i), artist: fmt.Sprintf("남가수%d", i), tj: 100, likes: 20000, tags: []string{"dance"}, country: "KOR"})
+		addEmb(t, db, id, axisVec(1, 0, 0))
+	}
+	for seed := int64(0); seed < 3; seed++ {
+		d := deps(db, nil)
+		d.Rand = rand.New(rand.NewSource(seed))
+		res, err := RecommendTags(context.Background(), d, User{MemberID: mid}, []string{"dance"})
+		require.NoError(t, err)
+		require.Len(t, res.Songs, 20)
+		for _, s := range res.Songs {
+			assert.True(t, strings.HasPrefix(s.Title, "취향"), "off-taste song in the 20: %s", s.Title)
+		}
+	}
+}
+
+func TestRecommendTagsPopTagKeepsPop(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	for i := 0; i < 20; i++ {
+		addSong(t, db, tsong{name: fmt.Sprintf("팝송%d", i), artist: fmt.Sprintf("팝송가수%d", i), likes: 20000, tags: []string{"pop"}, country: "ENG"})
+	}
+	d := deps(db, nil)
+	d.Rand = rand.New(rand.NewSource(1))
+	res, err := RecommendTags(context.Background(), d, User{}, []string{"pop"}) // a guest who picks 팝송 still gets them
+	require.NoError(t, err)
+	assert.Len(t, res.Songs, 20)
 }

@@ -268,7 +268,7 @@ func enrich(ctx context.Context, db *sql.DB, p pool, q Query, u User, now time.T
 		}, func() {
 			d := p[id]
 			countries[id] = country
-			d.Title, d.Artist, d.Genre, d.Gender, d.Year, d.IsMR, d.IsLive, d.TJ, d.MelonLikes = c.Title, c.Artist, c.Genre, c.Gender, c.Year, c.IsMR, c.IsLive, c.TJ, c.MelonLikes
+			d.Title, d.Artist, d.Genre, d.Gender, d.Year, d.IsMR, d.IsLive, d.TJ, d.MelonLikes, d.Country = c.Title, c.Artist, c.Genre, c.Gender, c.Year, c.IsMR, c.IsLive, c.TJ, c.MelonLikes, country
 			d.Tags = nil
 			if tags != "" {
 				d.Tags = strings.Split(tags, ",")
