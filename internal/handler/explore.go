@@ -224,12 +224,17 @@ func Explore(db *sql.DB, deps airec.Deps) gin.HandlerFunc {
 				listSongs[i], listErrs[i] = keepListRecommend(ctx, db, d, u, l.id, sungIDs, unknown, sung, 10)
 			}()
 		}
+		sungKeys := make(map[string]bool, len(sungSongs)) // other numbers of a sung song: SimilarToSet only dedupes its own seed
+		for _, s := range sungSongs {
+			sungKeys[airec.DedupeKey(s.SongName, s.SingerName)] = true
+		}
 		for i, id := range sungSeeds {
 			go func() {
 				defer wg.Done()
 				d, u := exploreUser(c, deps)
 				var ranked []airec.Scored
 				if ranked, sungErrs[i] = airec.SimilarToSet(ctx, d, u, []int64{id}, slices.Concat(sungIDs, unknown), 10); sungErrs[i] == nil {
+					ranked = slices.DeleteFunc(ranked, func(r airec.Scored) bool { return sungKeys[airec.DedupeKey(r.Title, r.Artist)] })
 					sungRows[i], sungErrs[i] = exploreSongs(ctx, db, u.MemberID, ranked, sung)
 				}
 			}()

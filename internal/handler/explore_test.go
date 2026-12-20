@@ -353,3 +353,20 @@ func TestExploreSungSimilarEmptyWithoutSung(t *testing.T) {
 	_, d := callExplore(t, Explore(db, airec.Deps{DB: db}), m, nil)
 	assert.Equal(t, []any{}, d["sungSimilar"])
 }
+
+func TestExploreSungSimilarSkipsOtherNumbersOfSungSongs(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	m := addTestMember(t, db)
+	ids := addSongs(t, db, 30)
+	var twin int64 // the second sung song under another karaoke number, the most popular song
+	require.NoError(t, db.QueryRow(`insert into song_info (song_name, artist_name, artist_gender, song_number, tj_score, melon_likes)
+		select song_name, artist_name, artist_gender, 9999, 100, 1e9 from song_info where song_info_id = $1 returning song_info_id`, ids[1]).Scan(&twin))
+	addAction(t, db, m, ids[0], "SING")
+	addAction(t, db, m, ids[1], "SING")
+	_, d := callExplore(t, Explore(db, airec.Deps{DB: db}), m, nil)
+	rows := d["sungSimilar"].([]any)
+	require.NotEmpty(t, rows)
+	for _, r := range rows {
+		assert.False(t, songIDs(r.(map[string]any)["songs"])[twin], "a song sung today never comes back under another number")
+	}
+}
