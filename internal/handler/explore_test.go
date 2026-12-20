@@ -315,3 +315,41 @@ func TestRecommendD1SkipsUnknown(t *testing.T) {
 	assert.False(t, songIDs(songs)[ids[0]])
 	assert.True(t, songIDs(songs)[ids[1]])
 }
+
+func TestExploreSungSimilarPerSong(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	m := addTestMember(t, db)
+	ids := addSongs(t, db, 30)
+	for _, s := range ids[:7] { // 7 sung: only the 6 most recent get a row
+		addAction(t, db, m, s, "SING")
+		_, err := db.Exec(`update member_action set created_at = now() - make_interval(mins => $1) where member_id = $2 and song_info_id = $3`, 70-int(s-ids[0]), m, s)
+		require.NoError(t, err)
+	}
+	_, d := callExplore(t, Explore(db, airec.Deps{DB: db}), m, nil)
+	rows := d["sungSimilar"].([]any)
+	require.Len(t, rows, 6)
+	sungIDs := map[int64]bool{}
+	for _, s := range ids[:7] {
+		sungIDs[s] = true
+	}
+	for i, r := range rows {
+		row := r.(map[string]any)
+		assert.Equal(t, float64(ids[6-i]), row["songId"], "most recently sung first")
+		songs := songIDs(row["songs"])
+		assert.NotEmpty(t, songs)
+		assert.LessOrEqual(t, len(songs), 10)
+		for id := range songs {
+			assert.False(t, sungIDs[id], "a sung song never comes back")
+		}
+	}
+	assert.Equal(t, "sung", d["seedKind"])
+	assert.NotEmpty(t, d["next"], "the averaged list stays for the 전체 tab and old apps")
+}
+
+func TestExploreSungSimilarEmptyWithoutSung(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	m := addTestMember(t, db)
+	addSongs(t, db, 30)
+	_, d := callExplore(t, Explore(db, airec.Deps{DB: db}), m, nil)
+	assert.Equal(t, []any{}, d["sungSimilar"])
+}

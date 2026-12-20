@@ -27,11 +27,17 @@ type exploreKeepRow struct {
 	Songs      []ExploreSong `json:"songs"`
 }
 
+type exploreSungRow struct {
+	SongID int64         `json:"songId"`
+	Songs  []ExploreSong `json:"songs"`
+}
+
 type exploreResponse struct {
-	SungToday []ExploreSong    `json:"sungToday"`
-	SeedKind  string           `json:"seedKind"`
-	Next      []ExploreSong    `json:"next"`
-	KeepLists []exploreKeepRow `json:"keepLists"`
+	SungToday   []ExploreSong    `json:"sungToday"`
+	SeedKind    string           `json:"seedKind"`
+	Next        []ExploreSong    `json:"next"`
+	SungSimilar []exploreSungRow `json:"sungSimilar"`
+	KeepLists   []exploreKeepRow `json:"keepLists"`
 }
 
 func exploreSongs(ctx context.Context, db *sql.DB, memberID int64, ranked []airec.Scored, sung map[int64]bool) ([]ExploreSong, error) {
@@ -201,7 +207,11 @@ func Explore(db *sql.DB, deps airec.Deps) gin.HandlerFunc {
 		var nextErr error
 		listSongs := make([][]ExploreSong, len(lists))
 		listErrs := make([]error, len(lists))
-		wg.Add(1 + len(lists))
+		// one row per song sung today (most recent first): the averaged "next" drifts to the densest genre (ballads)
+		sungSeeds := sungIDs[:min(len(sungIDs), sungRowLimit)]
+		sungRows := make([][]ExploreSong, len(sungSeeds))
+		sungErrs := make([]error, len(sungSeeds))
+		wg.Add(1 + len(lists) + len(sungSeeds))
 		go func() {
 			defer wg.Done()
 			d, u := exploreUser(c, deps)
@@ -214,12 +224,31 @@ func Explore(db *sql.DB, deps airec.Deps) gin.HandlerFunc {
 				listSongs[i], listErrs[i] = keepListRecommend(ctx, db, d, u, l.id, sungIDs, unknown, sung, 10)
 			}()
 		}
+		for i, id := range sungSeeds {
+			go func() {
+				defer wg.Done()
+				d, u := exploreUser(c, deps)
+				var ranked []airec.Scored
+				if ranked, sungErrs[i] = airec.SimilarToSet(ctx, d, u, []int64{id}, slices.Concat(sungIDs, unknown), 10); sungErrs[i] == nil {
+					sungRows[i], sungErrs[i] = exploreSongs(ctx, db, u.MemberID, ranked, sung)
+				}
+			}()
+		}
 		wg.Wait()
 		if nextErr != nil {
 			fail(nextErr)
 			return
 		}
-		resp := exploreResponse{SungToday: sungSongs, SeedKind: kind, Next: next, KeepLists: []exploreKeepRow{}}
+		resp := exploreResponse{SungToday: sungSongs, SeedKind: kind, Next: next, SungSimilar: []exploreSungRow{}, KeepLists: []exploreKeepRow{}}
+		for i, id := range sungSeeds {
+			if sungErrs[i] != nil { // like a keep-list row: report it, drop the row
+				pkg.SendToSentryWithStack(c, sungErrs[i])
+				continue
+			}
+			if len(sungRows[i]) > 0 {
+				resp.SungSimilar = append(resp.SungSimilar, exploreSungRow{SongID: id, Songs: sungRows[i]})
+			}
+		}
 		for i, l := range lists {
 			if listErrs[i] != nil { // one secondary row must not fail the page: report it, drop the row
 				pkg.SendToSentryWithStack(c, listErrs[i])
@@ -232,6 +261,8 @@ func Explore(db *sql.DB, deps airec.Deps) gin.HandlerFunc {
 		pkg.BaseResponse(c, http.StatusOK, "success", resp)
 	}
 }
+
+const sungRowLimit = 6 // rows for the most recent sung songs; each is one HNSW query
 
 func scoredIDs(ids []int64) []airec.Scored {
 	out := make([]airec.Scored, len(ids))
