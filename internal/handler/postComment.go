@@ -174,9 +174,9 @@ type GetPostCommentResponse struct {
 // PostCommentWithCounts 구조체 정의
 type PostCommentWithCounts struct {
 	models.PostComment             // PostComment 구조체
-	NickName           null.String // 닉네임
-	ReplyCount         int         // 대댓글 수
-	SongInfoIds        null.String // 노래 정보 ID
+	NickName          null.String // 닉네임
+	ReplyCount        int         // 대댓글 수
+	SongInfoIds       null.String // 노래 정보 ID
 }
 
 // GetCommentOnPost godoc

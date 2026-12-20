@@ -103,7 +103,7 @@ func TestSubscribedHidesPrivate(t *testing.T) {
 }
 
 func TestPublicKeepListsFilter(t *testing.T) {
-	db, a, b, pub, priv := publicFixture(t) // viewer is b; a's public list qualifies
+	db, a, b, pub, _ := publicFixture(t) // viewer is b; a's public list qualifies
 	ctx := context.Background()
 	next := 100
 	mk := func(owner int64, name string, songs int, public bool) int64 {
@@ -136,7 +136,18 @@ func TestPublicKeepListsFilter(t *testing.T) {
 	assert.Equal(t, pub, got[0].KeepListID)
 	assert.Equal(t, "에이", got[0].Nickname)
 	assert.Equal(t, 3, got[0].SongCount)
-	_ = priv
+	assert.Equal(t, 0, got[0].Likes)
+	assert.False(t, got[0].Liked)
+	_, err = db.Exec(`insert into keep_list_like (member_id, keep_list_id) values ($1,$2)`, b, pub)
+	require.NoError(t, err)
+	_, err = db.Exec(`update song_info set album = 'al' || song_info_id where song_info_id in (select song_info_id from keep_song where keep_list_id = $1)`, pub)
+	require.NoError(t, err)
+	got, err = publicKeepLists(ctx, db, b)
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Equal(t, 1, got[0].Likes)
+	assert.True(t, got[0].Liked)
+	assert.Len(t, got[0].Covers, 3)
 
 	_, err = db.Exec(`update keep_song set deleted_at = now() where keep_song_id = (select min(keep_song_id) from keep_song where keep_list_id = $1)`, pub)
 	require.NoError(t, err)
