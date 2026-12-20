@@ -87,7 +87,14 @@ func SimilarToSet(ctx context.Context, d Deps, u User, seeds, exclude []int64, n
 			})
 			out = Select(scored, n, d.Rand, nil)
 		}
-		if len(out) >= n || i == len(fills) {
+		known := 0
+		for _, s := range out {
+			if Known(s.Candidate) {
+				known++
+			}
+		}
+		// lesser-known neighbours stay when no fill is left, or when only the generic popular fill is (it would bring off-genre songs)
+		if known >= n || i == len(fills) || i == len(fills)-1 && len(out) >= n {
 			return out, nil
 		}
 		if i == 0 {

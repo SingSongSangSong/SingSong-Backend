@@ -192,7 +192,7 @@ func RecommendTags(ctx context.Context, d Deps, u User, tags []string) (Result, 
 	}
 	lists := make([][]Scored, len(tags))
 	for i, tag := range tags {
-		q := Query{Tags: []string{tag}, Popular: true, SingGender: pref.EffectiveSingGender(u.Gender)}
+		q := Query{Tags: []string{tag}, SingGender: pref.EffectiveSingGender(u.Gender)}
 		p := pool{}
 		if err := addConditionCandidates(ctx, d.DB, p, q); err != nil {
 			return Result{}, err

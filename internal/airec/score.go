@@ -21,8 +21,15 @@ type Candidate struct {
 	Sim, SeedSim, PersonalSim             float64 // -1 means none
 	EasyReviews, HardReviews              int
 	CondMatched, CondTotal                int
+	HardMiss                              bool // misses a hard condition (artist, gender, year, genre, MR/live, country)
 	SeedTitle                             string
 }
+
+// KnownMinLikes is the Melon-likes floor for "a song most people know"; raise it if members see too many unfamiliar songs.
+const KnownMinLikes = 10000
+
+// Known reports whether c clears the KnownMinLikes floor.
+func Known(c Candidate) bool { return c.MelonLikes >= KnownMinLikes }
 
 type Pref struct {
 	VocalRange string // high|mid|low|""
@@ -66,7 +73,7 @@ func ScoreAll(q Query, p Pref, cs []Candidate) []Scored {
 		mTJ, mMelon = math.Max(mTJ, c.TJ), math.Max(mMelon, math.Log1p(c.MelonLikes))
 		mAct, mGrp = math.Max(mAct, c.Actions), math.Max(mGrp, c.GroupActions)
 	}
-	wMatch, wPop := 0.5, 0.3
+	wMatch, wPop := 0.5, 0.1 // popularity only breaks ties; KnownMinLikes already keeps songs familiar
 	if q.Popular {
 		wMatch, wPop = 0.35, 0.45
 	}
@@ -82,6 +89,12 @@ func ScoreAll(q Query, p Pref, cs []Candidate) []Scored {
 		bonus := 0.0
 		if q.Gender == "" && (p.SingGender == "male" || p.SingGender == "female") && SingGenderOK(p.SingGender, c.Gender) {
 			bonus = 0.03 // nudges ties toward songs the member can sing; never outweighs a stated condition
+		}
+		if !Known(c) && !slices.Contains(q.Artists, c.Artist) {
+			bonus -= 1 // lesser-known songs only fill in after every known one
+		}
+		if c.HardMiss {
+			bonus -= 1 // ...and a known song that misses a hard condition never jumps a lesser-known true match
 		}
 		out[i] = Scored{c, wMatch*match + wPop*pop + 0.2*personal(q, p, c) + bonus, reasons(q, c, pop, nTJ)}
 	}
@@ -193,7 +206,7 @@ func Select(scored []Scored, n int, rnd *rand.Rand, artists []string) []Scored {
 	sort.SliceStable(s, func(i, j int) bool { return s[i].Score > s[j].Score })
 	for i := 0; i < len(s) && rnd != nil; {
 		j := i + 1
-		for j < len(s) && s[i].Score-s[j].Score <= 0.02 {
+		for j < len(s) && s[i].Score-s[j].Score <= 0.05 {
 			j++
 		}
 		g := s[i:j]
