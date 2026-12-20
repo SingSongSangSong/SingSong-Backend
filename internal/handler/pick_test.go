@@ -156,3 +156,30 @@ func TestPickDuetHighTags(t *testing.T) {
 	_, list = callPick(t, db, 0, "genre=high&gender=male")
 	assert.Equal(t, []int64{h}, pickIDs(list))
 }
+
+func TestPickKnownFirst(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	known := map[int64]bool{}
+	for i := 0; i < 30; i++ {
+		known[addPickSong(t, db, "발라드", "여성", 0, 0, 10000)] = true
+	}
+	for i := 0; i < 30; i++ {
+		addPickSong(t, db, "발라드", "여성", 100, 1, 9999) // higher TJ, under the threshold
+	}
+	code, list := callPick(t, db, 0, "genre=ballad&gender=female")
+	require.Equal(t, http.StatusOK, code)
+	require.Len(t, list, 60)
+	for i, id := range pickIDs(list) {
+		assert.Equal(t, i < 30, known[id], "rank %d", i+1)
+	}
+}
+
+func TestPickKnownOrderVaries(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	for i := 0; i < 150; i++ {
+		addPickSong(t, db, "발라드", "여성", float64(i), 0, 20000)
+	}
+	_, a := callPick(t, db, 0, "genre=ballad&gender=female")
+	_, b := callPick(t, db, 0, "genre=ballad&gender=female")
+	assert.NotEqual(t, pickIDs(a), pickIDs(b))
+}
