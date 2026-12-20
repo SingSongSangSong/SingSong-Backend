@@ -31,17 +31,20 @@ func TestAiQuotaFreeThenLimited(t *testing.T) {
 func TestAiBonusAddsThree(t *testing.T) {
 	rdb, ctx := pkg.NewTestRedis(t), context.Background()
 	for i := 0; i < 5; i++ {
-		aiQuotaUse(ctx, rdb, 1, aiNow, 5)
+		_, ok := aiQuotaUse(ctx, rdb, 1, aiNow, 5)
+		require.True(t, ok)
 	}
 	granted, remaining, ok := aiBonusGrant(ctx, rdb, 1, aiNow, 5)
 	require.True(t, ok)
 	assert.True(t, granted)
 	assert.Equal(t, 3, remaining)
 	for i := 0; i < 3; i++ {
-		q, _ := aiQuotaUse(ctx, rdb, 1, aiNow, 5)
+		q, ok := aiQuotaUse(ctx, rdb, 1, aiNow, 5)
+		require.True(t, ok)
 		assert.True(t, q.Allowed, "bonus call %d", i+1)
 	}
-	q, _ := aiQuotaUse(ctx, rdb, 1, aiNow, 5)
+	q, ok := aiQuotaUse(ctx, rdb, 1, aiNow, 5)
+	require.True(t, ok)
 	assert.False(t, q.Allowed)
 }
 
@@ -55,7 +58,8 @@ func TestAiBonusMaxThreePerDay(t *testing.T) {
 	granted, _, ok := aiBonusGrant(ctx, rdb, 1, aiNow, 5)
 	require.True(t, ok)
 	assert.False(t, granted)
-	q, _ := aiQuotaUse(ctx, rdb, 1, aiNow, 5)
+	q, ok := aiQuotaUse(ctx, rdb, 1, aiNow, 5)
+	require.True(t, ok)
 	assert.False(t, q.CanWatchAd)
 }
 
@@ -63,11 +67,13 @@ func TestAiQuotaResetsAtKSTMidnight(t *testing.T) {
 	rdb, ctx := pkg.NewTestRedis(t), context.Background()
 	before := time.Date(2026, 12, 20, 14, 59, 0, 0, time.UTC) // 23:59 KST
 	for i := 0; i < 5; i++ {
-		aiQuotaUse(ctx, rdb, 1, before, 5)
+		_, ok := aiQuotaUse(ctx, rdb, 1, before, 5)
+		require.True(t, ok)
 	}
-	q, _ := aiQuotaUse(ctx, rdb, 1, before, 5)
+	q, ok := aiQuotaUse(ctx, rdb, 1, before, 5)
+	require.True(t, ok)
 	require.False(t, q.Allowed)
-	q, ok := aiQuotaUse(ctx, rdb, 1, before.Add(time.Minute), 5)
+	q, ok = aiQuotaUse(ctx, rdb, 1, before.Add(time.Minute), 5)
 	require.True(t, ok)
 	assert.True(t, q.Allowed)
 	assert.Equal(t, 4, q.Remaining)
@@ -89,8 +95,33 @@ func TestAiDailyFree(t *testing.T) {
 
 func TestAiQuotaSetsTTL(t *testing.T) {
 	rdb, ctx := pkg.NewTestRedis(t), context.Background()
-	aiQuotaUse(ctx, rdb, 1, aiNow, 5)
-	aiBonusGrant(ctx, rdb, 1, aiNow, 5)
+	_, ok := aiQuotaUse(ctx, rdb, 1, aiNow, 5)
+	require.True(t, ok)
+	_, _, ok = aiBonusGrant(ctx, rdb, 1, aiNow, 5)
+	require.True(t, ok)
 	assert.Greater(t, rdb.TTL(ctx, "airec:quota:1:20261220").Val(), time.Duration(0))
 	assert.Greater(t, rdb.TTL(ctx, "airec:bonus:1:20261220").Val(), time.Duration(0))
+}
+
+func TestAiQuotaDeniedDoesNotConsume(t *testing.T) {
+	rdb, ctx := pkg.NewTestRedis(t), context.Background()
+	for i := 0; i < 5; i++ {
+		_, ok := aiQuotaUse(ctx, rdb, 1, aiNow, 5)
+		require.True(t, ok)
+	}
+	q, ok := aiQuotaUse(ctx, rdb, 1, aiNow, 5)
+	require.True(t, ok)
+	require.False(t, q.Allowed)
+	granted, remaining, ok := aiBonusGrant(ctx, rdb, 1, aiNow, 5)
+	require.True(t, ok)
+	assert.True(t, granted)
+	assert.Equal(t, 3, remaining)
+	for i := 0; i < 3; i++ {
+		q, ok := aiQuotaUse(ctx, rdb, 1, aiNow, 5)
+		require.True(t, ok)
+		assert.True(t, q.Allowed, "bonus call %d", i+1)
+	}
+	q, ok = aiQuotaUse(ctx, rdb, 1, aiNow, 5)
+	require.True(t, ok)
+	assert.False(t, q.Allowed)
 }

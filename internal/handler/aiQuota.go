@@ -57,7 +57,15 @@ func aiQuotaUse(ctx context.Context, rdb *redis.Client, memberID int64, now time
 		return q, false
 	}
 	limit := free + min(ads, aiMaxAdsPerDay)*aiBonusPerAd
-	return aiQuota{Allowed: int(used) <= limit, Remaining: max(limit-int(used), 0), CanWatchAd: ads < aiMaxAdsPerDay}, true
+	allowed := int(used) <= limit
+	if !allowed {
+		// denied calls must not eat the ad bonus
+		if err := rdb.Decr(ctx, quotaKey).Err(); err != nil {
+			return q, false
+		}
+		used--
+	}
+	return aiQuota{Allowed: allowed, Remaining: max(limit-int(used), 0), CanWatchAd: ads < aiMaxAdsPerDay}, true
 }
 
 // aiBonusGrant records one rewarded ad. Over-limit INCRs are not rolled back; the cap uses min().
