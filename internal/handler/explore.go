@@ -2,6 +2,7 @@ package handler
 
 import (
 	"SingSong-Server/internal/airec"
+	"SingSong-Server/internal/game"
 	"SingSong-Server/internal/pkg"
 	"context"
 	"database/sql"
@@ -260,6 +261,7 @@ func KeepListRecommend(db *sql.DB, deps airec.Deps) gin.HandlerFunc {
 			unknown, err = unknownSongIDs(ctx, db, c.GetInt64("memberId"))
 		}
 		var songs []ExploreSong
+		var playlists []similarPlaylist
 		if err == nil {
 			sung := make(map[int64]bool, len(sungIDs))
 			for _, s := range sungIDs {
@@ -267,12 +269,125 @@ func KeepListRecommend(db *sql.DB, deps airec.Deps) gin.HandlerFunc {
 			}
 			d, u := exploreUser(c, deps)
 			songs, err = keepListRecommend(ctx, db, d, u, id, sungIDs, unknown, sung, 20)
+			if err == nil {
+				songs, playlists, err = mixSimilarKeepLists(ctx, db, u.MemberID, id, songs, sungIDs, unknown, sung)
+			}
 		}
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
 			return
 		}
-		pkg.BaseResponse(c, http.StatusOK, "success", gin.H{"songs": songs})
+		pkg.BaseResponse(c, http.StatusOK, "success", gin.H{"songs": songs, "playlists": playlists})
 	}
+}
+
+type similarPlaylist struct {
+	Kind      string   `json:"kind"` // "weekly" | "user"
+	ID        int64    `json:"id"`
+	Title     string   `json:"title"`
+	Nickname  string   `json:"nickname,omitempty"`
+	SongCount int      `json:"songCount"`
+	Covers    []string `json:"covers"`
+}
+
+const d1Reason = "비슷한 보관함에 많이 담긴 곡"
+
+// mixSimilarKeepLists ranks this list's taste profile against this week's playlists and other members' public lists:
+// the top 2 (overlap > 0) become "similar playlists", and songs the top 5 public lists share are mixed into base at 3,6,9,12,15.
+func mixSimilarKeepLists(ctx context.Context, db *sql.DB, memberID, keepListID int64, base []ExploreSong, sungIDs, unknown []int64, sung map[int64]bool) ([]ExploreSong, []similarPlaylist, error) {
+	own, err := keepListSongIDs(ctx, db, keepListID)
+	if err != nil {
+		return nil, nil, err
+	}
+	mine, err := airec.Profile(ctx, db, own[:min(len(own), 50)])
+	if err != nil {
+		return nil, nil, err
+	}
+	weekly, err := game.WeeklyPlaylists(ctx, db, game.KSTDate(time.Now()))
+	if err != nil {
+		return nil, nil, err
+	}
+	lists, err := publicKeepLists(ctx, db, memberID)
+	if err != nil {
+		return nil, nil, err
+	}
+	ids := make([]int64, len(lists))
+	for i, l := range lists {
+		ids[i] = l.KeepListID
+	}
+	profiles, err := keepListProfiles(ctx, db, ids)
+	if err != nil {
+		return nil, nil, err
+	}
+	type cand struct {
+		pl      similarPlaylist
+		overlap int
+	}
+	cands := []cand{}
+	for _, w := range weekly {
+		wp, err := weeklyProfile(ctx, db, w.PlaylistID)
+		if err != nil {
+			return nil, nil, err
+		}
+		cands = append(cands, cand{similarPlaylist{"weekly", w.PlaylistID, w.Title, "", w.SongCount, w.Covers}, airec.Overlap(mine, wp)})
+	}
+	for _, l := range lists {
+		cands = append(cands, cand{similarPlaylist{"user", l.KeepListID, l.Name, l.Nickname, l.SongCount, l.Covers}, airec.Overlap(mine, profiles[l.KeepListID])})
+	}
+	slices.SortStableFunc(cands, func(a, b cand) int { return b.overlap - a.overlap })
+	playlists := []similarPlaylist{}
+	for _, c := range cands {
+		if c.overlap > 0 && len(playlists) < 2 {
+			playlists = append(playlists, c.pl)
+		}
+	}
+	if len(playlists) == 0 && len(weekly) > 0 {
+		w := weekly[0] // newest published
+		playlists = append(playlists, similarPlaylist{"weekly", w.PlaylistID, w.Title, "", w.SongCount, w.Covers})
+	}
+
+	top := []int64{}
+	for _, c := range cands {
+		if c.pl.Kind == "user" && c.overlap > 0 && len(top) < 5 {
+			top = append(top, c.pl.ID)
+		}
+	}
+	if len(top) == 0 {
+		return base, playlists, nil
+	}
+	d1, err := idQuery(ctx, db, `select ks.song_info_id from keep_song ks join song_info s on s.song_info_id = ks.song_info_id
+		where ks.keep_list_id = any($1) and ks.deleted_at is null and s.deleted_at is null and ks.song_info_id <> all($2)
+		group by ks.song_info_id order by count(distinct ks.keep_list_id) desc, ks.song_info_id limit 5`,
+		top, slices.Concat(own, sungIDs, unknown))
+	if err != nil || len(d1) == 0 {
+		return base, playlists, err
+	}
+	ranked := make([]airec.Scored, len(d1))
+	for i, id := range d1 {
+		ranked[i] = airec.Scored{Candidate: airec.Candidate{SongInfoID: id}, Reasons: []string{d1Reason}}
+	}
+	mix, err := exploreSongs(ctx, db, memberID, ranked, sung)
+	if err != nil {
+		return nil, nil, err
+	}
+	taken := map[int64]bool{}
+	for _, s := range mix {
+		taken[s.SongInfoId] = true
+	}
+	out := slices.DeleteFunc(slices.Clone(base), func(s ExploreSong) bool { return taken[s.SongInfoId] })
+	for i, s := range mix {
+		at := min(3*(i+1)-1, len(out))
+		out = slices.Insert(out, at, s)
+	}
+	return out[:min(len(out), 20)], playlists, nil
+}
+
+func weeklyProfile(ctx context.Context, db *sql.DB, playlistID int64) (map[string]int, error) {
+	ids, err := idQuery(ctx, db, `select ps.song_info_id from weekly_playlist_song ps join song_info s using (song_info_id)
+		where ps.weekly_playlist_id = $1 and s.deleted_at is null`, playlistID)
+	if err != nil || len(ids) == 0 {
+		return map[string]int{}, err
+	}
+	return airec.Profile(ctx, db, ids)
 }
