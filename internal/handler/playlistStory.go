@@ -3,7 +3,9 @@ package handler
 import (
 	"SingSong-Server/internal/db/models"
 	"SingSong-Server/internal/pkg"
+	"context"
 	"database/sql"
+	stderrors "errors"
 	"fmt"
 	"github.com/gin-gonic/gin"
 	"github.com/volatiletech/null/v8"
@@ -149,7 +151,7 @@ func GetKeepForStory(db *sql.DB) gin.HandlerFunc {
 				LEFT JOIN 
 					member AS m ON kl.member_id = m.member_id
 				WHERE 
-					kl.keep_name NOT LIKE '%Anonymous의 플레이리스트%' AND kl.deleted_at IS NULL
+					kl.keep_name NOT LIKE '%Anonymous의 플레이리스트%' AND kl.deleted_at IS NULL AND kl.is_public
 					AND kl.member_id <> ALL($1::bigint[])
 					AND ` + cursorCondition + `
 			) AS t
@@ -344,6 +346,20 @@ func KeepListLike(db *sql.DB) gin.HandlerFunc {
 			return
 		}
 
+		if rejectGuestID(c, db) {
+			return
+		}
+		visible, err := queryPublicKeepLists(c.Request.Context(), db, " and kl.keep_list_id = $2", memberId.(int64), keepListId)
+		if err != nil {
+			pkg.SendToSentryWithStack(c, err)
+			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
+			return
+		}
+		if len(visible) == 0 {
+			pkg.BaseResponse(c, http.StatusNotFound, "error - keep list not found", nil)
+			return
+		}
+
 		// 좋아요 상태 변경 함수
 		changeLikeStatus := func(keepList *models.KeepList, delta int) error {
 			if keepList.Likes.Valid {
@@ -472,10 +488,27 @@ func GetSongsFromKeepInStory(db *sql.DB) gin.HandlerFunc {
 		// KeepList정보 가져오기
 		m := models.KeepLists(qm.Where("keep_list_id = ?", keepListId))
 		playlistInfo, errors := m.One(c.Request.Context(), db)
+		if stderrors.Is(errors, sql.ErrNoRows) {
+			pkg.BaseResponse(c, http.StatusNotFound, "error - keep list not found", nil)
+			return
+		}
 		if errors != nil {
 			pkg.SendToSentryWithStack(c, errors)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+errors.Error(), nil)
 			return
+		}
+
+		if playlistInfo.MemberID != memberId.(int64) {
+			pub, err := isPublicKeepList(c.Request.Context(), db, keepListId)
+			if err != nil {
+				pkg.SendToSentryWithStack(c, err)
+				pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
+				return
+			}
+			if !pub {
+				pkg.BaseResponse(c, http.StatusNotFound, "error - keep list not found", nil)
+				return
+			}
 		}
 
 		result := models.KeepSongs(qm.Where("keep_list_id = ? AND deleted_at IS NULL", playlistInfo.KeepListID))
@@ -602,6 +635,17 @@ func SubscribeKeep(db *sql.DB) gin.HandlerFunc {
 			return
 		}
 
+		pub, err := isPublicKeepList(c.Request.Context(), db, keepListId)
+		if err != nil {
+			pkg.SendToSentryWithStack(c, err)
+			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
+			return
+		}
+		if !pub {
+			pkg.BaseResponse(c, http.StatusNotFound, "error - keep list not found", nil)
+			return
+		}
+
 		// 구독하지 않은 경우 구독한다
 		subscribe := models.KeepListSubscribe{MemberID: memberIdInt, KeepListID: keepListId}
 		if err := subscribe.Insert(c.Request.Context(), db, boil.Infer()); err != nil {
@@ -658,6 +702,7 @@ func GetSubscribedKeeps(db *sql.DB) gin.HandlerFunc {
 		// KeepList정보 가져오기
 		m := models.KeepLists(
 			qm.WhereIn("keep_list_id In ?", int64SliceToInterface(subscribedKeepListIds)...),
+			qm.Where("is_public AND deleted_at IS NULL"),
 		)
 		playlistInfo, errors := m.All(c.Request.Context(), db)
 		if errors != nil {
@@ -681,4 +726,11 @@ func GetSubscribedKeeps(db *sql.DB) gin.HandlerFunc {
 		pkg.BaseResponse(c, http.StatusOK, "success", SubscribedKeepsResponseList)
 
 	}
+}
+
+// isPublicKeepList: 공개된(삭제되지 않은) 보관함이면 true. 없으면 false.
+func isPublicKeepList(ctx context.Context, db *sql.DB, id int64) (bool, error) {
+	var ok bool
+	err := db.QueryRowContext(ctx, `select exists(select 1 from keep_list where keep_list_id = $1 and is_public and deleted_at is null)`, id).Scan(&ok)
+	return ok, err
 }

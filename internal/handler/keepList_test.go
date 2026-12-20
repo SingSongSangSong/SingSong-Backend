@@ -370,3 +370,99 @@ func TestCreateKeepListFirstCreatesDefault(t *testing.T) {
 	assert.NotEqual(t, "회식", items[0]["name"])
 	assert.Equal(t, "회식", items[1]["name"])
 }
+
+func addGuestMember(t *testing.T, db *sql.DB) int64 {
+	t.Helper()
+	var g int64
+	require.NoError(t, db.QueryRow(`insert into member (email, provider, gender, birthyear) values ('guest@test.com', 'Anonymous', 'MALE', 1990) returning member_id`).Scan(&g))
+	return g
+}
+
+func dbIsPublic(t *testing.T, db *sql.DB, id int64) bool {
+	t.Helper()
+	var p bool
+	require.NoError(t, db.QueryRow(`select is_public from keep_list where keep_list_id=$1`, id).Scan(&p))
+	return p
+}
+
+func TestCreateKeepListPublic(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	m := addTestMember(t, db)
+	rateKonos(t, db, m, 10)
+	code, d := callList(t, CreateKeepList(db), m, "POST", "/v1/keep-lists", `{"name":"회식","isPublic":true}`)
+	require.Equal(t, http.StatusOK, code)
+	assert.Equal(t, true, d["isPublic"])
+	assert.True(t, dbIsPublic(t, db, int64(d["keepListId"].(float64))))
+
+	code, d = callList(t, CreateKeepList(db), m, "POST", "/v1/keep-lists", `{"name":"옛앱"}`)
+	require.Equal(t, http.StatusOK, code)
+	assert.Equal(t, false, d["isPublic"])
+}
+
+func TestPatchOnlyPublic(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	m := addTestMember(t, db)
+	id := addKeepList(t, db, m, "원래")
+	s := fmt.Sprint(id)
+	code, d := callList(t, RenameKeepList(db), m, "PATCH", "/v1/keep-lists/"+s, `{"isPublic":true}`, "keepListId", s)
+	require.Equal(t, http.StatusOK, code)
+	assert.Equal(t, "원래", d["name"])
+	assert.Equal(t, true, d["isPublic"])
+	assert.True(t, dbIsPublic(t, db, id))
+
+	// name only (old app) leaves isPublic alone
+	code, d = callList(t, RenameKeepList(db), m, "PATCH", "/v1/keep-lists/"+s, `{"name":"바뀜"}`, "keepListId", s)
+	require.Equal(t, http.StatusOK, code)
+	assert.Equal(t, "바뀜", d["name"])
+	assert.Equal(t, true, d["isPublic"])
+}
+
+func TestPatchEmpty400(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	m := addTestMember(t, db)
+	id := addKeepList(t, db, m, "원래")
+	s := fmt.Sprint(id)
+	c, rec := pkg.NewTestGinContext("PATCH", "/v1/keep-lists/"+s, `{}`)
+	c.Set("memberId", m)
+	c.Params = gin.Params{{Key: "keepListId", Value: s}}
+	RenameKeepList(db)(c)
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	assert.Contains(t, rec.Body.String(), "nothing to update")
+
+	// present-but-empty name fails validation even with isPublic; nothing changes
+	code, _ := callList(t, RenameKeepList(db), m, "PATCH", "/v1/keep-lists/"+s, `{"name":"","isPublic":true}`, "keepListId", s)
+	assert.Equal(t, http.StatusBadRequest, code)
+	assert.False(t, dbIsPublic(t, db, id))
+	var name string
+	require.NoError(t, db.QueryRow(`select keep_name from keep_list where keep_list_id=$1`, id).Scan(&name))
+	assert.Equal(t, "원래", name)
+
+	code, d := callList(t, RenameKeepList(db), m, "PATCH", "/v1/keep-lists/"+s, `{"name":"x","isPublic":true}`, "keepListId", s)
+	require.Equal(t, http.StatusOK, code)
+	assert.Equal(t, "x", d["name"])
+	assert.Equal(t, true, d["isPublic"])
+}
+
+func TestGuestCannotPublish(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	g := addGuestMember(t, db)
+	code, _ := callList(t, CreateKeepList(db), g, "POST", "/v1/keep-lists", `{"name":"회식","isPublic":true}`)
+	assert.Equal(t, http.StatusForbidden, code)
+	var n int
+	require.NoError(t, db.QueryRow(`select count(*) from keep_list where keep_name='회식'`).Scan(&n))
+	assert.Zero(t, n)
+
+	id := addKeepList(t, db, g, "내것")
+	s := fmt.Sprint(id)
+	code, _ = callList(t, RenameKeepList(db), g, "PATCH", "/v1/keep-lists/"+s, `{"isPublic":true}`, "keepListId", s)
+	assert.Equal(t, http.StatusForbidden, code)
+	assert.False(t, dbIsPublic(t, db, id))
+}
+
+func TestListShowsIsPublic(t *testing.T) {
+	db, a, _, _, _ := publicFixture(t)
+	items := listItems(t, db, a)
+	require.Len(t, items, 2)
+	assert.Equal(t, true, items[0]["isPublic"])
+	assert.Equal(t, false, items[1]["isPublic"])
+}

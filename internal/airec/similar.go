@@ -2,6 +2,7 @@ package airec
 
 import (
 	"context"
+	"database/sql"
 	"slices"
 	"strconv"
 	"strings"
@@ -24,25 +25,24 @@ func SimilarToSet(ctx context.Context, d Deps, u User, seeds, exclude []int64, n
 	p := pool{}
 	fills := []Query{{}} // popular order; with seeds the seeds' own conditions come first
 	if len(seeds) > 0 {
-		genres, tags, genders := map[string]int{}, map[string]int{}, map[string]int{}
+		prof, genders := map[string]int{}, map[string]int{}
 		var title, artist, genre, gender, tagList string
 		if err := scan(ctx, d.DB, `select s.song_name, s.artist_name, coalesce(s.genre,''), coalesce(s.artist_gender,''), `+tagSelect()+`
 			from song_info s where s.song_info_id = any($1)`, []any{seeds},
 			func() []any { return []any{&title, &artist, &genre, &gender, &tagList} }, func() {
 				skip[DedupeKey(title, artist)] = true
-				for _, g := range strings.Split(genre, ",") {
-					if g = strings.TrimSpace(g); g != "" {
-						genres[g]++
-					}
-				}
-				for _, t := range strings.Split(tagList, ",") {
-					if t != "" && t != "high" && t != "low" {
-						tags[t]++
-					}
-				}
+				AddProfile(prof, genre, tagList)
 				genders[gender]++
 			}); err != nil {
 			return nil, err
+		}
+		genres, tags := map[string]int{}, map[string]int{}
+		for k, c := range prof {
+			if name, ok := strings.CutPrefix(k, "g:"); ok {
+				genres[name] = c
+			} else {
+				tags[strings.TrimPrefix(k, "t:")] = c
+			}
 		}
 		var q Query
 		if g := mostCommon(genres); g != "" {
@@ -110,4 +110,41 @@ func mostCommon(m map[string]int) string {
 		}
 	}
 	return best
+}
+
+// Profile counts the songs' genres ("g:"+genre) and tags ("t:"+tag), the same way SimilarToSet counts its seeds.
+func Profile(ctx context.Context, db *sql.DB, songIDs []int64) (map[string]int, error) {
+	out := map[string]int{}
+	var genre, tagList string
+	err := scan(ctx, db, `select coalesce(s.genre,''), `+tagSelect()+` from song_info s where s.song_info_id = any($1)`, []any{songIDs},
+		func() []any { return []any{&genre, &tagList} }, func() {
+			AddProfile(out, genre, tagList)
+		})
+	return out, err
+}
+
+// AddProfile adds one song's comma-separated genres and tags to p; for callers that scan songs themselves.
+func AddProfile(p map[string]int, genre, tagList string) {
+	for _, g := range strings.Split(genre, ",") {
+		if g = strings.TrimSpace(g); g != "" {
+			p["g:"+g]++
+		}
+	}
+	for _, t := range strings.Split(tagList, ",") {
+		if t != "" && t != "high" && t != "low" {
+			p["t:"+t]++
+		}
+	}
+}
+
+// TagSelect exposes the tag column expression (alias s) for those callers.
+func TagSelect() string { return tagSelect() }
+
+// Overlap is the sum over keys of min(a[k], b[k]).
+func Overlap(a, b map[string]int) int {
+	n := 0
+	for k, x := range a {
+		n += min(x, b[k])
+	}
+	return n
 }

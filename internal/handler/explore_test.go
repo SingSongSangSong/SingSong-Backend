@@ -157,6 +157,22 @@ func TestKeepListRecommend(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, code)
 }
 
+func TestKeepListRecommendSimilarFailureKeepsBase(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	m := addTestMember(t, db)
+	ids := addSongs(t, db, 30)
+	kl := addKeepList(t, db, m, "내꺼")
+	for _, s := range ids[:3] {
+		addKeepSongRow(t, db, kl, s)
+	}
+	_, err := db.Exec(`drop table keep_list_report`) // only the public-list step reads it
+	require.NoError(t, err)
+	code, d := callExplore(t, KeepListRecommend(db, airec.Deps{DB: db}), m, gin.Params{{Key: "keepListId", Value: itoa(kl)}})
+	require.Equal(t, http.StatusOK, code)
+	assert.NotEmpty(t, d["songs"])
+	assert.Equal(t, []any{}, d["playlists"])
+}
+
 func itoa(i int64) string { b, _ := json.Marshal(i); return string(b) }
 
 func TestExploreTasteNoMatchStillFillsNext(t *testing.T) {
@@ -205,4 +221,97 @@ func TestKeepListRecommendSkipsUnknown(t *testing.T) {
 	for _, r := range d["keepLists"].([]any) {
 		assert.False(t, songIDs(r.(map[string]any)["songs"])[ids[10]])
 	}
+}
+
+// recFixture: viewer m owns a 발라드 list (3 songs); returns viewer, other owner, the viewer's list id and its params.
+func recFixture(t *testing.T) (db *sql.DB, m, owner, mine int64, params gin.Params) {
+	db = pkg.NewTestPG(t)
+	m = addTestMember(t, db)
+	owner = extraMember(t, db, 1)
+	_, err := db.Exec(`update member set nickname = '이웃' where member_id = $1`, owner)
+	require.NoError(t, err)
+	addSongs(t, db, 30)
+	mine = mkPublic(t, db, m, "내발라드", "발라드", 3, 0)
+	return db, m, owner, mine, gin.Params{{Key: "keepListId", Value: itoa(mine)}}
+}
+
+func recommend(t *testing.T, db *sql.DB, m int64, params gin.Params) map[string]any {
+	code, d := callExplore(t, KeepListRecommend(db, airec.Deps{DB: db}), m, params)
+	require.Equal(t, http.StatusOK, code)
+	return d
+}
+
+func addWeekly(t *testing.T, db *sql.DB, title, publishOn string) int64 {
+	var id int64
+	require.NoError(t, db.QueryRow(`insert into weekly_playlist (title, description, publish_on) values ($1,'소개',$2) returning weekly_playlist_id`, title, publishOn).Scan(&id))
+	return id
+}
+
+func TestRecommendPlaylistsSimilarFirst(t *testing.T) {
+	db, m, owner, _, params := recFixture(t)
+	mkPublic(t, db, owner, "락", "락", 3, 0)
+	ballad := mkPublic(t, db, owner, "발라드", "발라드", 3, 0)
+	d := recommend(t, db, m, params)
+	pl := d["playlists"].([]any)
+	require.NotEmpty(t, pl)
+	first := pl[0].(map[string]any)
+	assert.Equal(t, "user", first["kind"])
+	assert.EqualValues(t, ballad, first["id"])
+	assert.Equal(t, "이웃", first["nickname"])
+	assert.EqualValues(t, 3, first["songCount"])
+	assert.Len(t, pl, 1, "the 락 list has no overlap")
+}
+
+func TestRecommendPlaylistsFallbackWeekly(t *testing.T) {
+	db, m, owner, _, params := recFixture(t)
+	mkPublic(t, db, owner, "락", "락", 3, 0)
+	addWeekly(t, db, "옛", "2020-01-01")
+	newest := addWeekly(t, db, "최신", "2020-02-01")
+	addWeekly(t, db, "미래", "2999-01-01")
+	pl := recommend(t, db, m, params)["playlists"].([]any)
+	require.Len(t, pl, 1)
+	assert.Equal(t, "weekly", pl[0].(map[string]any)["kind"])
+	assert.EqualValues(t, newest, pl[0].(map[string]any)["id"])
+}
+
+func TestRecommendNoPlaylistsIsEmptyArray(t *testing.T) {
+	db, m, _, _, params := recFixture(t)
+	assert.Equal(t, []any{}, recommend(t, db, m, params)["playlists"])
+}
+
+func TestRecommendMixesD1(t *testing.T) {
+	db, m, owner, _, params := recFixture(t)
+	pub := mkPublic(t, db, owner, "발라드", "발라드", 3, 0)
+	d1 := songIDs(mustSongs(t, db, pub))
+	songs := recommend(t, db, m, params)["songs"].([]any)
+	assert.LessOrEqual(t, len(songs), 20)
+	var at []int
+	for i, s := range songs {
+		if r := s.(map[string]any)["reasons"].([]any); len(r) == 1 && r[0] == "비슷한 보관함에 많이 담긴 곡" {
+			at = append(at, i)
+			assert.True(t, d1[int64(s.(map[string]any)["songId"].(float64))])
+		}
+	}
+	assert.Equal(t, []int{2, 5, 8}, at)
+}
+
+func mustSongs(t *testing.T, db *sql.DB, kl int64) []any {
+	ids, err := keepListSongIDs(t.Context(), db, kl)
+	require.NoError(t, err)
+	out := []any{}
+	for _, id := range ids {
+		out = append(out, map[string]any{"songId": float64(id)})
+	}
+	return out
+}
+
+func TestRecommendD1SkipsUnknown(t *testing.T) {
+	db, m, owner, _, params := recFixture(t)
+	pub := mkPublic(t, db, owner, "발라드", "발라드", 3, 0)
+	ids, err := keepListSongIDs(t.Context(), db, pub)
+	require.NoError(t, err)
+	addAction(t, db, m, ids[0], "UNKNOWN")
+	songs := recommend(t, db, m, params)["songs"].([]any)
+	assert.False(t, songIDs(songs)[ids[0]])
+	assert.True(t, songIDs(songs)[ids[1]])
 }
