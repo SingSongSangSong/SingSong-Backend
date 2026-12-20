@@ -215,18 +215,21 @@ func RenameKeepList(db *sql.DB) gin.HandlerFunc {
 		if !ok {
 			return
 		}
-		var req keepListBody
+		var req struct {
+			Name     *string `json:"name"` // pointer: present-but-empty must fail validation
+			IsPublic *bool   `json:"isPublic"`
+		}
 		if err := c.ShouldBindJSON(&req); err != nil {
 			pkg.BaseResponse(c, http.StatusBadRequest, "error - "+err.Error(), nil)
 			return
 		}
-		if req.Name == "" && req.IsPublic == nil {
+		if req.Name == nil && req.IsPublic == nil {
 			pkg.BaseResponse(c, http.StatusBadRequest, "error - nothing to update", nil)
 			return
 		}
 		var name *string // nil leaves the column alone
-		if req.Name != "" {
-			n, ok := keepListName(c, req.Name)
+		if req.Name != nil {
+			n, ok := keepListName(c, *req.Name)
 			if !ok {
 				return
 			}

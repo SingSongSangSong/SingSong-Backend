@@ -422,8 +422,25 @@ func TestPatchEmpty400(t *testing.T) {
 	m := addTestMember(t, db)
 	id := addKeepList(t, db, m, "원래")
 	s := fmt.Sprint(id)
-	code, _ := callList(t, RenameKeepList(db), m, "PATCH", "/v1/keep-lists/"+s, `{}`, "keepListId", s)
+	c, rec := pkg.NewTestGinContext("PATCH", "/v1/keep-lists/"+s, `{}`)
+	c.Set("memberId", m)
+	c.Params = gin.Params{{Key: "keepListId", Value: s}}
+	RenameKeepList(db)(c)
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	assert.Contains(t, rec.Body.String(), "nothing to update")
+
+	// present-but-empty name fails validation even with isPublic; nothing changes
+	code, _ := callList(t, RenameKeepList(db), m, "PATCH", "/v1/keep-lists/"+s, `{"name":"","isPublic":true}`, "keepListId", s)
 	assert.Equal(t, http.StatusBadRequest, code)
+	assert.False(t, dbIsPublic(t, db, id))
+	var name string
+	require.NoError(t, db.QueryRow(`select keep_name from keep_list where keep_list_id=$1`, id).Scan(&name))
+	assert.Equal(t, "원래", name)
+
+	code, d := callList(t, RenameKeepList(db), m, "PATCH", "/v1/keep-lists/"+s, `{"name":"x","isPublic":true}`, "keepListId", s)
+	require.Equal(t, http.StatusOK, code)
+	assert.Equal(t, "x", d["name"])
+	assert.Equal(t, true, d["isPublic"])
 }
 
 func TestGuestCannotPublish(t *testing.T) {
