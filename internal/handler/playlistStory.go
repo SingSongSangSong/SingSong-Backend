@@ -635,6 +635,17 @@ func SubscribeKeep(db *sql.DB) gin.HandlerFunc {
 			return
 		}
 
+		pub, err := isPublicKeepList(c.Request.Context(), db, keepListId)
+		if err != nil {
+			pkg.SendToSentryWithStack(c, err)
+			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
+			return
+		}
+		if !pub {
+			pkg.BaseResponse(c, http.StatusNotFound, "error - keep list not found", nil)
+			return
+		}
+
 		// 구독하지 않은 경우 구독한다
 		subscribe := models.KeepListSubscribe{MemberID: memberIdInt, KeepListID: keepListId}
 		if err := subscribe.Insert(c.Request.Context(), db, boil.Infer()); err != nil {
@@ -691,6 +702,7 @@ func GetSubscribedKeeps(db *sql.DB) gin.HandlerFunc {
 		// KeepList정보 가져오기
 		m := models.KeepLists(
 			qm.WhereIn("keep_list_id In ?", int64SliceToInterface(subscribedKeepListIds)...),
+			qm.Where("is_public AND deleted_at IS NULL"),
 		)
 		playlistInfo, errors := m.All(c.Request.Context(), db)
 		if errors != nil {

@@ -77,3 +77,26 @@ func TestLikeRejectsGuest(t *testing.T) {
 	code, _ := callList(t, KeepListLike(db), g, "POST", "/v1/keep/"+id+"/like", "", "keepListId", id)
 	assert.Equal(t, http.StatusForbidden, code)
 }
+
+func TestSubscribeRejectsPrivate(t *testing.T) {
+	db, _, b, _, priv := publicFixture(t)
+	id := fmt.Sprint(priv)
+	code, _ := callList(t, SubscribeKeep(db), b, "POST", "/v1/keep/"+id+"/subscribe", "", "keepListId", id)
+	assert.Equal(t, http.StatusNotFound, code)
+	var n int
+	require.NoError(t, db.QueryRow(`select count(*) from keep_list_subscribe`).Scan(&n))
+	assert.Zero(t, n)
+}
+
+func TestSubscribedHidesPrivate(t *testing.T) {
+	db, _, b, pub, _ := publicFixture(t)
+	id := fmt.Sprint(pub)
+	code, _ := callList(t, SubscribeKeep(db), b, "POST", "/v1/keep/"+id+"/subscribe", "", "keepListId", id)
+	require.Equal(t, http.StatusOK, code)
+	_, data := callKeep(t, GetSubscribedKeeps(db), b, "GET", "/v1/keep/subscribe", "")
+	assert.Len(t, data["_"], 1)
+	_, err := db.Exec(`update keep_list set is_public = false where keep_list_id = $1`, pub)
+	require.NoError(t, err)
+	_, data = callKeep(t, GetSubscribedKeeps(db), b, "GET", "/v1/keep/subscribe", "")
+	assert.Empty(t, data["_"])
+}
