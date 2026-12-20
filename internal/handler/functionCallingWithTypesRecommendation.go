@@ -25,6 +25,10 @@ type AiSongResponse struct {
 type FunctionCallingWithTypesResponse struct {
 	Songs   []AiSongResponse `json:"songs"`
 	Message string           `json:"message"`
+	// 한도가 켜졌을 때만 채워짐
+	Limited    bool `json:"limited,omitempty"`
+	CanWatchAd bool `json:"canWatchAd,omitempty"`
+	Remaining  *int `json:"remaining,omitempty"`
 }
 
 // FunctionCallingWithTypesRecommedation godoc
@@ -83,6 +87,23 @@ func FunctionCallingWithTypesRecommedation(db *sql.DB, rdb *redis.Client, deps a
 			return
 		}
 
+		var remaining *int
+		if free := aiDailyFree(); free > 0 && rdb != nil {
+			q, ok := aiQuotaUse(c.Request.Context(), rdb, memberId.(int64), time.Now(), free)
+			if !ok {
+				log.Printf("ai quota redis error")                               // never log the text
+				pkg.SendToSentryWithStack(c, fmt.Errorf("ai quota redis error")) // fail open
+			} else if !q.Allowed {
+				pkg.BaseResponse(c, http.StatusOK, "success", FunctionCallingWithTypesResponse{
+					Songs: []AiSongResponse{}, Message: fmt.Sprintf("오늘 AI 추천 %d번을 다 썼어요", free),
+					Limited: true, CanWatchAd: q.CanWatchAd,
+				})
+				return
+			} else {
+				remaining = &q.Remaining
+			}
+		}
+
 		g, _ := gender.(string)
 		by, _ := birthYear.(string)
 		year, _ := strconv.Atoi(by) // 0 = unknown
@@ -111,7 +132,7 @@ func FunctionCallingWithTypesRecommedation(db *sql.DB, rdb *redis.Client, deps a
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
 			return
 		}
-		pkg.BaseResponse(c, http.StatusOK, "success", FunctionCallingWithTypesResponse{Songs: songs, Message: res.Message})
+		pkg.BaseResponse(c, http.StatusOK, "success", FunctionCallingWithTypesResponse{Songs: songs, Message: res.Message, Remaining: remaining})
 	}
 }
 
