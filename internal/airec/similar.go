@@ -87,7 +87,13 @@ func SimilarToSet(ctx context.Context, d Deps, u User, seeds, exclude []int64, n
 			})
 			out = Select(scored, n, d.Rand, nil)
 		}
-		if len(out) >= n || i == len(fills) {
+		known := 0
+		for _, s := range out {
+			if Known(s.Candidate) {
+				known++
+			}
+		}
+		if known >= n || i == len(fills) { // lesser-known neighbours stay only when no fill is left
 			return out, nil
 		}
 		if i == 0 {

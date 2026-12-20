@@ -109,3 +109,21 @@ func TestSimilarToSetFillsWhenNeighboursAreTwins(t *testing.T) {
 		assert.NotEqual(t, DedupeKey("씨앗", "씨앗가수"), DedupeKey(g.Title, g.Artist))
 	}
 }
+
+func TestSimilarToSetPrefersKnownFill(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	s1 := addSong(t, db, tsong{name: "씨앗", artist: "씨앗가수", tj: 1, genre: "발라드", likes: 50000})
+	addEmb(t, db, s1, axisVec(1, 2, 0))
+	for i := 0; i < 15; i++ { // embedded neighbours, all under the threshold
+		addEmb(t, db, addSong(t, db, tsong{name: fmt.Sprintf("이웃%d", i), artist: fmt.Sprintf("이웃가수%d", i), tj: 1, genre: "발라드"}), axisVec(1, 2, 0.1))
+	}
+	for i := 0; i < 15; i++ { // known songs of the seed's genre, no embedding
+		addSong(t, db, tsong{name: fmt.Sprintf("아는곡%d", i), artist: fmt.Sprintf("아는가수%d", i), tj: 1, genre: "발라드", likes: 20000})
+	}
+	got, err := SimilarToSet(context.Background(), deps(db, nil), User{}, []int64{s1}, nil, 10)
+	require.NoError(t, err)
+	require.Len(t, got, 10)
+	for _, s := range got {
+		assert.True(t, Known(s.Candidate), s.Title)
+	}
+}

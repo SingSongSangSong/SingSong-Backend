@@ -25,6 +25,7 @@ var songSeq atomic.Int32
 type tsong struct {
 	name, artist, genre, gender string
 	tj                          float64
+	likes                       int // melon_likes; 0 leaves it NULL
 	mr, live, high              bool
 	tags                        []string // Tags column names set to true
 }
@@ -32,9 +33,9 @@ type tsong struct {
 func addSong(t *testing.T, db *sql.DB, s tsong) int64 {
 	t.Helper()
 	var id int64
-	err := db.QueryRow(`insert into song_info (song_name, artist_name, genre, artist_gender, tj_score, is_mr, is_live, high, song_number)
-		values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning song_info_id`,
-		s.name, s.artist, s.genre, s.gender, s.tj, s.mr, s.live, s.high, 1000+int(songSeq.Add(1))).Scan(&id)
+	err := db.QueryRow(`insert into song_info (song_name, artist_name, genre, artist_gender, tj_score, is_mr, is_live, high, song_number, melon_likes)
+		values ($1,$2,$3,$4,$5,$6,$7,$8,$9,nullif($10,0)) returning song_info_id`,
+		s.name, s.artist, s.genre, s.gender, s.tj, s.mr, s.live, s.high, 1000+int(songSeq.Add(1)), s.likes).Scan(&id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -451,7 +452,7 @@ func TestRecommendTagsKeepsEveryTag(t *testing.T) {
 
 func TestRecommendTagsVariesWithRand(t *testing.T) {
 	db := pkg.NewTestPG(t)
-	// 20 clear leaders far above the other 60 (score gap ≫ Select's 0.02 tie window): only a shuffle inside the top 60 changes which songs show up.
+	// 20 leaders above the other 60: only a shuffle inside the top 60 changes which songs show up.
 	for i := 1; i <= 80; i++ {
 		tj := 10.0
 		if i <= 20 {
@@ -668,4 +669,30 @@ func TestProfileCountsGenreAndTags(t *testing.T) {
 
 func TestOverlap(t *testing.T) {
 	assert.Equal(t, 1, Overlap(map[string]int{"g:발라드": 2, "t:x": 1}, map[string]int{"g:발라드": 1}))
+}
+
+func TestRecommendTagsDrawsFromKnownSongs(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	for i := 0; i < 400; i++ { // more known songs than condLimit (300): the pool must be a random draw, not the top 300 by TJ
+		addSong(t, db, tsong{name: fmt.Sprintf("곡%d", i), artist: fmt.Sprintf("가수%d", i), tj: float64(i), likes: 20000, tags: []string{"ballads"}})
+	}
+	addSong(t, db, tsong{name: "덜유명", artist: "덜유명가수", tj: 1000, likes: 10, tags: []string{"ballads"}})
+	seen := map[string]bool{}
+	for seed := int64(0); seed < 5; seed++ {
+		d := deps(db, nil)
+		d.Rand = rand.New(rand.NewSource(seed))
+		res, err := RecommendTags(context.Background(), d, User{}, []string{"ballads"})
+		require.NoError(t, err)
+		for _, s := range res.Songs {
+			assert.NotEqual(t, "덜유명", s.Title)
+			seen[s.Title] = true
+		}
+	}
+	low := 0
+	for i := 0; i < 100; i++ { // the 100 lowest-TJ known songs were never reachable before
+		if seen[fmt.Sprintf("곡%d", i)] {
+			low++
+		}
+	}
+	assert.Greater(t, low, 0)
 }

@@ -15,6 +15,11 @@ const (
 	semLimit  = 100
 )
 
+// KnownFirst orders known songs (KnownMinLikes) first and shuffles them, leaving the rest to the following order-by keys.
+// melon_likes is unqualified: use it only where song_info is the one table with that column.
+var KnownFirst = "coalesce(melon_likes,0) >= " + strconv.Itoa(KnownMinLikes) + " desc, case when coalesce(melon_likes,0) >= " +
+	strconv.Itoa(KnownMinLikes) + " then random() end"
+
 // pool collects candidates by song_info_id; every score input starts at "none".
 type pool map[int64]*Candidate
 
@@ -114,7 +119,7 @@ func conditionQuery(ctx context.Context, db *sql.DB, p pool, q Query, allHard bo
 	var id int64
 	n := 0
 	err := scan(ctx, db, `select s.song_info_id from song_info s where `+where+
-		` order by `+matched+` coalesce(s.tj_score,0) + s.popularity desc, coalesce(s.melon_likes,0) desc limit `+strconv.Itoa(condLimit),
+		` order by `+matched+KnownFirst+`, coalesce(s.tj_score,0) + s.popularity desc, coalesce(s.melon_likes,0) desc limit `+strconv.Itoa(condLimit),
 		args, func() []any { return []any{&id} }, func() {
 			p.get(id)
 			n++

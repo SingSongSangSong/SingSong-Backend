@@ -11,6 +11,9 @@ import (
 	"time"
 
 	"SingSong-Server/internal/pkg"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // embedGemini answers every embed request with one unit vector per request item; call n (1-based) gets status fail[n] instead.
@@ -184,4 +187,14 @@ func TestPendingSongsPopularFirst(t *testing.T) {
 	if want := "차트곡 인기도곡 좋아요곡 무명곡"; strings.Join(got, " ") != want {
 		t.Fatalf("order=%v want %s", got, want)
 	}
+}
+
+func TestPendingSongsKnownFirst(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	hot := addSong(t, db, tsong{name: "인기", artist: "a", tj: 100})
+	known := addSong(t, db, tsong{name: "아는곡", artist: "b", tj: 1, likes: 10000})
+	jobs, err := pendingSongs(context.Background(), db)
+	require.NoError(t, err)
+	require.Len(t, jobs, 2)
+	assert.Equal(t, []int64{known, hot}, []int64{jobs[0].id, jobs[1].id})
 }
