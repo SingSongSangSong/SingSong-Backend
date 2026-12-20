@@ -157,6 +157,22 @@ func TestKeepListRecommend(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, code)
 }
 
+func TestKeepListRecommendSimilarFailureKeepsBase(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	m := addTestMember(t, db)
+	ids := addSongs(t, db, 30)
+	kl := addKeepList(t, db, m, "내꺼")
+	for _, s := range ids[:3] {
+		addKeepSongRow(t, db, kl, s)
+	}
+	_, err := db.Exec(`drop table keep_list_report`) // only the public-list step reads it
+	require.NoError(t, err)
+	code, d := callExplore(t, KeepListRecommend(db, airec.Deps{DB: db}), m, gin.Params{{Key: "keepListId", Value: itoa(kl)}})
+	require.Equal(t, http.StatusOK, code)
+	assert.NotEmpty(t, d["songs"])
+	assert.Equal(t, []any{}, d["playlists"])
+}
+
 func itoa(i int64) string { b, _ := json.Marshal(i); return string(b) }
 
 func TestExploreTasteNoMatchStillFillsNext(t *testing.T) {

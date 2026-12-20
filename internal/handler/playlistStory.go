@@ -349,13 +349,13 @@ func KeepListLike(db *sql.DB) gin.HandlerFunc {
 		if rejectGuestID(c, db) {
 			return
 		}
-		pub, err := isPublicKeepList(c.Request.Context(), db, keepListId)
+		visible, err := queryPublicKeepLists(c.Request.Context(), db, " and kl.keep_list_id = $2", memberId.(int64), keepListId)
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
 			return
 		}
-		if !pub {
+		if len(visible) == 0 {
 			pkg.BaseResponse(c, http.StatusNotFound, "error - keep list not found", nil)
 			return
 		}

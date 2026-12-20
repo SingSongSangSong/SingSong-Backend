@@ -270,7 +270,15 @@ func KeepListRecommend(db *sql.DB, deps airec.Deps) gin.HandlerFunc {
 			d, u := exploreUser(c, deps)
 			songs, err = keepListRecommend(ctx, db, d, u, id, sungIDs, unknown, sung, 20)
 			if err == nil {
-				songs, playlists, err = mixSimilarKeepLists(ctx, db, u.MemberID, id, songs, sungIDs, unknown, sung)
+				// the similar step is secondary: on failure keep the base songs
+				mixed, pls, mixErr := mixSimilarKeepLists(ctx, db, u.MemberID, id, songs, sungIDs, unknown, sung)
+				if mixErr != nil {
+					pkg.SendToSentryWithStack(c, mixErr)
+					pls = []similarPlaylist{}
+				} else {
+					songs = mixed
+				}
+				playlists = pls
 			}
 		}
 		if err != nil {

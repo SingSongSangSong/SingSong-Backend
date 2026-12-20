@@ -136,6 +136,13 @@ func Withdraw(db *sql.DB, redis *redis.Client) gin.HandlerFunc {
 		}
 		go InvalidateAllDeviceTokens(db, memberId.(int64))
 
+		// 공개 보관함은 탈퇴와 함께 비공개로 (둘러보기·추천·좋아요에서 사라짐)
+		if _, err := db.ExecContext(c.Request.Context(), `update keep_list set is_public = false where member_id = $1`, memberId); err != nil {
+			pkg.SendToSentryWithStack(c, err)
+			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
+			return
+		}
+
 		// Delete member
 		_, err := models.Members(qm.Where("member_id = ? AND deleted_at is null", memberId)).
 			UpdateAll(c.Request.Context(), db, models.M{

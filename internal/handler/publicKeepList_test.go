@@ -10,6 +10,7 @@ import (
 
 	"SingSong-Server/internal/pkg"
 
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -366,4 +367,35 @@ func TestReportLongReasonTruncated(t *testing.T) {
 	var n int
 	require.NoError(t, db.QueryRow(`select char_length(reason) from keep_list_report`).Scan(&n))
 	assert.Equal(t, 255, n)
+}
+
+func TestLikeRejectsOwnReportedAndBlocked(t *testing.T) {
+	db, a, b, pub, _ := publicFixture(t)
+	id := fmt.Sprint(pub)
+	like := func(m int64) int {
+		code, _ := callList(t, KeepListLike(db), m, "POST", "/v1/keep/"+id+"/like", "", "keepListId", id)
+		return code
+	}
+	assert.Equal(t, http.StatusNotFound, like(a), "own list")
+	_, err := db.Exec(`insert into keep_list_report (keep_list_id, reporter_member_id) values ($1,$2)`, pub, b)
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusNotFound, like(b), "reported by viewer")
+	c := extraMember(t, db, 2)
+	_, err = db.Exec(`insert into blacklist (blocker_member_id, blocked_member_id) values ($1,$2)`, c, a)
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusNotFound, like(c), "owner blocked")
+	var n int
+	require.NoError(t, db.QueryRow(`select count(*) from keep_list_like`).Scan(&n))
+	assert.Zero(t, n)
+}
+
+func TestWithdrawHidesPublicLists(t *testing.T) {
+	db, a, b, pub, _ := publicFixture(t)
+	ids, _ := browseIDs(t, db, b, "?sort=popular")
+	require.Contains(t, ids, pub, "precondition")
+	rdb := redis.NewClient(&redis.Options{Addr: "127.0.0.1:1"}) // unreachable: the redis step errors after the DB work
+	callKeep(t, Withdraw(db, rdb), a, "POST", "/v1/member/withdraw", `{"refreshToken":"x"}`)
+	ids, _ = browseIDs(t, db, b, "?sort=popular")
+	assert.NotContains(t, ids, pub)
+	assert.False(t, isPublic(t, db, pub))
 }
