@@ -21,6 +21,7 @@ type Candidate struct {
 	Sim, SeedSim, PersonalSim             float64 // -1 means none
 	EasyReviews, HardReviews              int
 	CondMatched, CondTotal                int
+	HardMiss                              bool // misses a hard condition (artist, gender, year, genre, MR/live, country)
 	SeedTitle                             string
 }
 
@@ -91,6 +92,9 @@ func ScoreAll(q Query, p Pref, cs []Candidate) []Scored {
 		}
 		if !Known(c) && !slices.Contains(q.Artists, c.Artist) {
 			bonus -= 1 // lesser-known songs only fill in after every known one
+		}
+		if c.HardMiss {
+			bonus -= 1 // ...and a known song that misses a hard condition never jumps a lesser-known true match
 		}
 		out[i] = Scored{c, wMatch*match + wPop*pop + 0.2*personal(q, p, c) + bonus, reasons(q, c, pop, nTJ)}
 	}

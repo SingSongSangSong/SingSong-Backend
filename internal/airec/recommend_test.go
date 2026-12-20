@@ -696,3 +696,37 @@ func TestRecommendTagsDrawsFromKnownSongs(t *testing.T) {
 	}
 	assert.Greater(t, low, 0)
 }
+
+func TestRecommendKnownFillerBelowTrueMatch(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	addMany(t, db, 5, "발라드", "남성") // true matches, all under the threshold
+	for i := 0; i < 30; i++ {
+		addSong(t, db, tsong{name: fmt.Sprintf("댄스%d", i), artist: fmt.Sprintf("댄서%d", i), genre: "댄스", gender: "여성", tj: float64(100 + i), likes: 50000})
+	}
+	g, stop := fakeGemini(`{"genres":["발라드"],"gender":"male"}`, 0)
+	defer stop()
+	res, err := Recommend(context.Background(), deps(db, g), User{}, "남자 발라드")
+	require.NoError(t, err)
+	require.Len(t, res.Songs, 20)
+	for _, s := range res.Songs[:5] {
+		assert.Equal(t, "발라드", s.Genre, "known filler outranked a lesser-known true match: %s", s.Title)
+	}
+}
+
+func TestConditionQueryPopularKeepsTopHits(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	top := map[int64]bool{}
+	for i := 0; i < 400; i++ {
+		id := addSong(t, db, tsong{name: fmt.Sprintf("곡%d", i), artist: fmt.Sprintf("가수%d", i), tj: float64(i), likes: 20000})
+		if i >= 100 {
+			top[id] = true
+		}
+	}
+	p := pool{}
+	_, err := conditionQuery(context.Background(), db, p, Query{Popular: true}, true)
+	require.NoError(t, err)
+	require.Len(t, p, 300)
+	for id := range p {
+		assert.True(t, top[id], "a 인기 query must draw the top 300 known songs, got id %d", id)
+	}
+}

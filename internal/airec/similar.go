@@ -93,7 +93,8 @@ func SimilarToSet(ctx context.Context, d Deps, u User, seeds, exclude []int64, n
 				known++
 			}
 		}
-		if known >= n || i == len(fills) { // lesser-known neighbours stay only when no fill is left
+		// lesser-known neighbours stay when no fill is left, or when only the generic popular fill is (it would bring off-genre songs)
+		if known >= n || i == len(fills) || i == len(fills)-1 && len(out) >= n {
 			return out, nil
 		}
 		if i == 0 {

@@ -17,8 +17,10 @@ const (
 
 // KnownFirst orders known songs (KnownMinLikes) first and shuffles them, leaving the rest to the following order-by keys.
 // melon_likes is unqualified: use it only where song_info is the one table with that column.
-var KnownFirst = "coalesce(melon_likes,0) >= " + strconv.Itoa(KnownMinLikes) + " desc, case when coalesce(melon_likes,0) >= " +
-	strconv.Itoa(KnownMinLikes) + " then random() end"
+var (
+	knownDesc  = "coalesce(melon_likes,0) >= " + strconv.Itoa(KnownMinLikes) + " desc"
+	KnownFirst = knownDesc + ", case when coalesce(melon_likes,0) >= " + strconv.Itoa(KnownMinLikes) + " then random() end"
+)
 
 // pool collects candidates by song_info_id; every score input starts at "none".
 type pool map[int64]*Candidate
@@ -108,6 +110,10 @@ func conditionQuery(ctx context.Context, db *sql.DB, p pool, q Query, allHard bo
 	if q.Vocal == "high" || q.Vocal == "low" {
 		soft = append(soft, "s."+q.Vocal+" is true")
 	}
+	known := KnownFirst
+	if q.Popular { // a 인기 request wants the current hits, not a random draw
+		known = knownDesc
+	}
 	matched := ""
 	if len(soft) > 0 {
 		parts := make([]string, len(soft))
@@ -119,7 +125,7 @@ func conditionQuery(ctx context.Context, db *sql.DB, p pool, q Query, allHard bo
 	var id int64
 	n := 0
 	err := scan(ctx, db, `select s.song_info_id from song_info s where `+where+
-		` order by `+matched+KnownFirst+`, coalesce(s.tj_score,0) + s.popularity desc, coalesce(s.melon_likes,0) desc limit `+strconv.Itoa(condLimit),
+		` order by `+matched+known+`, coalesce(s.tj_score,0) + s.popularity desc, coalesce(s.melon_likes,0) desc limit `+strconv.Itoa(condLimit),
 		args, func() []any { return []any{&id} }, func() {
 			p.get(id)
 			n++
@@ -283,6 +289,10 @@ func enrich(ctx context.Context, db *sql.DB, p pool, q Query, u User, now time.T
 	}
 	for id, c := range p {
 		c.CondMatched, c.CondTotal = condCounts(q, *c, countries[id])
+		// hard conditions only: tags, vocal and difficulty are soft
+		hm, ht := condCounts(Query{Artists: q.Artists, Gender: q.Gender, YearFrom: q.YearFrom, YearTo: q.YearTo, Genres: q.Genres,
+			WantMR: q.WantMR, WantLive: q.WantLive, Country: q.Country}, *c, countries[id])
+		c.HardMiss = hm < ht
 	}
 	if !u.anonymous() { // the peer group needs gender and birth year; the personal vector below does not
 		if err := scan(ctx, db, `select song_info_id, sum(action_score) from member_action where song_info_id = any($1) and deleted_at is null and created_at >= $2
