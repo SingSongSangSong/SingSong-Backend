@@ -42,11 +42,13 @@ type KeepListItem struct {
 	SongCount  int      `json:"songCount"`
 	Covers     []string `json:"covers"`
 	IsDefault  bool     `json:"isDefault"`
+	IsPublic   bool     `json:"isPublic"`
 }
 
 type keepListBody struct {
-	Name    string  `json:"name"`
-	SongIDs []int64 `json:"songIds"`
+	Name     string  `json:"name"`
+	IsPublic *bool   `json:"isPublic"` // absent = old app: create false, rename leaves it
+	SongIDs  []int64 `json:"songIds"`
 }
 
 // ownKeepList returns sql.ErrNoRows for a list that is missing, deleted or someone else's.
@@ -57,7 +59,7 @@ func ownKeepList(ctx context.Context, db *sql.DB, memberID, keepListID int64) (i
 }
 
 func memberKeepLists(ctx context.Context, db *sql.DB, memberID int64) ([]KeepListItem, error) {
-	rows, err := db.QueryContext(ctx, `select kl.keep_list_id, kl.keep_name,
+	rows, err := db.QueryContext(ctx, `select kl.keep_list_id, kl.keep_name, kl.is_public,
 		(select count(*) from keep_song where keep_list_id = kl.keep_list_id and deleted_at is null),
 		coalesce((select json_agg(album) from (select si.album from keep_song ks join song_info si on si.song_info_id = ks.song_info_id
 			where ks.keep_list_id = kl.keep_list_id and ks.deleted_at is null and coalesce(si.album, '') <> ''
@@ -71,7 +73,7 @@ func memberKeepLists(ctx context.Context, db *sql.DB, memberID int64) ([]KeepLis
 	for rows.Next() {
 		var it KeepListItem
 		var covers []byte
-		if err := rows.Scan(&it.KeepListID, &it.Name, &it.SongCount, &covers); err != nil {
+		if err := rows.Scan(&it.KeepListID, &it.Name, &it.IsPublic, &it.SongCount, &covers); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(covers, &it.Covers); err != nil {
@@ -160,6 +162,10 @@ func CreateKeepList(db *sql.DB) gin.HandlerFunc {
 		if !ok {
 			return
 		}
+		isPublic := req.IsPublic != nil && *req.IsPublic
+		if isPublic && rejectGuestID(c, db) {
+			return
+		}
 		memberID := c.GetInt64("memberId")
 		if _, err := defaultKeepList(c.Request.Context(), db, memberID); err != nil { // the user's list must not become the default
 			keepListFail(c, err)
@@ -172,9 +178,9 @@ func CreateKeepList(db *sql.DB) gin.HandlerFunc {
 		}
 		var id int64
 		// Count checked where the row is inserted, so two creates at once cannot both pass.
-		err = db.QueryRowContext(c.Request.Context(), `insert into keep_list (member_id, keep_name)
-			select $1, $2 where (select count(*) from keep_list where member_id = $1 and deleted_at is null) < $3 returning keep_list_id`,
-			memberID, name, slots.Allowed).Scan(&id)
+		err = db.QueryRowContext(c.Request.Context(), `insert into keep_list (member_id, keep_name, is_public)
+			select $1, $2, $4 where (select count(*) from keep_list where member_id = $1 and deleted_at is null) < $3 returning keep_list_id`,
+			memberID, name, slots.Allowed, isPublic).Scan(&id)
 		if errors.Is(err, sql.ErrNoRows) {
 			pkg.BaseResponse(c, http.StatusBadRequest, "error - keep list limit reached", slots)
 			return
@@ -214,11 +220,22 @@ func RenameKeepList(db *sql.DB) gin.HandlerFunc {
 			pkg.BaseResponse(c, http.StatusBadRequest, "error - "+err.Error(), nil)
 			return
 		}
-		name, ok := keepListName(c, req.Name)
-		if !ok {
+		if req.Name == "" && req.IsPublic == nil {
+			pkg.BaseResponse(c, http.StatusBadRequest, "error - nothing to update", nil)
 			return
 		}
-		if _, err := db.ExecContext(c.Request.Context(), `update keep_list set keep_name = $1 where keep_list_id = $2 and deleted_at is null`, name, id); err != nil {
+		var name *string // nil leaves the column alone
+		if req.Name != "" {
+			n, ok := keepListName(c, req.Name)
+			if !ok {
+				return
+			}
+			name = &n
+		}
+		if req.IsPublic != nil && *req.IsPublic && rejectGuestID(c, db) {
+			return
+		}
+		if _, err := db.ExecContext(c.Request.Context(), `update keep_list set keep_name = coalesce($1, keep_name), is_public = coalesce($2, is_public) where keep_list_id = $3 and deleted_at is null`, name, req.IsPublic, id); err != nil {
 			keepListFail(c, err)
 			return
 		}
