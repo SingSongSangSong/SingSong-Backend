@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"time"
+	"unicode/utf8"
 
 	"SingSong-Server/internal/airec"
 	"SingSong-Server/internal/pkg"
@@ -194,4 +195,67 @@ func GetPublicKeepListSongs(db *sql.DB) gin.HandlerFunc {
 		}
 		pkg.BaseResponse(c, http.StatusOK, "success", gin.H{"list": lists[0], "songs": songs})
 	}
+}
+
+// reportThreshold is how many distinct reporters turn a public list private.
+const reportThreshold = 3
+
+// ReportPublicKeepList records the viewer's report and hides the list from them; the third distinct reporter makes it private.
+// Re-publishing does not clear reports, so one more report after a re-publish hides it again.
+func ReportPublicKeepList(db *sql.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if rejectGuestID(c, db) {
+			return
+		}
+		id, err := strconv.ParseInt(c.Param("keepListId"), 10, 64)
+		if err != nil {
+			pkg.BaseResponse(c, http.StatusBadRequest, "error - invalid keepListId", nil)
+			return
+		}
+		var req struct {
+			Reason string `json:"reason"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil {
+			pkg.BaseResponse(c, http.StatusBadRequest, "error - invalid request", nil)
+			return
+		}
+		if utf8.RuneCountInString(req.Reason) > 255 {
+			req.Reason = string([]rune(req.Reason)[:255])
+		}
+		ctx, me := c.Request.Context(), c.GetInt64("memberId")
+		lists, err := queryPublicKeepLists(ctx, db, " and kl.keep_list_id = $2", me, id)
+		if err != nil {
+			keepListFail(c, err)
+			return
+		}
+		if len(lists) == 0 {
+			pkg.BaseResponse(c, http.StatusNotFound, "error - keep list not found", nil)
+			return
+		}
+		if err := recordReport(ctx, db, id, me, req.Reason); err != nil {
+			keepListFail(c, err)
+			return
+		}
+		pkg.BaseResponse(c, http.StatusOK, "success", gin.H{"hidden": true})
+	}
+}
+
+// recordReport locks the list row first so two concurrent reports are counted one after the other and cannot both miss the threshold.
+func recordReport(ctx context.Context, db *sql.DB, listID, reporter int64, reason string) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `select 1 from keep_list where keep_list_id = $1 for update`, listID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `insert into keep_list_report (keep_list_id, reporter_member_id, reason) values ($1,$2,$3) on conflict do nothing`, listID, reporter, reason); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `update keep_list set is_public = false where keep_list_id = $1 and is_public
+		and (select count(*) from keep_list_report where keep_list_id = $1) >= $2`, listID, reportThreshold); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

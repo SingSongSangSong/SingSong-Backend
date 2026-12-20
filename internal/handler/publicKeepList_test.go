@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	"SingSong-Server/internal/pkg"
@@ -282,4 +283,87 @@ func TestPublicSongsReturnsList(t *testing.T) {
 	assert.Equal(t, "에이", list["nickname"])
 	assert.EqualValues(t, pub, list["keepListId"])
 	assert.Len(t, d["songs"], 3)
+}
+
+func reportList(t *testing.T, db *sql.DB, reporter, id int64, body string) (int, map[string]any) {
+	s := fmt.Sprint(id)
+	return callList(t, ReportPublicKeepList(db), reporter, "POST", "/v1/keep-lists/public/"+s+"/report", body, "keepListId", s)
+}
+
+func extraMember(t *testing.T, db *sql.DB, n int) int64 {
+	var m int64
+	require.NoError(t, db.QueryRow(`insert into member (email, provider, gender, birthyear) values ($1, 'kakao', 'MALE', 1990) returning member_id`, fmt.Sprintf("r%d@test.com", n)).Scan(&m))
+	return m
+}
+
+func isPublic(t *testing.T, db *sql.DB, id int64) (p bool) {
+	require.NoError(t, db.QueryRow(`select is_public from keep_list where keep_list_id = $1`, id).Scan(&p))
+	return
+}
+
+func TestReportHidesForReporter(t *testing.T) {
+	db, _, b, pub, _ := publicFixture(t)
+	c := extraMember(t, db, 1)
+	code, d := reportList(t, db, b, pub, `{"reason":"스팸"}`)
+	require.Equal(t, http.StatusOK, code)
+	assert.Equal(t, true, d["hidden"])
+	ids, _ := browseIDs(t, db, b, "?sort=popular")
+	assert.NotContains(t, ids, pub)
+	ids, _ = browseIDs(t, db, c, "?sort=popular")
+	assert.Contains(t, ids, pub)
+}
+
+func TestReportThreeMakesPrivate(t *testing.T) {
+	db, _, b, pub, _ := publicFixture(t)
+	for i, m := range []int64{b, extraMember(t, db, 1), extraMember(t, db, 2)} {
+		assert.True(t, isPublic(t, db, pub), "before report %d", i)
+		code, _ := reportList(t, db, m, pub, `{}`)
+		require.Equal(t, http.StatusOK, code)
+	}
+	assert.False(t, isPublic(t, db, pub))
+}
+
+func TestReportTwiceCountsOnce(t *testing.T) {
+	db, _, b, pub, _ := publicFixture(t)
+	code, _ := reportList(t, db, b, pub, `{}`)
+	require.Equal(t, http.StatusOK, code)
+	code, _ = reportList(t, db, b, pub, `{}`)
+	assert.Equal(t, http.StatusNotFound, code)
+	var n int
+	require.NoError(t, db.QueryRow(`select count(*) from keep_list_report where keep_list_id = $1`, pub).Scan(&n))
+	assert.Equal(t, 1, n)
+}
+
+func TestRepublishThenOneReport(t *testing.T) {
+	db, a, b, pub, _ := publicFixture(t)
+	for _, m := range []int64{b, extraMember(t, db, 1), extraMember(t, db, 2)} {
+		reportList(t, db, m, pub, `{}`)
+	}
+	require.False(t, isPublic(t, db, pub))
+	s := fmt.Sprint(pub)
+	code, _ := callList(t, RenameKeepList(db), a, "PATCH", "/v1/keep-lists/"+s, `{"isPublic":true}`, "keepListId", s)
+	require.Equal(t, http.StatusOK, code)
+	require.True(t, isPublic(t, db, pub))
+	code, _ = reportList(t, db, extraMember(t, db, 3), pub, `{}`)
+	require.Equal(t, http.StatusOK, code)
+	assert.False(t, isPublic(t, db, pub))
+}
+
+func TestReportRejectsGuestAndMissing(t *testing.T) {
+	db, _, b, pub, priv := publicFixture(t)
+	code, _ := reportList(t, db, addGuestMember(t, db), pub, `{}`)
+	assert.Equal(t, http.StatusForbidden, code)
+	code, _ = reportList(t, db, b, priv, `{}`)
+	assert.Equal(t, http.StatusNotFound, code)
+	code, _ = reportList(t, db, b, 999999, `{}`)
+	assert.Equal(t, http.StatusNotFound, code)
+}
+
+func TestReportLongReasonTruncated(t *testing.T) {
+	db, _, b, pub, _ := publicFixture(t)
+	code, _ := reportList(t, db, b, pub, `{"reason":"`+strings.Repeat("가", 300)+`"}`)
+	require.Equal(t, http.StatusOK, code)
+	var n int
+	require.NoError(t, db.QueryRow(`select char_length(reason) from keep_list_report`).Scan(&n))
+	assert.Equal(t, 255, n)
 }
