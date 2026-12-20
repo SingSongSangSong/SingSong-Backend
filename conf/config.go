@@ -30,6 +30,7 @@ type AuthConfig struct {
 	KAKAO_ISSUER                 string
 	APPLE_CLIENT_ID              string
 	APPLE_ISSUER                 string
+	GOOGLE_CLIENT_IDS            string
 	JWT_ISSUER                   string
 	JWT_ACCESS_VALIDITY_SECONDS  string
 	JWT_REFRESH_VALIDITY_SECONDS string
@@ -79,6 +80,7 @@ func init() {
 		KAKAO_ISSUER:                 os.Getenv("KAKAO_ISSUER"),
 		APPLE_CLIENT_ID:              os.Getenv("APPLE_CLIENT_ID"),
 		APPLE_ISSUER:                 os.Getenv("APPLE_ISSUER"),
+		GOOGLE_CLIENT_IDS:            os.Getenv("GOOGLE_CLIENT_IDS"),
 		JWT_ISSUER:                   os.Getenv("JWT_ISSUER"),
 		JWT_ACCESS_VALIDITY_SECONDS:  os.Getenv("JWT_ACCESS_VALIDITY_SECONDS"),
 		JWT_REFRESH_VALIDITY_SECONDS: os.Getenv("JWT_REFRESH_VALIDITY_SECONDS"),

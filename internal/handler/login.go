@@ -21,6 +21,8 @@ import (
 	"math/big"
 	"math/rand"
 	"net/http"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -31,7 +33,13 @@ const (
 	//apple
 	APPLE_PUBLIC_KEY_URL = "https://appleid.apple.com/auth/keys"
 	APPLE_PROVIDER       = "APPLE_KEY"
+	//google
+	GOOGLE_PUBLIC_KEY_URL = "https://www.googleapis.com/oauth2/v3/certs"
+	GOOGLE_PROVIDER       = "GOOGLE_KEY"
 )
+
+// 구글 ID 토큰의 발급자는 두 가지 표기로 온다
+var GOOGLE_ISSUERS = []string{"https://accounts.google.com", "accounts.google.com"}
 
 var (
 	SECRET_KEY                   = conf.AuthConfigInstance.SECRET_KEY
@@ -39,6 +47,7 @@ var (
 	KAKAO_ISSUER                 = conf.AuthConfigInstance.KAKAO_ISSUER
 	APPLE_CLIENT_ID              = conf.AuthConfigInstance.APPLE_CLIENT_ID
 	APPLE_ISSUER                 = conf.AuthConfigInstance.APPLE_ISSUER
+	GOOGLE_CLIENT_IDS            = conf.AuthConfigInstance.GOOGLE_CLIENT_IDS // 쉼표 구분: 웹(안드로이드 토큰의 aud), iOS
 	JWT_ISSUER                   = conf.AuthConfigInstance.JWT_ISSUER
 	JWT_ACCESS_VALIDITY_SECONDS  = conf.AuthConfigInstance.JWT_ACCESS_VALIDITY_SECONDS
 	JWT_REFRESH_VALIDITY_SECONDS = conf.AuthConfigInstance.JWT_REFRESH_VALIDITY_SECONDS
@@ -93,16 +102,9 @@ func generateUniqueEmail() string {
 
 // GetUserEmailFromIdToken ID 토큰에서 사용자 이메일을 추출하는 함수
 func GetUserEmailFromIdToken(c *gin.Context, redis *redis.Client, idToken string, provider string) (*Claims, error) {
-	var issuer, apiKey string
-	switch provider {
-	case KAKAO_PROVIDER:
-		issuer = KAKAO_ISSUER
-		apiKey = KAKAO_REST_API_KEY
-	case APPLE_PROVIDER:
-		issuer = APPLE_ISSUER
-		apiKey = APPLE_CLIENT_ID
-	default:
-		return nil, errors2.Wrap(fmt.Errorf("유효하지 않은 provider"), "최초 에러 발생 지점")
+	issuers, audiences, err := idTokenRule(provider)
+	if err != nil {
+		return nil, err
 	}
 
 	keys, err := GetPublicKeys(c, provider, redis)
@@ -126,7 +128,7 @@ func GetUserEmailFromIdToken(c *gin.Context, redis *redis.Client, idToken string
 				return nil, errors2.Wrap(err, "최초 에러 발생 지점")
 			}
 
-			payload, err := validateSignature(idToken, publicKey, issuer, apiKey)
+			payload, err := validateSignature(idToken, publicKey, issuers, audiences)
 			if err != nil {
 				log.Printf("오류 발생 From validateSignature: %v", err)
 				return nil, errors2.Wrap(err, "최초 에러 발생 지점")
@@ -153,6 +155,8 @@ func GetPublicKeys(c *gin.Context, provider string, redis *redis.Client) ([]Json
 			publicKeyUrl = KAKAO_PUBLIC_KEY_URL
 		case APPLE_PROVIDER:
 			publicKeyUrl = APPLE_PUBLIC_KEY_URL
+		case GOOGLE_PROVIDER:
+			publicKeyUrl = GOOGLE_PUBLIC_KEY_URL
 		}
 
 		// 공개키 설정 함수 호출
@@ -221,7 +225,11 @@ func FetchPublicKeys(c *gin.Context, redis *redis.Client, publicKeyUrl string, p
 	}
 
 	// Redis에 저장
-	key := redis.Set(c, provider, jsonData, 24*time.Hour)
+	ttl := 24 * time.Hour
+	if provider == GOOGLE_PROVIDER {
+		ttl = time.Hour // 구글은 키를 자주 돌린다: 오래 두면 새 kid를 못 찾는다
+	}
+	key := redis.Set(c, provider, jsonData, ttl)
 	log.Println("데이터가 성공적으로 Redis에 저장되었습니다." + key.Val())
 
 	return nil
@@ -291,7 +299,28 @@ func base64UrlDecode(data string) ([]byte, error) {
 }
 
 // JWT 서명 검증 함수
-func validateSignature(idToken string, signingKey *rsa.PublicKey, issuer, audience string) (*Claims, error) {
+// idTokenRule provider별로 받아 줄 발급자·대상자 목록
+func idTokenRule(provider string) (issuers, audiences []string, err error) {
+	switch provider {
+	case KAKAO_PROVIDER:
+		return []string{KAKAO_ISSUER}, []string{KAKAO_REST_API_KEY}, nil
+	case APPLE_PROVIDER:
+		return []string{APPLE_ISSUER}, []string{APPLE_CLIENT_ID}, nil
+	case GOOGLE_PROVIDER:
+		for _, id := range strings.Split(GOOGLE_CLIENT_IDS, ",") {
+			if id = strings.TrimSpace(id); id != "" {
+				audiences = append(audiences, id)
+			}
+		}
+		if len(audiences) == 0 {
+			return nil, nil, errors2.Wrap(fmt.Errorf("구글 로그인 설정 없음(GOOGLE_CLIENT_IDS)"), "최초 에러 발생 지점")
+		}
+		return GOOGLE_ISSUERS, audiences, nil
+	}
+	return nil, nil, errors2.Wrap(fmt.Errorf("유효하지 않은 provider"), "최초 에러 발생 지점")
+}
+
+func validateSignature(idToken string, signingKey *rsa.PublicKey, issuers, audiences []string) (*Claims, error) {
 	// 파서 설정
 	token, err := jwt.ParseWithClaims(idToken, &Claims{}, func(token *jwt.Token) (interface{}, error) {
 		if _, ok := token.Method.(*jwt.SigningMethodRSA); !ok {
@@ -321,10 +350,10 @@ func validateSignature(idToken string, signingKey *rsa.PublicKey, issuer, audien
 
 	// 토큰 클레임 확인
 	if claims, ok := token.Claims.(*Claims); ok && token.Valid {
-		if claims.Issuer != issuer {
+		if !slices.Contains(issuers, claims.Issuer) {
 			return nil, errors2.Wrap(fmt.Errorf("예상치 못한 발급자: %s", claims.Issuer), "최초 에러 발생 지점")
 		}
-		if claims.Audience != audience {
+		if !slices.Contains(audiences, claims.Audience) {
 			return nil, errors2.Wrap(fmt.Errorf("예상치 못한 대상자: %s", claims.Audience), "최초 에러 발생 지점")
 		}
 		return claims, nil
