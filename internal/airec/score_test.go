@@ -6,6 +6,8 @@ import (
 	"math/rand"
 	"reflect"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
 )
 
 func TestScoreQueryBeatsPreference(t *testing.T) {
@@ -19,12 +21,12 @@ func TestScoreQueryBeatsPreference(t *testing.T) {
 }
 
 func TestScoreNeutralForNewUser(t *testing.T) {
-	cs := []Candidate{{Sim: -1, SeedSim: -1, PersonalSim: -1}, {Sim: -1, SeedSim: -1, PersonalSim: -1}}
+	cs := []Candidate{{Sim: -1, SeedSim: -1, PersonalSim: -1, MelonLikes: KnownMinLikes}, {Sim: -1, SeedSim: -1, PersonalSim: -1, MelonLikes: KnownMinLikes}}
 	s := ScoreAll(Query{}, Pref{}, cs)
 	if len(s) != len(cs) {
 		t.Fatalf("len %d", len(s))
 	}
-	if math.Abs(s[0].Score-0.1) > 1e-9 { // 0.2 * neutral 0.5
+	if math.Abs(s[0].Score-0.12) > 1e-9 { // 0.2 * neutral 0.5 + 0.1 * (0.2 * top Melon likes)
 		t.Fatalf("score %v", s[0].Score)
 	}
 }
@@ -240,4 +242,37 @@ func TestExcludedMatchesNamePartsNotLetters(t *testing.T) {
 			t.Errorf("excluded(%q)=%v", artist, got)
 		}
 	}
+}
+
+func TestScoreUnknownBelowKnown(t *testing.T) {
+	known := Candidate{Title: "a", Artist: "x", Sim: 0, SeedSim: -1, PersonalSim: -1, MelonLikes: 10000}
+	unknown := Candidate{Title: "b", Artist: "y", Sim: 1, SeedSim: -1, PersonalSim: -1, MelonLikes: 9999, TJ: 100}
+	s := ScoreAll(Query{}, Pref{}, []Candidate{known, unknown})
+	assert.Greater(t, s[0].Score, s[1].Score) // a perfect match under the threshold still ranks below any known song
+}
+
+func TestScoreNamedArtistNotPenalized(t *testing.T) {
+	c := Candidate{Title: "b", Artist: "y", Sim: 1, SeedSim: -1, PersonalSim: -1, MelonLikes: 0}
+	plain := ScoreAll(Query{}, Pref{}, []Candidate{c})[0].Score
+	named := ScoreAll(Query{Artists: []string{"y"}}, Pref{}, []Candidate{c})[0].Score
+	assert.InDelta(t, 1.0, named-plain, 1e-9)
+}
+
+func TestScoreLowPopularityWeight(t *testing.T) {
+	// default: popularity is only a tie-breaker (0.1); a 0.25 match gap beats full popularity
+	a := Candidate{Title: "a", Sim: 0.75, SeedSim: -1, PersonalSim: -1, MelonLikes: 10000}
+	b := Candidate{Title: "b", Sim: 0.5, SeedSim: -1, PersonalSim: -1, MelonLikes: 1e6, TJ: 1, Actions: 1, GroupActions: 1}
+	s := ScoreAll(Query{}, Pref{}, []Candidate{a, b})
+	assert.Greater(t, s[0].Score, s[1].Score)
+}
+
+func TestSelectShufflesWithinPointZeroFive(t *testing.T) {
+	in := []Scored{scored("a", "1", 0.90), scored("b", "2", 0.86), scored("c", "3", 0.50)}
+	firsts := map[string]bool{}
+	for seed := int64(0); seed < 50; seed++ {
+		out := Select(in, 3, rand.New(rand.NewSource(seed)), nil)
+		firsts[out[0].Title] = true
+		assert.Equal(t, "c", out[2].Title)
+	}
+	assert.True(t, firsts["a"] && firsts["b"], "0.04 apart must shuffle")
 }
