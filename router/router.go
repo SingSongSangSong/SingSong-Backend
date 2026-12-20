@@ -136,6 +136,7 @@ func SetupRouter(db *sql.DB, rdb *redis.Client, firebaseApp *firebase.App) *gin.
 		recommendV2.GET("recommendation/:pageId", middleware.AuthMiddleware(db), handler.GetRecommendationV2(db, rdb))
 		recommendV2.POST("/refresh", middleware.AuthMiddleware(db), handler.RefreshRecommendationV2(db))
 		recommendV2.POST("/recommendation/functionCallingWithTypes", middleware.AuthMiddleware(db), handler.FunctionCallingWithTypesRecommedation(db, rdb, aiDeps))
+		recommendV2.POST("/recommendation/ai-bonus", middleware.AuthMiddleware(db), handler.AiBonus(rdb))
 		recommendV2.GET("/recommendation/searchLog", middleware.AuthMiddleware(db), handler.GetSearchResultsForLLMV2(db))
 	}
 

@@ -10,16 +10,21 @@ import (
 	"testing"
 	"time"
 
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 func callAi(t *testing.T, db *sql.DB, id int64, body string) (int, map[string]any) {
+	return callAiWith(t, db, pkg.NewTestRedis(t), id, body)
+}
+
+func callAiWith(t *testing.T, db *sql.DB, rdb *redis.Client, id int64, body string) (int, map[string]any) {
 	c, rec := pkg.NewTestGinContext("POST", "/functionCallingWithTypes", body)
 	c.Set("memberId", id)
 	c.Set("gender", "MALE")
 	c.Set("birthYear", "1990")
-	FunctionCallingWithTypesRecommedation(db, pkg.NewTestRedis(t), airec.Deps{DB: db})(c)
+	FunctionCallingWithTypesRecommedation(db, rdb, airec.Deps{DB: db})(c)
 	var out struct{ Data map[string]any }
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
 	return rec.Code, out.Data
@@ -74,4 +79,48 @@ func TestAiRecommendLogsSearch(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	assert.Equal(t, 1, n)
+}
+
+func TestAiRecommendNoLimitByDefault(t *testing.T) {
+	db, rdb := pkg.NewTestPG(t), pkg.NewTestRedis(t)
+	id := addTestMember(t, db)
+	seedSongs(t, db, 5)
+	for i := 0; i < 7; i++ {
+		code, d := callAiWith(t, db, rdb, id, `{"userInput":"발라드"}`)
+		require.Equal(t, http.StatusOK, code)
+		assert.NotEmpty(t, d["songs"])
+		assert.NotContains(t, d, "remaining")
+		assert.NotContains(t, d, "limited")
+	}
+	keys, err := rdb.Keys(t.Context(), "airec:quota:*").Result()
+	require.NoError(t, err)
+	assert.Empty(t, keys)
+}
+
+func TestAiRecommendLimited(t *testing.T) {
+	t.Setenv("AI_DAILY_FREE", "5")
+	db, rdb := pkg.NewTestPG(t), pkg.NewTestRedis(t)
+	id := addTestMember(t, db)
+	seedSongs(t, db, 5)
+	for i := 1; i <= 5; i++ {
+		code, d := callAiWith(t, db, rdb, id, `{"userInput":"발라드"}`)
+		require.Equal(t, http.StatusOK, code)
+		assert.NotEmpty(t, d["songs"])
+		assert.EqualValues(t, 5-i, d["remaining"])
+	}
+	code, d := callAiWith(t, db, rdb, id, `{"userInput":"발라드"}`)
+	require.Equal(t, http.StatusOK, code)
+	assert.Equal(t, true, d["limited"])
+	assert.Equal(t, true, d["canWatchAd"])
+	assert.Equal(t, []any{}, d["songs"])
+	assert.Equal(t, "오늘 AI 추천 5번을 다 썼어요", d["message"])
+	var n int
+	for i := 0; i < 20; i++ {
+		require.NoError(t, db.QueryRow(`select count(*) from llm_search_log where member_id = $1`, id).Scan(&n))
+		if n == 5 {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	assert.Equal(t, 5, n)
 }
