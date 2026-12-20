@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"net/http"
@@ -99,4 +100,51 @@ func TestSubscribedHidesPrivate(t *testing.T) {
 	require.NoError(t, err)
 	_, data = callKeep(t, GetSubscribedKeeps(db), b, "GET", "/v1/keep/subscribe", "")
 	assert.Empty(t, data["_"])
+}
+
+func TestPublicKeepListsFilter(t *testing.T) {
+	db, a, b, pub, priv := publicFixture(t) // viewer is b; a's public list qualifies
+	ctx := context.Background()
+	next := 100
+	mk := func(owner int64, name string, songs int, public bool) int64 {
+		id := addKeepList(t, db, owner, name)
+		for n := 0; n < songs; n++ {
+			next++
+			addKeepSongRow(t, db, id, addTestSong(t, db, next))
+		}
+		_, err := db.Exec(`update keep_list set is_public = $2 where keep_list_id = $1`, id, public)
+		require.NoError(t, err)
+		return id
+	}
+	var c int64
+	require.NoError(t, db.QueryRow(`insert into member (email, provider, gender, birthyear) values ('c@test.com', 'kakao', 'MALE', 1990) returning member_id`).Scan(&c))
+	mk(a, "두곡", 2, true)
+	mk(b, "내것", 3, true)
+	mk(c, "차단", 3, true)
+	reported := mk(a, "신고", 3, true)
+	deleted := mk(a, "삭제", 3, true)
+	_, err := db.Exec(`insert into blacklist (blocker_member_id, blocked_member_id) values ($1,$2)`, b, c)
+	require.NoError(t, err)
+	_, err = db.Exec(`insert into keep_list_report (keep_list_id, reporter_member_id) values ($1,$2)`, reported, b)
+	require.NoError(t, err)
+	_, err = db.Exec(`update keep_list set deleted_at = now() where keep_list_id = $1`, deleted)
+	require.NoError(t, err)
+
+	got, err := publicKeepLists(ctx, db, b)
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Equal(t, pub, got[0].KeepListID)
+	assert.Equal(t, "에이", got[0].Nickname)
+	assert.Equal(t, 3, got[0].SongCount)
+	_ = priv
+
+	_, err = db.Exec(`update keep_song set deleted_at = now() where keep_song_id = (select min(keep_song_id) from keep_song where keep_list_id = $1)`, pub)
+	require.NoError(t, err)
+	got, err = publicKeepLists(ctx, db, b)
+	require.NoError(t, err)
+	assert.Empty(t, got, "2 live songs left")
+
+	prof, err := keepListProfiles(ctx, db, []int64{pub})
+	require.NoError(t, err)
+	assert.Contains(t, prof, pub)
 }

@@ -656,3 +656,16 @@ func TestPersonalVectorIgnoresUnknown(t *testing.T) {
 		t.Fatalf("pv=%v err=%v", pv != nil, err)
 	}
 }
+
+func TestProfileCountsGenreAndTags(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	a := addSong(t, db, tsong{name: "a", artist: "x", genre: "발라드, 댄스", tags: []string{"dance", "high"}})
+	b := addSong(t, db, tsong{name: "b", artist: "y", genre: "발라드", tags: []string{"ballads", "low"}})
+	got, err := Profile(context.Background(), db, []int64{a, b})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]int{"g:발라드": 2, "g:댄스": 1, "t:dance": 1, "t:ballads": 1}, got)
+}
+
+func TestOverlap(t *testing.T) {
+	assert.Equal(t, 1, Overlap(map[string]int{"g:발라드": 2, "t:x": 1}, map[string]int{"g:발라드": 1}))
+}
