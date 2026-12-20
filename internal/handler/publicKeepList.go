@@ -4,9 +4,15 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"net/http"
+	"slices"
+	"strconv"
 	"time"
 
 	"SingSong-Server/internal/airec"
+	"SingSong-Server/internal/pkg"
+
+	"github.com/gin-gonic/gin"
 )
 
 // publicKeepListWhere is the one place that decides which keep lists a viewer ($1) may see in public views.
@@ -30,6 +36,11 @@ type publicKeepList struct {
 // publicKeepLists returns every list the viewer may see, newest first.
 // shortcut: 공개 보관함 전부를 메모리에서 점수 매김, 공개 보관함이 2,000개를 넘으면 미리 계산한 프로필 표로
 func publicKeepLists(ctx context.Context, db *sql.DB, viewerID int64) ([]publicKeepList, error) {
+	return queryPublicKeepLists(ctx, db, "", viewerID)
+}
+
+// queryPublicKeepLists adds an extra "and ..." filter (args follow $1 = viewerID) to the visibility rule.
+func queryPublicKeepLists(ctx context.Context, db *sql.DB, extra string, args ...any) ([]publicKeepList, error) {
 	rows, err := db.QueryContext(ctx, `select kl.keep_list_id, kl.keep_name, coalesce(m.nickname,''), kl.member_id,
 		(select count(*) from keep_song where keep_list_id = kl.keep_list_id and deleted_at is null),
 		(select count(*) from keep_list_like where keep_list_id = kl.keep_list_id and deleted_at is null),
@@ -38,7 +49,7 @@ func publicKeepLists(ctx context.Context, db *sql.DB, viewerID int64) ([]publicK
 			where ks.keep_list_id = kl.keep_list_id and ks.deleted_at is null and coalesce(si.album, '') <> ''
 			order by ks.keep_song_id desc limit 4) t), '[]'), kl.created_at
 		from keep_list kl join member m on m.member_id = kl.member_id
-		where `+publicKeepListWhere+` order by kl.created_at desc, kl.keep_list_id desc`, viewerID)
+		where `+publicKeepListWhere+extra+` order by kl.created_at desc, kl.keep_list_id desc`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -81,4 +92,106 @@ func keepListProfiles(ctx context.Context, db *sql.DB, ids []int64) (map[int64]m
 		airec.AddProfile(out[id], genre, tags)
 	}
 	return out, rows.Err()
+}
+
+// myProfile is the viewer's genre/tag profile from their latest 50 live keep songs across all their lists.
+func myProfile(ctx context.Context, db *sql.DB, memberID int64) (map[string]int, error) {
+	ids, err := idQuery(ctx, db, `select ks.song_info_id from keep_song ks join keep_list kl on kl.keep_list_id = ks.keep_list_id
+		where kl.member_id = $1 and kl.deleted_at is null and ks.deleted_at is null order by ks.keep_song_id desc limit 50`, memberID)
+	if err != nil || len(ids) == 0 {
+		return map[string]int{}, err
+	}
+	return airec.Profile(ctx, db, ids)
+}
+
+// BrowsePublicKeepLists lists other members' public keep lists, by taste similarity or popularity.
+func BrowsePublicKeepLists(db *sql.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		sort := c.DefaultQuery("sort", "similar")
+		offset, err1 := strconv.Atoi(c.DefaultQuery("offset", "0"))
+		size, err2 := strconv.Atoi(c.DefaultQuery("size", "20"))
+		if (sort != "similar" && sort != "popular") || err1 != nil || err2 != nil || offset < 0 || size < 1 {
+			pkg.BaseResponse(c, http.StatusBadRequest, "error - invalid sort, offset or size", nil)
+			return
+		}
+		size = min(size, 50)
+		ctx, me := c.Request.Context(), c.GetInt64("memberId")
+		lists, err := publicKeepLists(ctx, db, me) // newest first, so a stable sort keeps created_at desc as the last tiebreak
+		if err != nil {
+			keepListFail(c, err)
+			return
+		}
+		score := map[int64]int{}
+		if sort == "similar" {
+			mine, err := myProfile(ctx, db, me)
+			if err == nil && len(mine) > 0 {
+				ids := make([]int64, len(lists))
+				for i, l := range lists {
+					ids[i] = l.KeepListID
+				}
+				var profiles map[int64]map[string]int
+				if profiles, err = keepListProfiles(ctx, db, ids); err == nil {
+					for id, p := range profiles {
+						score[id] = airec.Overlap(mine, p)
+					}
+				}
+			}
+			if err != nil {
+				keepListFail(c, err)
+				return
+			}
+		}
+		slices.SortStableFunc(lists, func(a, b publicKeepList) int {
+			if d := score[b.KeepListID] - score[a.KeepListID]; d != 0 {
+				return d
+			}
+			return b.Likes - a.Likes
+		})
+		end := min(offset+size, len(lists))
+		page := []publicKeepList{}
+		if offset < end {
+			page = lists[offset:end]
+		}
+		var next any
+		if end < len(lists) {
+			next = end
+		}
+		pkg.BaseResponse(c, http.StatusOK, "success", gin.H{"lists": page, "nextOffset": next})
+	}
+}
+
+// GetPublicKeepListSongs shows one public list and its songs; anything the visibility rule excludes is a 404.
+func GetPublicKeepListSongs(db *sql.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		id, err := strconv.ParseInt(c.Param("keepListId"), 10, 64)
+		if err != nil {
+			pkg.BaseResponse(c, http.StatusBadRequest, "error - invalid keepListId", nil)
+			return
+		}
+		ctx, me := c.Request.Context(), c.GetInt64("memberId")
+		lists, err := queryPublicKeepLists(ctx, db, " and kl.keep_list_id = $2", me, id)
+		if err != nil {
+			keepListFail(c, err)
+			return
+		}
+		if len(lists) == 0 {
+			pkg.BaseResponse(c, http.StatusNotFound, "error - keep list not found", nil)
+			return
+		}
+		ids, err := idQuery(ctx, db, `select song_info_id from keep_song where keep_list_id = $1 and deleted_at is null order by keep_song_id desc`, id)
+		if err != nil {
+			keepListFail(c, err)
+			return
+		}
+		ranked := make([]airec.Scored, len(ids))
+		for i, sid := range ids {
+			ranked[i].SongInfoID = sid
+		}
+		songs, err := exploreSongs(ctx, db, me, ranked, nil)
+		if err != nil {
+			keepListFail(c, err)
+			return
+		}
+		pkg.BaseResponse(c, http.StatusOK, "success", gin.H{"list": lists[0], "songs": songs})
+	}
 }

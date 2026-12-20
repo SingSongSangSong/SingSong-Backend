@@ -159,3 +159,127 @@ func TestPublicKeepListsFilter(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, prof, pub)
 }
+
+// mkPublic makes a public list owned by owner with n songs of the given genre; likes are fake members' likes.
+func mkPublic(t *testing.T, db *sql.DB, owner int64, name, genre string, n, likes int) int64 {
+	t.Helper()
+	id := addKeepList(t, db, owner, name)
+	for i := 0; i < n; i++ {
+		var s int64
+		require.NoError(t, db.QueryRow(`insert into song_info (song_name, artist_name, song_number, genre) values ($1,'가수',$2,$3) returning song_info_id`,
+			fmt.Sprintf("%s%d", name, i), 100000+int(id)*100+i, genre).Scan(&s))
+		addKeepSongRow(t, db, id, s)
+	}
+	_, err := db.Exec(`update keep_list set is_public = true where keep_list_id = $1`, id)
+	require.NoError(t, err)
+	for i := 0; i < likes; i++ {
+		var m int64
+		require.NoError(t, db.QueryRow(`insert into member (email, provider) values ($1, 'kakao') returning member_id`, fmt.Sprintf("l%d_%d@t.c", id, i)).Scan(&m))
+		_, err = db.Exec(`insert into keep_list_like (member_id, keep_list_id) values ($1,$2)`, m, id)
+		require.NoError(t, err)
+	}
+	return id
+}
+
+func browseIDs(t *testing.T, db *sql.DB, viewer int64, query string) ([]int64, any) {
+	t.Helper()
+	code, d := callKeep(t, BrowsePublicKeepLists(db), viewer, "GET", "/v1/keep-lists/public"+query, "")
+	require.Equal(t, http.StatusOK, code)
+	arr, _ := d["lists"].([]any)
+	ids := []int64{}
+	for _, a := range arr {
+		ids = append(ids, int64(a.(map[string]any)["keepListId"].(float64)))
+	}
+	return ids, d["nextOffset"]
+}
+
+func browseViewer(t *testing.T, db *sql.DB) int64 {
+	var v int64
+	require.NoError(t, db.QueryRow(`insert into member (email, provider, gender, birthyear) values ('v@test.com', 'kakao', 'MALE', 1990) returning member_id`).Scan(&v))
+	return v
+}
+
+func TestBrowsePopularOrder(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	o, v := addTestMember(t, db), browseViewer(t, db)
+	old := mkPublic(t, db, o, "옛", "발라드", 3, 1)
+	hot := mkPublic(t, db, o, "인기", "발라드", 3, 2)
+	tie := mkPublic(t, db, o, "동률", "발라드", 3, 1) // newer than old, same likes
+	ids, next := browseIDs(t, db, v, "?sort=popular")
+	assert.Equal(t, []int64{hot, tie, old}, ids)
+	assert.Nil(t, next)
+}
+
+func TestBrowseSimilarOrder(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	o, v := addTestMember(t, db), browseViewer(t, db)
+	rock := mkPublic(t, db, o, "락", "락", 3, 5)
+	ballad := mkPublic(t, db, o, "발라드", "발라드", 3, 0)
+	mine := mkPublic(t, db, v, "내것", "발라드", 3, 0) // viewer's own songs drive the profile
+	_ = mine
+	ids, _ := browseIDs(t, db, v, "?sort=similar")
+	assert.Equal(t, []int64{ballad, rock}, ids)
+	ids, _ = browseIDs(t, db, v, "?sort=popular")
+	assert.Equal(t, []int64{rock, ballad}, ids)
+}
+
+func TestBrowseSimilarFallsBackToPopular(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	o, v := addTestMember(t, db), browseViewer(t, db)
+	few := mkPublic(t, db, o, "적음", "발라드", 3, 0)
+	many := mkPublic(t, db, o, "많음", "락", 3, 2)
+	ids, _ := browseIDs(t, db, v, "") // default sort is similar
+	assert.Equal(t, []int64{many, few}, ids)
+}
+
+func TestBrowsePaging(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	o, v := addTestMember(t, db), browseViewer(t, db)
+	for i := 0; i < 25; i++ {
+		mkPublic(t, db, o, fmt.Sprintf("p%d", i), "발라드", 3, 0)
+	}
+	ids, next := browseIDs(t, db, v, "?sort=popular")
+	assert.Len(t, ids, 20)
+	assert.EqualValues(t, 20, next)
+	ids2, next := browseIDs(t, db, v, "?sort=popular&offset=20")
+	assert.Len(t, ids2, 5)
+	assert.Nil(t, next)
+	assert.NotContains(t, ids, ids2[0])
+	code, _ := callKeep(t, BrowsePublicKeepLists(db), v, "GET", "/v1/keep-lists/public?sort=bad", "")
+	assert.Equal(t, http.StatusBadRequest, code)
+}
+
+func publicSongs(t *testing.T, db *sql.DB, viewer, id int64) (int, map[string]any) {
+	s := fmt.Sprint(id)
+	return callList(t, GetPublicKeepListSongs(db), viewer, "GET", "/v1/keep-lists/public/"+s+"/songs", "", "keepListId", s)
+}
+
+func TestPublicSongs404ForPrivate(t *testing.T) {
+	db, a, b, pub, priv := publicFixture(t)
+	_, missing := publicSongs(t, db, b, 999999)
+	code, body := publicSongs(t, db, b, priv)
+	assert.Equal(t, http.StatusNotFound, code)
+	assert.Equal(t, missing, body)
+	code, _ = publicSongs(t, db, a, pub) // own list
+	assert.Equal(t, http.StatusNotFound, code)
+	_, err := db.Exec(`insert into keep_list_report (keep_list_id, reporter_member_id) values ($1,$2)`, pub, b)
+	require.NoError(t, err)
+	code, _ = publicSongs(t, db, b, pub)
+	assert.Equal(t, http.StatusNotFound, code)
+	_, err = db.Exec(`delete from keep_list_report`)
+	require.NoError(t, err)
+	_, err = db.Exec(`insert into blacklist (blocker_member_id, blocked_member_id) values ($1,$2)`, b, a)
+	require.NoError(t, err)
+	code, _ = publicSongs(t, db, b, pub)
+	assert.Equal(t, http.StatusNotFound, code)
+}
+
+func TestPublicSongsReturnsList(t *testing.T) {
+	db, _, b, pub, _ := publicFixture(t)
+	code, d := publicSongs(t, db, b, pub)
+	require.Equal(t, http.StatusOK, code)
+	list := d["list"].(map[string]any)
+	assert.Equal(t, "에이", list["nickname"])
+	assert.EqualValues(t, pub, list["keepListId"])
+	assert.Len(t, d["songs"], 3)
+}
