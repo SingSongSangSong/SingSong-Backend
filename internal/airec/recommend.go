@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"log"
+	"math"
 	"math/rand"
 	"slices"
 	"strings"
@@ -180,16 +181,38 @@ func scorePool(ctx context.Context, d Deps, u User, q Query, p pool) ([]Scored, 
 	return ScoreAll(q, pref, cs), pref, nil
 }
 
+// PopMinSongs is how many kept or sung songs a member needs before their pop (ENG/JPN) share is trusted; fewer means no pop.
+const PopMinSongs = 10
+
+// popShare is the member's share of pop (ENG/JPN) songs among the songs they kept or sang; 0 under PopMinSongs songs.
+func popShare(ctx context.Context, db *sql.DB, memberID int64) (float64, error) {
+	var n, pop int
+	err := db.QueryRowContext(ctx, `select count(*), count(*) filter (where s.country in ('ENG','JPN')) from song_info s where s.song_info_id in (
+		select ks.song_info_id from keep_song ks join keep_list kl using (keep_list_id) where kl.member_id = $1 and ks.deleted_at is null and kl.deleted_at is null
+		union select song_info_id from member_action where member_id = $1 and action_type = 'SING' and deleted_at is null)`, memberID).Scan(&n, &pop)
+	if err != nil || n < PopMinSongs {
+		return 0, err
+	}
+	return float64(pop) / float64(n), nil
+}
+
 // RecommendTags ranks each tag's songs separately and deals them out in turn so every chosen tag shows up; never calls Gemini.
-// The member's sing gender (chosen, else account gender) filters every list.
+// The member's sing gender (chosen, else account gender) filters every list. Pop (ENG/JPN) songs fill at most the member's
+// own pop share of the 20 (none for guests and members with few records), except under the 팝송/J-POP tags.
 func RecommendTags(ctx context.Context, d Deps, u User, tags []string) (Result, error) {
 	var pref Pref
+	var share float64
 	if u.MemberID > 0 && len(tags) > 0 {
 		var err error
 		if pref, _, err = LoadPref(ctx, d.DB, u.MemberID); err != nil {
 			return Result{}, err
 		}
+		if share, err = popShare(ctx, d.DB, u.MemberID); err != nil {
+			return Result{}, err
+		}
 	}
+	popCap := int(math.Round(share * 20))
+	capped := func(tag string, s Scored) bool { return tag != "pop" && tag != "jpop" && Foreign(s.Candidate) }
 	lists := make([][]Scored, len(tags))
 	for i, tag := range tags {
 		q := Query{Tags: []string{tag}, SingGender: pref.EffectiveSingGender(u.Gender)}
@@ -197,23 +220,37 @@ func RecommendTags(ctx context.Context, d Deps, u User, tags []string) (Result, 
 		if err := addConditionCandidates(ctx, d.DB, p, q); err != nil {
 			return Result{}, err
 		}
-		scored, _, err := scorePool(ctx, d, u, q, p)
+		scored, sp, err := scorePool(ctx, d, u, q, p)
 		if err != nil {
 			return Result{}, err
 		}
 		tagged := scored[:0] // the condition query also returns untagged filler; a tag's list holds only its own songs
 		for _, s := range scored {
 			if slices.Contains(s.Tags, tag) {
+				s.Score += 0.3 * personal(q, sp, s.Candidate) // taste weighs 0.5 here: every song matches the tag equally
 				tagged = append(tagged, s)
 			}
 		}
-		lists[i] = Select(tagged, 60, d.Rand, nil)
-		if d.Rand != nil { // vary the 20 shown on each open; nil keeps score order for tests
+		// the top 20 within the pop cap, shuffled: varies each open but stays near the member's taste
+		pop := 0
+		for _, s := range Select(tagged, len(tagged), d.Rand, nil) { // rank all: skipped pop songs must not leave the list short
+			if len(lists[i]) == 20 {
+				break
+			}
+			if capped(tag, s) {
+				if pop >= popCap {
+					continue
+				}
+				pop++
+			}
+			lists[i] = append(lists[i], s)
+		}
+		if d.Rand != nil { // nil keeps score order for tests
 			d.Rand.Shuffle(len(lists[i]), func(a, b int) { lists[i][a], lists[i][b] = lists[i][b], lists[i][a] })
 		}
 	}
 	var out []Scored
-	seen, perArtist := map[string]bool{}, map[string]int{}
+	seen, perArtist, pops := map[string]bool{}, map[string]int{}, 0
 	for left := true; left && len(out) < 20; {
 		left = false
 		for i, tag := range tags {
@@ -221,8 +258,11 @@ func RecommendTags(ctx context.Context, d Deps, u User, tags []string) (Result, 
 				s := lists[i][0]
 				lists[i] = lists[i][1:]
 				k := DedupeKey(s.Title, s.Artist)
-				if seen[k] || perArtist[s.Artist] >= 3 {
+				if seen[k] || perArtist[s.Artist] >= 3 || capped(tag, s) && pops >= popCap {
 					continue
+				}
+				if capped(tag, s) {
+					pops++
 				}
 				seen[k] = true
 				perArtist[s.Artist]++

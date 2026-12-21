@@ -13,7 +13,7 @@ import (
 
 type Candidate struct {
 	SongInfoID                            int64
-	Title, Artist, Genre, Gender          string
+	Title, Artist, Genre, Gender, Country string
 	Year                                  int
 	Tags                                  []string
 	IsMR, IsLive                          bool
@@ -27,6 +27,9 @@ type Candidate struct {
 
 // KnownMinLikes is the Melon-likes floor for "a song most people know"; raise it if members see too many unfamiliar songs.
 const KnownMinLikes = 10000
+
+// Foreign reports whether c is a pop (ENG) or J-pop (JPN) song.
+func Foreign(c Candidate) bool { return c.Country == "ENG" || c.Country == "JPN" }
 
 // Known reports whether c clears the KnownMinLikes floor.
 func Known(c Candidate) bool { return c.MelonLikes >= KnownMinLikes }
