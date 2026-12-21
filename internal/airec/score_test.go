@@ -251,11 +251,22 @@ func TestScoreUnknownBelowKnown(t *testing.T) {
 	assert.Greater(t, s[0].Score, s[1].Score) // a perfect match under the threshold still ranks below any known song
 }
 
-func TestScoreNamedArtistNotPenalized(t *testing.T) {
+func TestScoreNamedArtistUnknownSmallPenalty(t *testing.T) {
+	// a named artist's lesser-known song still beats filler from other artists, but not their own known songs
 	c := Candidate{Title: "b", Artist: "y", Sim: 1, SeedSim: -1, PersonalSim: -1, MelonLikes: 0}
 	plain := ScoreAll(Query{}, Pref{}, []Candidate{c})[0].Score
 	named := ScoreAll(Query{Artists: []string{"y"}}, Pref{}, []Candidate{c})[0].Score
-	assert.InDelta(t, 1.0, named-plain, 1e-9)
+	assert.InDelta(t, 0.7, named-plain, 1e-9)
+}
+
+func TestScoreNamedArtistKnownSongsFirst(t *testing.T) {
+	// "빅뱅 노래": 거짓말(known, little TJ) must beat a B-side with no Melon likes even when that one charts higher on TJ
+	q := Query{Artists: []string{"빅뱅"}}
+	hit := Candidate{Title: "거짓말", Artist: "빅뱅", Sim: 0.5, SeedSim: -1, PersonalSim: -1, MelonLikes: 50000, CondTotal: 1, CondMatched: 1}
+	bside := Candidate{Title: "헤어지자", Artist: "빅뱅", Sim: 0.9, SeedSim: -1, PersonalSim: -1, MelonLikes: 0, TJ: 100, Actions: 10, CondTotal: 1, CondMatched: 1}
+	s := ScoreAll(q, Pref{}, []Candidate{bside, hit})
+	assert.Greater(t, s[1].Score, s[0].Score)
+	assert.Greater(t, s[1].Score-s[0].Score, 0.05, "outside the Select shuffle band, so the known song always leads")
 }
 
 func TestScoreLowPopularityWeight(t *testing.T) {
