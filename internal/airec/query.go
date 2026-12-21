@@ -173,7 +173,7 @@ const parseTimeout = 4 * time.Second
 func ParseCached(ctx context.Context, rdb *redis.Client, g *Gemini, db *sql.DB, v Vocab, text string) (q Query, path string) {
 	text = Normalize(text)
 	sum := sha1.Sum([]byte(text))
-	key := "airec:q3:" + hex.EncodeToString(sum[:]) // q3: q2 entries cached a negated singer as like-only
+	key := "airec:q4:" + hex.EncodeToString(sum[:]) // q4: q3 entries were cached before checkAgainstText
 	if rdb != nil {
 		if b, err := rdb.Get(ctx, key).Bytes(); err == nil && json.Unmarshal(b, &q) == nil {
 			return q, "cache"
@@ -185,6 +185,7 @@ func ParseCached(ctx context.Context, rdb *redis.Client, g *Gemini, db *sql.DB, 
 		cancel()
 		if err == nil {
 			addNegatedArtists(&gq, text)
+			checkAgainstText(&gq, text)
 			resolveQueryArtists(ctx, db, &gq)
 			if b, err := json.Marshal(gq); err == nil && rdb != nil {
 				rdb.Set(ctx, key, b, 24*time.Hour) // cache errors are ignored
@@ -207,6 +208,53 @@ func addNegatedArtists(q *Query, text string) {
 		}
 	}
 }
+
+var (
+	eraWords   = []string{"년대", "요즘", "최신", "최근", "옛날", "예전", "추억", "올해", "작년"}
+	vocalWords = []string{"고음", "저음", "지르", "높은", "낮은", "샤우팅", "터지", "음역", "하이톤", "베이스"}
+	genderOf   = map[string]string{"남자": "male", "남성": "male", "여자": "female", "여성": "female", "혼성": "mixed"}
+)
+
+// checkAgainstText keeps Gemini to what the sentence says (flash-lite made up years, vocal range and a song on 3 of 8
+// cached prod queries, and missed "여자" in "여자발리드"): it fills a gender the sentence names and drops years, vocal
+// range and songs the sentence gives no word for.
+func checkAgainstText(q *Query, text string) {
+	has := func(words []string) bool {
+		return slices.ContainsFunc(words, func(w string) bool { return strings.Contains(text, w) })
+	}
+	if q.Gender == "" {
+		found := map[string]bool{}
+		for _, tok := range strings.Fields(text) {
+			for w, g := range genderOf {
+				if rest, ok := strings.CutPrefix(tok, w); ok && !strings.HasPrefix(rest, "친구") { // 여자친구 is a group or a girlfriend
+					found[g] = true
+				}
+			}
+		}
+		if len(found) == 1 {
+			for g := range found {
+				q.Gender = g
+			}
+		}
+	}
+	if (q.YearFrom != 0 || q.YearTo != 0) && !strings.ContainsAny(text, "0123456789") && !has(eraWords) {
+		q.YearFrom, q.YearTo = 0, 0
+	}
+	if q.Vocal != "" && !has(vocalWords) {
+		q.Vocal = ""
+	}
+	squashed := squash(text)
+	q.Songs = slices.DeleteFunc(q.Songs, func(s SongRef) bool {
+		in := func(x string) bool { x = squash(x); return x != "" && strings.Contains(squashed, x) }
+		return !in(s.Title) && !in(s.Artist)
+	})
+	if len(q.Songs) == 0 {
+		q.Songs = nil
+	}
+}
+
+// squash lowercases and drops spaces, symbols and bracketed parts, like DedupeKey.
+func squash(s string) string { return strings.TrimSuffix(DedupeKey(s, ""), "|") }
 
 // resolveQueryArtists maps every artist list to DB names. Exclusions also keep Gemini's spelling, so a song filed
 // under the other spelling still drops; artists that are only a reference or excluded are not wanted themselves.

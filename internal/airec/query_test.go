@@ -50,7 +50,7 @@ func TestParseCachedFallsBackOn429(t *testing.T) {
 	if path != "fallback" || q.Difficulty != "easy" {
 		t.Fatalf("path=%s %+v", path, q)
 	}
-	if keys, _ := rdb.Keys(context.Background(), "airec:q3:*").Result(); len(keys) != 0 {
+	if keys, _ := rdb.Keys(context.Background(), "airec:q4:*").Result(); len(keys) != 0 {
 		t.Fatalf("cached: %v", keys)
 	}
 }
@@ -159,7 +159,7 @@ func TestParseCachedKeyVersion(t *testing.T) {
 	g, srv := newTestGemini(func(w http.ResponseWriter, r *http.Request) { geminiReply(w, `{"exclude_artists":["x"]}`) })
 	defer srv.Close()
 	ParseCached(context.Background(), rdb, g, nil, testVocab, "x 말고")
-	if keys, _ := rdb.Keys(context.Background(), "airec:q3:*").Result(); len(keys) != 1 {
+	if keys, _ := rdb.Keys(context.Background(), "airec:q4:*").Result(); len(keys) != 1 {
 		t.Fatalf("keys=%v", keys)
 	}
 }
@@ -175,5 +175,34 @@ func TestParseCachedResolvesSlashNames(t *testing.T) {
 	q, _ := ParseCached(context.Background(), nil, g, db, testVocab, "빅뱅 말고 비슷한 거랑 아이유")
 	if !reflect.DeepEqual(q.LikeArtists, []string{"빅뱅/BIGBANG"}) || !reflect.DeepEqual(q.Artists, []string{"아이유/IU"}) {
 		t.Fatalf("%+v", q)
+	}
+}
+
+func TestCheckAgainstText(t *testing.T) {
+	for _, c := range []struct {
+		name, text string
+		in, want   Query
+	}{
+		{"missed gender glued to a genre", "체념 연 비슷한 여자발리드",
+			Query{Genres: []string{"발라드"}}, Query{Genres: []string{"발라드"}, Gender: "female"}},
+		{"girl group name is not a gender", "여자친구랑 헤어진 남자가 부를 노래",
+			Query{Tags: []string{"breakup"}}, Query{Tags: []string{"breakup"}, Gender: "male"}},
+		{"stated gender is kept", "남자 발라드", Query{Gender: "female"}, Query{Gender: "female"}},
+		{"invented years and vocal dropped", "체념 비슷한 노래",
+			Query{YearFrom: 2000, YearTo: 2010, Vocal: "high"}, Query{}},
+		{"stated era kept", "90년대 여자 가수 노래", Query{Gender: "female", YearFrom: 1990, YearTo: 1999}, Query{Gender: "female", YearFrom: 1990, YearTo: 1999}},
+		{"옛날 keeps years", "신나는 옛날노래", Query{YearFrom: 1990, YearTo: 2005}, Query{YearFrom: 1990, YearTo: 2005}},
+		{"지르는 keeps high", "빅뱅 노래중 완전 신나는 노래 지르는거", Query{Vocal: "high"}, Query{Vocal: "high"}},
+		{"invented song dropped, named ones kept", "체념 연 베슷한 노래",
+			Query{Songs: []SongRef{{"체념", "빅마마"}, {"친구라도 될 걸 그랬어", "거미"}, {"연", ""}}},
+			Query{Songs: []SongRef{{"체념", "빅마마"}, {"연", ""}}}},
+		{"song kept when only the artist is written", "빅뱅 러브송 같은 노래",
+			Query{Songs: []SongRef{{"LOVE SONG", "빅뱅"}}}, Query{Songs: []SongRef{{"LOVE SONG", "빅뱅"}}}},
+	} {
+		q := c.in
+		checkAgainstText(&q, Normalize(c.text))
+		if !reflect.DeepEqual(q, c.want) {
+			t.Errorf("%s: got %+v want %+v", c.name, q, c.want)
+		}
 	}
 }
