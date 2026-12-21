@@ -134,14 +134,28 @@ func Recommend(ctx context.Context, d Deps, u User, text string) (Result, error)
 	if err != nil {
 		return Result{}, err
 	}
-	scored = slices.DeleteFunc(scored, func(s Scored) bool {
-		return excluded(q, s.Artist) || slices.Contains(seeds, DedupeKey(s.Title, s.Artist))
-	})
+	isSeed := func(s Scored) bool { return slices.Contains(seeds, DedupeKey(s.Title, s.Artist)) }
+	pops, err := popCap(ctx, d.DB, u, q, slices.ContainsFunc(scored, func(s Scored) bool { return isSeed(s) && Foreign(s.Candidate) }))
+	if err != nil {
+		return Result{}, err
+	}
+	scored = slices.DeleteFunc(scored, func(s Scored) bool { return excluded(q, s.Artist) || isSeed(s) })
 	var uncapped []string // "similar to <song>" queries keep the cap even when an artist is named
 	if len(q.Songs) == 0 {
 		uncapped = q.Artists
 	}
-	res := Result{Songs: Select(scored, 20, d.Rand, uncapped), Path: path, Candidates: len(scored)}
+	var songs, over []Scored // pop songs over the cap only fill in once everything else has run out
+	for _, s := range Select(scored, len(scored), d.Rand, uncapped) {
+		if Foreign(s.Candidate) && pops == 0 {
+			over = append(over, s)
+			continue
+		} else if Foreign(s.Candidate) {
+			pops--
+		}
+		songs = append(songs, s)
+	}
+	songs = append(songs, over...)
+	res := Result{Songs: songs[:min(len(songs), 20)], Path: path, Candidates: len(scored)}
 	switch {
 	case len(res.Songs) == 0:
 		res.Message = "검색 결과가 없습니다."
@@ -182,6 +196,26 @@ func scorePool(ctx context.Context, d Deps, u User, q Query, p pool) ([]Scored, 
 		cs = append(cs, *c)
 	}
 	return ScoreAll(q, pref, cs), pref, nil
+}
+
+// popCap is how many pop (ENG/JPN) songs a 20-song answer may hold: all when the question asks for pop (a country,
+// a pop genre or tag, a foreign seed song or a named artist with foreign songs), else the member's own pop share (none for guests).
+func popCap(ctx context.Context, db *sql.DB, u User, q Query, foreignSeed bool) (int, error) {
+	asked := q.Country != "" || foreignSeed || slices.ContainsFunc(q.Genres, popGenre) ||
+		slices.ContainsFunc(q.Tags, func(t string) bool { return t == "pop" || t == "jpop" })
+	if names := append(slices.Clone(q.Artists), q.LikeArtists...); !asked && len(names) > 0 {
+		if err := db.QueryRowContext(ctx, `select exists (select 1 from song_info where artist_name = any($1) and country in ('ENG','JPN') and deleted_at is null)`, names).Scan(&asked); err != nil {
+			return 0, err
+		}
+	}
+	if asked {
+		return 20, nil
+	}
+	if u.MemberID == 0 {
+		return 0, nil
+	}
+	share, err := popShare(ctx, db, u.MemberID)
+	return int(math.Round(share * 20)), err
 }
 
 // PopMinSongs is how many kept or sung songs a member needs before their pop (ENG/JPN) share is trusted; fewer means no pop.
