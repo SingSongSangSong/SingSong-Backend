@@ -60,7 +60,7 @@ func HomeRecommendation(db *sql.DB, redisClient *redis.Client) gin.HandlerFunc {
 		}
 		responses := make([]homeResponse, 0, len(englishTags))
 		for i, tag := range englishTags {
-			songs, err := querySongsByTag(c.Request.Context(), db, memberId, englishTagToColumn[tag], 20, 0, false)
+			songs, err := querySongsByTag(c.Request.Context(), db, memberId, englishTagToColumn[tag], 20, 0, songFilter{})
 			if err != nil {
 				pkg.SendToSentryWithStack(c, err)
 				pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)

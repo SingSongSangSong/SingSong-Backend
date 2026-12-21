@@ -28,13 +28,22 @@ var englishTagToColumn = map[string]string{
 	"PopStar":                                       "pop",
 }
 
+// songFilter narrows a tag's list; the zero value keeps every song in recommend order.
+type songFilter struct {
+	Popular bool   // Melon likes order
+	NoMR    bool   `json:"noMr"`
+	Gender  string `json:"gender"` // male|female|mixed, other values ignored
+	Decade  int    `json:"decade"` // 1990 = 1990–1999, 0 = any
+}
+
 // querySongsByTag returns songs flagged by column (a whitelisted song_info boolean column, see MapTagToColumnV4),
-// ordered by tj_score + keep_count + comment_count, or with popular by Melon likes (none last).
-func querySongsByTag(ctx context.Context, db *sql.DB, memberId int64, column string, limit, offset int, popular bool) ([]refreshResponse, error) {
+// ordered by tj_score + keep_count + comment_count, or with f.Popular by Melon likes (none last).
+func querySongsByTag(ctx context.Context, db *sql.DB, memberId int64, column string, limit, offset int, f songFilter) ([]refreshResponse, error) {
 	order := "(COALESCE(result.tj_score,0) + result.keep_count + result.comment_count) DESC"
-	if popular {
+	if f.Popular {
 		order = "COALESCE(result.melon_likes,0) DESC"
 	}
+	gender := map[string]string{"male": "남성", "female": "여성", "mixed": "혼성"}[f.Gender]
 	//todo: tj_score, 댓글, keep, 멜론 좋아요 종합적으로 반영
 	query := fmt.Sprintf(`
 		SELECT * FROM (
@@ -52,13 +61,16 @@ func querySongsByTag(ctx context.Context, db *sql.DB, memberId int64, column str
 			LEFT JOIN comment c ON si.song_info_id = c.song_info_id AND c.deleted_at IS NULL
 			LEFT JOIN keep_song ks ON si.song_info_id = ks.song_info_id AND ks.deleted_at IS NULL
 			WHERE si.%s = TRUE
+				AND (NOT $4 OR si.is_mr IS NOT TRUE)
+				AND ($5 = '' OR si.artist_gender = $5)
+				AND ($6 = 0 OR si.year BETWEEN $6 AND $6 + 9)
 			GROUP BY si.song_info_id
 		) AS result
 		ORDER BY %s, result.song_info_id DESC
 		LIMIT $2 OFFSET $3
 	`, column, order)
 
-	rows, err := db.QueryContext(ctx, query, memberId, limit, offset)
+	rows, err := db.QueryContext(ctx, query, memberId, limit, offset, f.NoMR, gender, f.Decade)
 	if err != nil {
 		return nil, err
 	}

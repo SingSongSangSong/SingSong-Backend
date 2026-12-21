@@ -12,6 +12,7 @@ type refreshRequestV2 struct {
 	Tag  string `json:"tag"`
 	Page int    `json:"page"`
 	Sort string `json:"sort"` // "popular" = 멜론 좋아요 순, 그 밖(없음 포함) = 추천순
+	songFilter
 }
 
 type refreshResponseV2 struct {
@@ -56,7 +57,8 @@ func RefreshRecommendationV2(db *sql.DB) gin.HandlerFunc {
 		}
 		offset := (page - 1) * pageSize
 
-		refreshSongs, err := querySongsByTag(c.Request.Context(), db, memberId.(int64), column, pageSize, offset, request.Sort == "popular")
+		request.Popular = request.Sort == "popular"
+		refreshSongs, err := querySongsByTag(c.Request.Context(), db, memberId.(int64), column, pageSize, offset, request.songFilter)
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
