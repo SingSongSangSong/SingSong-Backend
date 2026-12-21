@@ -93,8 +93,12 @@ func ScoreAll(q Query, p Pref, cs []Candidate) []Scored {
 		if q.Gender == "" && (p.SingGender == "male" || p.SingGender == "female") && SingGenderOK(p.SingGender, c.Gender) {
 			bonus = 0.03 // nudges ties toward songs the member can sing; never outweighs a stated condition
 		}
-		if !Known(c) && !slices.Contains(q.Artists, c.Artist) {
-			bonus -= 1 // lesser-known songs only fill in after every known one
+		if !Known(c) {
+			if slices.Contains(q.Artists, c.Artist) {
+				bonus -= 0.3 // a named artist's B-sides come after their known songs but before other artists' filler
+			} else {
+				bonus -= 1 // lesser-known songs only fill in after every known one
+			}
 		}
 		if c.HardMiss {
 			bonus -= 1 // ...and a known song that misses a hard condition never jumps a lesser-known true match
