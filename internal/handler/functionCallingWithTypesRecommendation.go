@@ -118,11 +118,20 @@ func FunctionCallingWithTypesRecommedation(db *sql.DB, rdb *redis.Client, deps a
 		}
 		log.Printf("airec path=%s cands=%d songs=%d took=%s", res.Path, res.Candidates, len(res.Songs), time.Since(start))
 
+		ids := make([]int64, len(res.Songs))
+		for i, s := range res.Songs {
+			ids[i] = s.SongInfoID
+		}
 		go func(id int64) {
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			if _, err := db.ExecContext(ctx, `insert into llm_search_log (member_id, search_text) values ($1, $2)`, id, text); err != nil {
-				log.Printf("llm_search_log insert failed: %v", err) // never log the text
+			_, err := db.ExecContext(ctx, `insert into llm_search_log (member_id, search_text, path, song_ids) values ($1, $2, $3, $4)`, id, text, res.Path, ids)
+			if err != nil { // shortcut: keeps logging until prod has the path/song_ids columns; drop once schema.sql is applied
+				log.Printf("llm_search_log insert with path failed, retrying without: %v", err) // never log the text
+				_, err = db.ExecContext(ctx, `insert into llm_search_log (member_id, search_text) values ($1, $2)`, id, text)
+			}
+			if err != nil {
+				log.Printf("llm_search_log insert failed: %v", err)
 			}
 		}(memberId.(int64))
 
