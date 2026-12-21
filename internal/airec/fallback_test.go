@@ -216,3 +216,43 @@ func TestFallbackNamedSong(t *testing.T) {
 		t.Errorf("no likeness, no seed: %+v", q)
 	}
 }
+
+// 운영 DB는 NewJeans·IU처럼 영문 이름만 있거나 IVE(아이브)처럼 괄호 안에만 한글이 있다.
+func TestFallbackKoreanNameOfLatinArtist(t *testing.T) {
+	db, ctx := pkg.NewTestPG(t), context.Background()
+	for i, a := range []string{"NewJeans", "IVE(아이브)(Feat.Saweetie)", "IVE(아이브)", "IU(Feat.SUGA)"} {
+		mustExec(t, db, `insert into song_info (song_name, artist_name, song_number) values ('s',$1,$2)`, a, i+1)
+	}
+	for in, want := range map[string]Query{
+		"뉴진스 느낌 나는 노래": {LikeArtists: []string{"NewJeans"}},
+		"뉴진스랑 비슷한 노래":  {LikeArtists: []string{"NewJeans"}},
+		"뉴진스 노래":       {Artists: []string{"NewJeans"}},
+		"아이브 노래":       {Artists: []string{"IVE(아이브)"}},
+	} {
+		if q := ParseFallback(ctx, db, testVocab, in); !reflect.DeepEqual(q.Artists, want.Artists) || !reflect.DeepEqual(q.LikeArtists, want.LikeArtists) {
+			t.Errorf("%s: %+v", in, q)
+		}
+	}
+	if got := resolveArtists(ctx, db, []string{"뉴진스", "아이브"}); !reflect.DeepEqual(got, []string{"NewJeans", "IVE(아이브)"}) {
+		t.Errorf("gemini names: %v", got)
+	}
+}
+
+// "여자친구랑 헤어진"은 사람이고, "여자친구 노래"·"여자친구랑 비슷한"은 가수 여자친구다.
+func TestFallbackGirlfriendPersonVsGroup(t *testing.T) {
+	db, ctx := pkg.NewTestPG(t), context.Background()
+	mustExec(t, db, `insert into song_info (song_name, artist_name, song_number) values ('시간을 달려서','여자친구',1)`)
+	q := ParseFallback(ctx, db, testVocab, "여자친구랑 헤어진 남자가 부를 노래")
+	if len(q.Artists)+len(q.LikeArtists) != 0 || q.Gender != "male" || !reflect.DeepEqual(q.Tags, []string{"breakup"}) {
+		t.Errorf("person: %+v", q)
+	}
+	if q = ParseFallback(ctx, db, testVocab, "여자친구한테 불러줄 노래"); len(q.Artists)+len(q.LikeArtists) != 0 {
+		t.Errorf("person: %+v", q)
+	}
+	if q = ParseFallback(ctx, db, testVocab, "여자친구 노래"); !reflect.DeepEqual(q.Artists, []string{"여자친구"}) {
+		t.Errorf("group: %+v", q)
+	}
+	if q = ParseFallback(ctx, db, testVocab, "여자친구랑 비슷한 노래"); !reflect.DeepEqual(q.LikeArtists, []string{"여자친구"}) {
+		t.Errorf("group: %+v", q)
+	}
+}
