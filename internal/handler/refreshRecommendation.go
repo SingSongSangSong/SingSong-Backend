@@ -82,7 +82,7 @@ func RefreshRecommendation(db *sql.DB, redisClient *redis.Client) gin.HandlerFun
 		historySongs := getRefreshHistory(c, redisClient, memberId, englishTag)
 		vectorQuerySize := pageSize + len(historySongs)
 		// 태그 컬럼 인기순
-		querySongs, err := querySongsByTag(c.Request.Context(), db, memberId, englishTagToColumn[englishTag], vectorQuerySize, 0, false)
+		querySongs, err := querySongsByTag(c.Request.Context(), db, memberId, englishTagToColumn[englishTag], vectorQuerySize, 0, songFilter{})
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - failed to query", nil)

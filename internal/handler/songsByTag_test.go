@@ -20,7 +20,7 @@ func TestQuerySongsByTagNullScore(t *testing.T) {
 		_, err := db.Exec(`insert into song_info(song_name, artist_name, song_number, ballads, tj_score) values ($1,'x',$2,$3,$4)`, r.name, 1000+i, r.ballads, r.score)
 		require.NoError(t, err)
 	}
-	got, err := querySongsByTag(context.Background(), db, 1, "ballads", 20, 0, false)
+	got, err := querySongsByTag(context.Background(), db, 1, "ballads", 20, 0, songFilter{})
 	require.NoError(t, err)
 	require.Len(t, got, 2)
 	require.Equal(t, "B", got[0].SongName)
@@ -39,7 +39,7 @@ func TestQuerySongsByTagPopularByMelonLikes(t *testing.T) {
 		require.NoError(t, err)
 	}
 	names := func(popular bool) []string {
-		got, err := querySongsByTag(context.Background(), db, 1, "ballads", 20, 0, popular)
+		got, err := querySongsByTag(context.Background(), db, 1, "ballads", 20, 0, songFilter{Popular: popular})
 		require.NoError(t, err)
 		out := []string{}
 		for _, s := range got {
@@ -75,4 +75,41 @@ func TestRefreshRecommendationV2Sort(t *testing.T) {
 	}
 	require.Equal(t, "A", first(`{"tag":"발라드송","page":1}`), "no sort: recommend order, old apps unchanged")
 	require.Equal(t, "C", first(`{"tag":"발라드송","page":1,"sort":"popular"}`))
+}
+
+func TestRefreshRecommendationV2Filters(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	// all ballads: A male 2015, B MR of A, C female 1998, D mixed 2003, E no gender 2021
+	for i, r := range []struct {
+		name, gender string
+		mr           bool
+		year         int
+	}{{"A", "남성", false, 2015}, {"B", "남성", true, 2015}, {"C", "여성", false, 1998}, {"D", "혼성", false, 2003}, {"E", "", false, 2021}} {
+		_, err := db.Exec(`insert into song_info(song_name, artist_name, song_number, ballads, is_mr, artist_gender, year, melon_likes) values ($1,'x',$2,true,$3,nullif($4,''),$5,$6)`,
+			r.name, 1000+i, r.mr, r.gender, r.year, 100-i)
+		require.NoError(t, err)
+	}
+	names := func(body string) []string {
+		c, rec := pkg.NewTestGinContext("POST", "/recommend/refresh", body)
+		memberCtx(1)(c)
+		RefreshRecommendationV2(db)(c)
+		require.Equal(t, 200, rec.Code, rec.Body.String())
+		var out struct {
+			Data struct{ Songs []struct{ SongName string } }
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
+		got := []string{}
+		for _, s := range out.Data.Songs {
+			got = append(got, s.SongName)
+		}
+		return got
+	}
+	base := `{"tag":"발라드송","page":1,"sort":"popular"`
+	require.Equal(t, []string{"A", "B", "C", "D", "E"}, names(base+`}`), "no filter: everything")
+	require.Equal(t, []string{"A", "C", "D", "E"}, names(base+`,"noMr":true}`))
+	require.Equal(t, []string{"A", "B"}, names(base+`,"gender":"male"}`))
+	require.Equal(t, []string{"C"}, names(base+`,"gender":"female"}`))
+	require.Equal(t, []string{"D"}, names(base+`,"gender":"mixed"}`))
+	require.Equal(t, []string{"D"}, names(base+`,"decade":2000}`))
+	require.Equal(t, []string{"C"}, names(base+`,"decade":1990,"gender":"female","noMr":true}`))
 }
