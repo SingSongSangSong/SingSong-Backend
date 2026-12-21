@@ -143,25 +143,21 @@ func addSemanticCandidates(ctx context.Context, db *sql.DB, p pool, q Query, vec
 }
 
 // addSeedCandidates finds each named song by trigram match, then adds its vector neighbours and the same artist's songs.
-func addSeedCandidates(ctx context.Context, db *sql.DB, p pool, q Query) error {
-	var seeds []int64
-	defer func() { // the named songs themselves are never recommended back
-		for _, id := range seeds {
-			delete(p, id)
-		}
-	}()
+// It returns the seeds' DedupeKeys: song_info lists one song in several rows (MR, live, re-listed), and none may be recommended back.
+func addSeedCandidates(ctx context.Context, db *sql.DB, p pool, q Query) ([]string, error) {
+	var seeds []string
 	for _, ref := range q.Songs[:min(len(q.Songs), 3)] {
 		var seedID int64
 		var title, artist string
 		err := db.QueryRowContext(ctx, `select song_info_id, song_name, artist_name from song_info
 			where deleted_at is null and ($1::text = '' or similarity(song_name, $1) > 0.3) and ($2::text = '' or similarity(artist_name, $2) > 0.3)
-			order by similarity(song_name, $1) + similarity(artist_name, $2) desc, coalesce(tj_score,0) desc limit 1`, ref.Title, ref.Artist).Scan(&seedID, &title, &artist)
+			order by similarity(song_name, $1) + similarity(artist_name, $2) desc, coalesce(melon_likes,0) desc, coalesce(tj_score,0) desc limit 1`, ref.Title, ref.Artist).Scan(&seedID, &title, &artist)
 		if err == sql.ErrNoRows || ref.Title == "" && ref.Artist == "" {
 			continue
 		} else if err != nil {
-			return err
+			return nil, err
 		}
-		seeds = append(seeds, seedID)
+		seeds = append(seeds, DedupeKey(title, artist))
 		var id int64
 		var sim float64
 		// The seed vector is a scalar subquery so the order-by can use the HNSW index.
@@ -173,7 +169,7 @@ func addSeedCandidates(ctx context.Context, db *sql.DB, p pool, q Query) error {
 				c := p.get(id)
 				c.SeedSim, c.SeedTitle = max(c.SeedSim, sim), title
 			}); err != nil {
-			return err
+			return nil, err
 		}
 		if err := scan(ctx, db, `select s.song_info_id from song_info s where s.deleted_at is null and s.artist_name = $3 and s.song_info_id <> $4`+mrLive+
 			` order by coalesce(s.tj_score,0) + s.popularity desc limit 30`,
@@ -182,10 +178,10 @@ func addSeedCandidates(ctx context.Context, db *sql.DB, p pool, q Query) error {
 					c.SeedTitle = title
 				}
 			}); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return nil
+	return seeds, nil
 }
 
 // addLikeArtistCandidates seeds with the mean vector of each liked artist's 10 most popular embedded songs.

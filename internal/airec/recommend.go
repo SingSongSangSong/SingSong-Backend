@@ -126,14 +126,17 @@ func Recommend(ctx context.Context, d Deps, u User, text string) (Result, error)
 			return Result{}, err
 		}
 	}
-	if err := addSeedCandidates(ctx, d.DB, p, q); err != nil {
+	seeds, err := addSeedCandidates(ctx, d.DB, p, q)
+	if err != nil {
 		return Result{}, err
 	}
 	scored, pref, err := scorePool(ctx, d, u, q, p)
 	if err != nil {
 		return Result{}, err
 	}
-	scored = slices.DeleteFunc(scored, func(s Scored) bool { return excluded(q, s.Artist) })
+	scored = slices.DeleteFunc(scored, func(s Scored) bool {
+		return excluded(q, s.Artist) || slices.Contains(seeds, DedupeKey(s.Title, s.Artist))
+	})
 	var uncapped []string // "similar to <song>" queries keep the cap even when an artist is named
 	if len(q.Songs) == 0 {
 		uncapped = q.Artists
