@@ -2,6 +2,7 @@ package airec
 
 import (
 	"context"
+	"database/sql"
 	"reflect"
 	"testing"
 
@@ -78,10 +79,11 @@ func TestFallbackKeywordFalsePositives(t *testing.T) {
 func TestFallbackArtistTokenWithParticle(t *testing.T) {
 	db := pkg.NewTestPG(t)
 	mustExec(t, db, `insert into song_info (song_name, artist_name, song_number) values ('동경','박효신',1)`)
-	for _, text := range []string{"박효신 동경과 비슷한", "박효신의 노래"} {
-		if q := ParseFallback(context.Background(), db, testVocab, text); !reflect.DeepEqual(q.Artists, []string{"박효신"}) {
-			t.Fatalf("%q: %+v", text, q)
-		}
+	if q := ParseFallback(context.Background(), db, testVocab, "박효신의 노래"); !reflect.DeepEqual(q.Artists, []string{"박효신"}) {
+		t.Fatalf("%+v", q)
+	}
+	if q := ParseFallback(context.Background(), db, testVocab, "박효신 동경과 비슷한"); !reflect.DeepEqual(q.Songs, []SongRef{{"동경", "박효신"}}) {
+		t.Fatalf("%+v", q) // the named song is the reference (TestFallbackNamedSong)
 	}
 }
 
@@ -163,5 +165,94 @@ func TestFallbackNegationMustFollowArtist(t *testing.T) {
 	q := ParseFallback(context.Background(), db, testVocab, "아이유 노래 중 이별 말고 신나는 거")
 	if !reflect.DeepEqual(q.Artists, []string{"아이유"}) || len(q.ExcludeArtists) != 0 {
 		t.Fatalf("%+v", q)
+	}
+}
+
+// 2026-12-21 평가: 감탄사가 가수로 잡히고, "X 같은/스타일"은 X 노래만, "X의 곡과 비슷한"은 그 곡까지 다시 나왔다.
+func fallbackDB(t *testing.T) *sql.DB {
+	db := pkg.NewTestPG(t)
+	for i, s := range [][2]string{{"JJ", "흠"}, {"뱅뱅뱅 (Bang Bang Bang)", "빅뱅"}, {"거짓말", "빅뱅"}, {"Shoot Me", "데이식스"},
+		{"거리에서", "성시경"}, {"그날처럼", "장덕철"}, {"청혼", "노을"}, {"너를 위해", "임재범"}, {"고해", "임재범"}, {"좋은 날", "아이유"}, {"s", "스타일"}, {"s", "느낌"}} { // 스타일·느낌 are artists too
+		mustExec(t, db, `insert into song_info (song_name, artist_name, song_number) values ($1,$2,$3)`, s[0], s[1], i+1)
+	}
+	return db
+}
+
+func TestFallbackInterjectionIsNotArtist(t *testing.T) {
+	q := ParseFallback(context.Background(), fallbackDB(t), testVocab, "흠 나 빅뱅 노래 좋아하는데 빅뱅은 아닌 비슷한 분위기의 노래 추천해줘")
+	if len(q.Artists) != 0 || !reflect.DeepEqual(q.ExcludeArtists, []string{"빅뱅"}) || !reflect.DeepEqual(q.LikeArtists, []string{"빅뱅"}) {
+		t.Fatalf("%+v", q)
+	}
+}
+
+func TestFallbackLikeArtist(t *testing.T) {
+	db, ctx := fallbackDB(t), context.Background()
+	for in, want := range map[string][]string{
+		"데이식스 같은 밴드 노래":               {"데이식스"},
+		"성시경 스타일 발라드":                 {"성시경"},
+		"장덕철 노을 vos와 비슷한 노래":          {"장덕철", "노을"},
+		"발라드 추천 장덕철 노을 vos 같은 느낌의 노래": {"장덕철", "노을"},
+	} {
+		if q := ParseFallback(ctx, db, testVocab, in); len(q.Artists) != 0 || !reflect.DeepEqual(q.LikeArtists, want) || len(q.ExcludeArtists) != 0 {
+			t.Errorf("%s: %+v", in, q)
+		}
+	}
+	if q := ParseFallback(ctx, db, testVocab, "아이유 노래 중 이별 같은 거"); !reflect.DeepEqual(q.Artists, []string{"아이유"}) || len(q.LikeArtists) != 0 {
+		t.Errorf("likeness far from the artist keeps the artist: %+v", q)
+	}
+}
+
+func TestFallbackNamedSong(t *testing.T) {
+	db, ctx := fallbackDB(t), context.Background()
+	for in, want := range map[string]SongRef{
+		"빅뱅의 뱅뱅뱅과 비슷한 노래를 추천해줘": {"뱅뱅뱅 (Bang Bang Bang)", "빅뱅"},
+		"임재범 너를 위해처럼 고음 터지는 노래": {"너를 위해", "임재범"},
+	} {
+		if q := ParseFallback(ctx, db, testVocab, in); len(q.Artists) != 0 || !reflect.DeepEqual(q.Songs, []SongRef{want}) {
+			t.Errorf("%s: %+v", in, q)
+		}
+	}
+	if q := ParseFallback(ctx, db, testVocab, "빅뱅 노래 중 거짓말 말고"); len(q.Songs) != 0 {
+		t.Errorf("no likeness, no seed: %+v", q)
+	}
+}
+
+// 운영 DB는 NewJeans·IU처럼 영문 이름만 있거나 IVE(아이브)처럼 괄호 안에만 한글이 있다.
+func TestFallbackKoreanNameOfLatinArtist(t *testing.T) {
+	db, ctx := pkg.NewTestPG(t), context.Background()
+	for i, a := range []string{"NewJeans", "IVE(아이브)(Feat.Saweetie)", "IVE(아이브)", "IU(Feat.SUGA)"} {
+		mustExec(t, db, `insert into song_info (song_name, artist_name, song_number) values ('s',$1,$2)`, a, i+1)
+	}
+	for in, want := range map[string]Query{
+		"뉴진스 느낌 나는 노래": {LikeArtists: []string{"NewJeans"}},
+		"뉴진스랑 비슷한 노래":  {LikeArtists: []string{"NewJeans"}},
+		"뉴진스 노래":       {Artists: []string{"NewJeans"}},
+		"아이브 노래":       {Artists: []string{"IVE(아이브)"}},
+	} {
+		if q := ParseFallback(ctx, db, testVocab, in); !reflect.DeepEqual(q.Artists, want.Artists) || !reflect.DeepEqual(q.LikeArtists, want.LikeArtists) {
+			t.Errorf("%s: %+v", in, q)
+		}
+	}
+	if got := resolveArtists(ctx, db, []string{"뉴진스", "아이브"}); !reflect.DeepEqual(got, []string{"NewJeans", "IVE(아이브)"}) {
+		t.Errorf("gemini names: %v", got)
+	}
+}
+
+// "여자친구랑 헤어진"은 사람이고, "여자친구 노래"·"여자친구랑 비슷한"은 가수 여자친구다.
+func TestFallbackGirlfriendPersonVsGroup(t *testing.T) {
+	db, ctx := pkg.NewTestPG(t), context.Background()
+	mustExec(t, db, `insert into song_info (song_name, artist_name, song_number) values ('시간을 달려서','여자친구',1)`)
+	q := ParseFallback(ctx, db, testVocab, "여자친구랑 헤어진 남자가 부를 노래")
+	if len(q.Artists)+len(q.LikeArtists) != 0 || q.Gender != "male" || !reflect.DeepEqual(q.Tags, []string{"breakup"}) {
+		t.Errorf("person: %+v", q)
+	}
+	if q = ParseFallback(ctx, db, testVocab, "여자친구한테 불러줄 노래"); len(q.Artists)+len(q.LikeArtists) != 0 {
+		t.Errorf("person: %+v", q)
+	}
+	if q = ParseFallback(ctx, db, testVocab, "여자친구 노래"); !reflect.DeepEqual(q.Artists, []string{"여자친구"}) {
+		t.Errorf("group: %+v", q)
+	}
+	if q = ParseFallback(ctx, db, testVocab, "여자친구랑 비슷한 노래"); !reflect.DeepEqual(q.LikeArtists, []string{"여자친구"}) {
+		t.Errorf("group: %+v", q)
 	}
 }

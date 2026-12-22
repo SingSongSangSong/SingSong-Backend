@@ -74,10 +74,28 @@ var (
 	shortKW = map[string]bool{"랩": true, "락": true, "록": true, "썸": true, "mr": true,
 		"남자": true, "남성": true, "여자": true, "여성": true}
 	particles = map[string]bool{"노래": true, "이": true, "가": true, "은": true, "는": true, "을": true, "를": true, "로": true, "의": true}
-	// everyday words that are also artist names ("오늘 너무 우울해" is not the artist 오늘).
-	everyday = []string{"오늘", "지금", "너무", "그냥", "진짜", "정말", "우리", "사랑", "하루", "밤", "날", "비", "봄", "여름", "가을", "겨울"}
+	// everyday words and interjections that are also artist names ("오늘 너무 우울해" is not the artist 오늘, "흠 나 빅뱅" not 흠).
+	everyday = []string{"오늘", "지금", "너무", "그냥", "진짜", "정말", "우리", "사랑", "하루", "밤", "날", "비", "봄", "여름", "가을", "겨울",
+		"흠", "음", "헐", "아", "나", "저", "그", "혹시"}
 	fillSufx = []string{"노래", "추천", "해줘", "해주세요"}
+	// "여자친구랑 헤어진", "여자친구한테 불러줄": a person, not the group 여자친구 (unless a likeness word follows).
+	personWord = regexp.MustCompile(`^(여자친구|남자친구|친구|엄마|아빠)(랑|이랑|하고|한테|에게|와|과)$`)
 )
+
+// artistAlias maps the Korean names people type to the DB names of artists filed only in Latin letters (most liked first).
+// shortcut: hand-kept top ~50 by Melon likes, no spaces in keys; add a name when a fallback search misses one.
+var artistAlias = map[string]string{
+	"아이유": "IU", "지드래곤": "G-DRAGON", "비투비": "BTOB", "뉴진스": "NewJeans", "십센치": "10CM", "엑소": "EXO",
+	"엠씨더맥스": "MC THE MAX", "디피알라이브": "DPR LIVE", "헌트릭스": "HUNTR/X", "보이넥스트도어": "BOYNEXTDOOR",
+	"엔시티드림": "NCT DREAM", "케이윌": "K.Will", "더넛츠": "The Nuts", "애쉬아일랜드": "ASH ISLAND", "큐더블유이알": "QWER",
+	"엔시티127": "NCT 127", "이마세": "imase", "뷔": "V", "올데이프로젝트": "ALLDAY PROJECT", "피프티피프티": "FIFTY FIFTY",
+	"포티": "40", "엔하이픈": "ENHYPEN", "사자보이즈": "Saja Boys", "포맨": "4MEN", "라이즈": "RIIZE", "브이오에스": "V.O.S",
+	"지오디": "god", "키스오브라이프": "KISS OF LIFE", "테이": "tei", "투애니원": "2NE1", "웨이브투어스": "wave to earth",
+	"플레이브": "PLAVE", "지올팍": "Zior Park", "에이오에이": "AOA", "투피엠": "2PM", "베이비몬스터": "BABYMONSTER",
+	"플라이투더스카이": "Fly To The Sky", "더네임": "The Name", "에이트": "8Eight", "제이홉": "j-hope", "트레저": "TREASURE",
+	"비원에이포": "B1A4", "슈퍼엠": "SuperM", "에이치오티": "H.O.T", "엔시티위시": "NCT WISH", "엑시드": "EXID",
+	"트와이스": "TWICE", "세븐틴": "SEVENTEEN", "에스파": "aespa", "아이브": "IVE", "르세라핌": "LE SSERAFIM",
+}
 
 func kwMatch(tok, w string) bool {
 	tok, w = strings.ToLower(tok), strings.ToLower(w)
@@ -124,35 +142,52 @@ func ParseFallback(ctx context.Context, db *sql.DB, v Vocab, text string) Query 
 			bare = append(bare, tok)
 		}
 	}
+	var toks []string // pg_trgm is blind to Hangul under the C ctype: each token (and token minus a particle) is tried exactly
+	for _, t := range bare {
+		ts := []string{t}
+		if r := []rune(t); len(r) > 2 && strings.ContainsRune("의이가을를과와은는도랑", r[len(r)-1]) {
+			ts = append(ts, string(r[:len(r)-1]))
+		}
+		for _, t := range ts {
+			if !slices.Contains(everyday, t) && !likeness.MatchString(t) && !negation.MatchString(t) { // "스타일" is an artist too
+				toks = append(toks, t)
+			}
+		}
+	}
 	artist, exact := "", false
 	if db != nil { // artists come only from non-keyword words: "신나는" is a mood, not the artist 신나
 		if name, ex, ok := lookupArtist(ctx, db, strings.Join(bare, " ")); ok {
 			artist, exact = name, ex
 			q.Artists = []string{name}
-		}
-		if artist == "" { // pg_trgm is blind to Hangul under the C ctype: try each token (and token minus a particle) exactly
-			var toks []string
-			for _, t := range bare {
-				ts := []string{t}
-				if r := []rune(t); len(r) > 2 && strings.ContainsRune("의이가을를과와은는도", r[len(r)-1]) {
-					ts = append(ts, string(r[:len(r)-1]))
-				}
-				for _, t := range ts {
-					if !slices.Contains(everyday, t) {
-						toks = append(toks, t)
-					}
-				}
-			}
-			if name, ok := exactArtist(ctx, db, toks); ok {
-				artist, exact = name, true
-				q.Artists = []string{name}
-			}
+		} else if names := exactArtists(ctx, db, toks); len(names) > 0 {
+			artist, exact = names[0], true
+			q.Artists = names[:1]
 		}
 	}
-	if artist != "" && negatedArtist(strings.ToLower(rest), strings.ToLower(artist)) {
+	low, lowArtist := strings.ToLower(rest), strings.ToLower(artist)
+	if artist != "" && !likeness.MatchString(rest) && slices.ContainsFunc(strings.Fields(low), func(t string) bool {
+		return strings.HasPrefix(t, lowArtist) && personWord.MatchString(t)
+	}) {
+		artist, exact, q.Artists = "", false, nil
+	}
+	switch {
+	case artist == "":
+	case negatedArtist(low, lowArtist):
 		q.Artists, q.ExcludeArtists = nil, []string{artist}
 		if likeness.MatchString(rest) {
 			q.LikeArtists = []string{artist}
+		}
+	case !likeness.MatchString(rest):
+	default: // artist was found, so db is set
+		if song := namedSong(ctx, db, artist, strings.ReplaceAll(strings.ToLower(strings.Join(plain, " ")), lowArtist, " ")); song != "" {
+			q.Artists, q.Songs = nil, []SongRef{{song, artist}} // "빅뱅의 뱅뱅뱅과 비슷한": the song is the reference, never recommended back
+		} else if followedBy(low, lowArtist, likeness, 3) { // "성시경 스타일", "장덕철 노을 vos와 비슷한": like them, not only their songs
+			q.Artists, q.LikeArtists = nil, []string{artist}
+			for _, n := range exactArtists(ctx, db, toks) {
+				if len(q.LikeArtists) < 3 && !slices.Contains(q.LikeArtists, n) {
+					q.LikeArtists = append(q.LikeArtists, n)
+				}
+			}
 		}
 	}
 	for _, k := range keywords {
@@ -180,30 +215,56 @@ func lookupArtist(ctx context.Context, db *sql.DB, name string) (artist string, 
 	return artist, exact, err == nil
 }
 
-// exactArtist returns the DB artist matching the first of toks (case-insensitive, exact).
-func exactArtist(ctx context.Context, db *sql.DB, toks []string) (string, bool) {
-	lower := make([]string, len(toks))
-	for i, t := range toks {
-		lower[i] = strings.ToLower(t)
-	}
-	rows, err := db.QueryContext(ctx, `select distinct artist_name from song_info where deleted_at is null and lower(artist_name) = any($1)`, lower)
+// namedSong returns the artist's song whose title appears in text, the longest when several do; "" when none.
+func namedSong(ctx context.Context, db *sql.DB, artist, text string) string {
+	rows, err := db.QueryContext(ctx, `select distinct song_name from song_info where artist_name = $1 and deleted_at is null`, artist)
 	if err != nil {
-		return "", false
+		return ""
+	}
+	defer rows.Close()
+	t, best, bestLen := squash(text), "", 1 // one-letter titles match by accident
+	for rows.Next() {
+		var n string
+		if rows.Scan(&n) == nil {
+			if k := squash(n); len([]rune(k)) > bestLen && strings.Contains(t, k) {
+				best, bestLen = n, len([]rune(k))
+			}
+		}
+	}
+	return best
+}
+
+// exactArtists returns the DB artists matching toks (case-insensitive, exact), in token order. A token also matches
+// through artistAlias ("뉴진스" → NewJeans) and the Korean in parentheses ("아이브" → IVE(아이브), the shortest such name).
+func exactArtists(ctx context.Context, db *sql.DB, toks []string) []string {
+	var keys []string
+	for _, t := range toks {
+		keys = append(keys, strings.ToLower(t))
+		if a, ok := artistAlias[t]; ok {
+			keys = append(keys, strings.ToLower(a))
+		}
+	}
+	rows, err := db.QueryContext(ctx, `select artist_name, k from (
+			select artist_name, unnest(array[lower(artist_name), substring(artist_name from '\(([가-힣]+)\)')]) k from song_info where deleted_at is null
+		) a where k = any($1) group by 1, 2 order by length(artist_name) desc`, keys)
+	if err != nil {
+		return nil
 	}
 	defer rows.Close()
 	found := map[string]string{}
 	for rows.Next() {
-		var n string
-		if rows.Scan(&n) == nil {
-			found[strings.ToLower(n)] = n
+		var n, k string
+		if rows.Scan(&n, &k) == nil {
+			found[k] = n // longest first, so the shortest name wins
 		}
 	}
-	for _, l := range lower {
-		if n, ok := found[l]; ok {
-			return n, true
+	var out []string
+	for _, k := range keys {
+		if n, ok := found[k]; ok && !slices.Contains(out, n) {
+			out = append(out, n)
 		}
 	}
-	return "", false
+	return out
 }
 
 // resolveArtists maps Gemini's artist names to DB names and drops the ones the DB does not know. db may be nil.
@@ -219,6 +280,11 @@ func resolveArtists(ctx context.Context, db *sql.DB, names []string) []string {
 				and exists (select 1 from unnest(string_to_array(lower(artist_name), '/')) p where trim(p) = lower($1))
 				order by coalesce(tj_score,0) + popularity desc limit 1`, n).Scan(&name) == nil
 		}
+		if !ok && n != "" {
+			if found := exactArtists(ctx, db, []string{n}); len(found) > 0 { // "뉴진스" → NewJeans, "아이브" → IVE(아이브)
+				name, ok = found[0], true
+			}
+		}
 		if ok && !slices.Contains(out, name) {
 			out = append(out, name)
 		}
@@ -228,14 +294,17 @@ func resolveArtists(ctx context.Context, db *sql.DB, names []string) []string {
 
 // negatedArtist: a negation must sit in the two words after some mention of the name ("빅뱅은 아닌", "빅뱅 말고"), so
 // "아이유 노래 중 이별 말고" keeps 아이유. A name matched by trigram is not in the text; then any negation counts.
-func negatedArtist(low, artist string) bool {
+func negatedArtist(low, artist string) bool { return followedBy(low, artist, negation, 2) }
+
+// followedBy reports whether re matches within the n words after some mention of artist (anywhere, if it is not in low).
+func followedBy(low, artist string, re *regexp.Regexp, n int) bool {
 	if !strings.Contains(low, artist) {
-		return negation.MatchString(low)
+		return re.MatchString(low)
 	}
 	parts := strings.Split(low, artist)
 	for _, after := range parts[1:] {
 		next := strings.Fields(after)
-		if negation.MatchString(strings.Join(next[:min(len(next), 2)], " ")) {
+		if re.MatchString(strings.Join(next[:min(len(next), n)], " ")) {
 			return true
 		}
 	}

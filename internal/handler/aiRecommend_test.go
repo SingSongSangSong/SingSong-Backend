@@ -79,6 +79,28 @@ func TestAiRecommendLogsSearch(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	assert.Equal(t, 1, n)
+	var path string
+	var songs int
+	require.NoError(t, db.QueryRow(`select path, coalesce(array_length(song_ids, 1), 0) from llm_search_log where member_id = $1`, id).Scan(&path, &songs))
+	assert.Equal(t, "fallback", path) // no Gemini in this test
+	assert.Equal(t, 3, songs)
+}
+
+// The server may roll out before the path/song_ids columns exist; the search is still logged.
+func TestAiRecommendLogsSearchWithoutNewColumns(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	_, err := db.Exec(`alter table llm_search_log drop column path, drop column song_ids`)
+	require.NoError(t, err)
+	id := addTestMember(t, db)
+	seedSongs(t, db, 3)
+	code, _ := callAi(t, db, id, `{"userInput":"발라드"}`)
+	require.Equal(t, http.StatusOK, code)
+	var n int
+	for i := 0; i < 20 && n == 0; i++ {
+		time.Sleep(50 * time.Millisecond)
+		require.NoError(t, db.QueryRow(`select count(*) from llm_search_log where member_id = $1`, id).Scan(&n))
+	}
+	assert.Equal(t, 1, n)
 }
 
 func TestAiRecommendNoLimitByDefault(t *testing.T) {
