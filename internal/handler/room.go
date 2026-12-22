@@ -184,7 +184,7 @@ func (s *roomState) freeName(name string) string {
 	out := name
 	for i := 2; taken(out); i++ {
 		tail, letters := fmt.Sprint(i), []rune(name)
-		out = string(letters[:min(len(letters), songRequestNameMax-len(tail))]) + tail
+		out = string(letters[:min(len(letters), webNameMax-len(tail))]) + tail
 	}
 	return out
 }

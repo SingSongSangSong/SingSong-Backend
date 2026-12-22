@@ -50,8 +50,8 @@ func sentryOptions() sentry.ClientOptions {
 		BeforeSend: func(e *sentry.Event, _ *sentry.EventHint) *sentry.Event {
 			if e.Request != nil {
 				delete(e.Request.Headers, "Cf-Connecting-Ip")
-				// 신청곡 웹: 친구가 쓴 검색어와 별명은 남기지 않는다
-				if strings.Contains(e.Request.URL, "/api/r/") {
+				// 코노 방: 친구가 쓴 검색어와 이름은 남기지 않는다
+				if strings.Contains(e.Request.URL, "/api/room/") {
 					e.Request.Data = ""
 				}
 			}
@@ -68,7 +68,10 @@ func SetupRouter(db *sql.DB, rdb *redis.Client, firebaseApp *firebase.App) *gin.
 	//gin.SetMode(gin.ReleaseMode)
 	// gin.Default() 로거는 쿼리스트링을 그대로 찍는다. /konos의 좌표 범위가 IP와 함께 로그에 남지 않게 뺀다.
 	r := gin.New()
-	r.Use(gin.LoggerWithConfig(gin.LoggerConfig{SkipPaths: []string{"/api/v1/konos"}}), gin.Recovery())
+	r.Use(gin.LoggerWithConfig(gin.LoggerConfig{
+		SkipPaths: []string{"/api/v1/konos"},
+		Skip:      func(c *gin.Context) bool { return c.FullPath() == "/api/room/:code/state" && c.Writer.Status() < 500 }, // 2초마다 온다
+	}), gin.Recovery())
 
 	aiDeps := airec.Deps{DB: db, RDB: rdb, Gemini: airec.NewGeminiFromEnv(), Vocab: cachedVocab(db), Now: time.Now}
 
@@ -211,23 +214,20 @@ func SetupRouter(db *sql.DB, rdb *redis.Client, firebaseApp *firebase.App) *gin.
 		keepLists.GET("/:keepListId/recommend", middleware.AuthMiddleware(db), handler.KeepListRecommend(db, aiDeps))
 	}
 
-	songRequests := r.Group("/api/v1/song-requests", middleware.AuthMiddleware(db))
+	rooms := r.Group("/api/v1/rooms", middleware.AuthMiddleware(db))
 	{
-		songRequests.GET("", handler.SongRequestList(db))
-		songRequests.DELETE("", handler.SongRequestClear(db))
-		songRequests.POST("/songs/:songId/done", handler.SongRequestDone(db))
-		songRequests.POST("/:requestId/report", handler.SongRequestReport(db))
-		songRequests.DELETE("/blocks", handler.SongRequestUnblock(db))
-		songRequests.PUT("/link", handler.SongRequestLinkPut(db))
-		songRequests.POST("/link/rotate", handler.SongRequestLinkRotate(db))
+		rooms.POST("", handler.RoomOpen(db, time.Now))
+		rooms.GET("/mine", handler.RoomMine(db, time.Now))
 	}
-	// 친구가 여는 웹. 게이트웨이가 /api만 넘기므로 /api 아래에 둔다. 로그인 없음.
-	requestWeb := r.Group("/api/r/:code")
+	// 코노 방 화면. 게이트웨이가 /api만 넘기므로 /api 아래에 둔다. 로그인 없음.
+	room := r.Group("/api/room/:code")
 	{
-		requestWeb.GET("", handler.SongRequestPage(db))
-		requestWeb.GET("/app", handler.SongRequestStore(db))
-		requestWeb.POST("/songs", handler.SongRequestSongs(db, rdb, time.Now))
-		requestWeb.POST("/requests", handler.SongRequestSend(db, rdb, time.Now, handler.PushSongRequest(db, firebaseApp)))
+		room.GET("", handler.RoomPage(db, rdb, time.Now))
+		room.GET("/app", handler.RoomStore(db))
+		room.GET("/state", handler.RoomStateGet(db, rdb, time.Now))
+		room.POST("/join", handler.RoomJoin(db, rdb, time.Now))
+		room.POST("/act", handler.RoomAct(db, rdb, time.Now))
+		room.POST("/songs", handler.RoomSongs(db, rdb, time.Now))
 	}
 
 	r.GET("/api/v1/explore", middleware.AuthMiddleware(db), handler.Explore(db, aiDeps))
