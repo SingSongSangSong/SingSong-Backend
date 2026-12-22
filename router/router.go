@@ -201,6 +201,12 @@ func SetupRouter(db *sql.DB, rdb *redis.Client, firebaseApp *firebase.App) *gin.
 		songRequests.PUT("/link", handler.SongRequestLinkPut(db))
 		songRequests.POST("/link/rotate", handler.SongRequestLinkRotate(db))
 	}
+	// 친구가 여는 웹. 게이트웨이가 /api만 넘기므로 /api 아래에 둔다. 로그인 없음.
+	requestWeb := r.Group("/api/r/:code")
+	{
+		requestWeb.POST("/songs", handler.SongRequestSongs(db, rdb, time.Now))
+		requestWeb.POST("/requests", handler.SongRequestSend(db, rdb, time.Now, handler.PushSongRequest(db, firebaseApp)))
+	}
 
 	r.GET("/api/v1/explore", middleware.AuthMiddleware(db), handler.Explore(db, aiDeps))
 	r.GET("/api/v1/pick", middleware.AuthMiddleware(db), handler.Pick(db))

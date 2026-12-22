@@ -76,3 +76,7 @@ func CreatePostDeepLink(db *sql.DB, postId int64) (string, error) {
 func CreateHomeDeepLink() string {
 	return conf.NotificationConfigInstance.DeepLinkBase + "home"
 }
+
+func CreateRequestDeepLink() string {
+	return conf.NotificationConfigInstance.DeepLinkBase + "playground/requests"
+}
