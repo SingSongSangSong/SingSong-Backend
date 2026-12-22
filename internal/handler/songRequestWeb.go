@@ -35,7 +35,8 @@ const (
 	requestSongsMax       = 20
 	requestSendsPerMinute = 10 // IP당. 코노 와이파이는 여럿이 IP 하나를 쓴다
 	requestFindsPerMinute = 60
-	requestsPerDay        = 5 // 한 사람이 한 링크에
+	requestsPerDay        = 5  // 한 사람이 한 링크에
+	requestIPSendsPerDay  = 50 // IP 하나가 한 링크에. 쿠키를 버리면 위 제한을 피할 수 있어서 둔다
 	requestsOpenMax       = 200
 	requestPushEvery      = 10 * time.Minute
 
@@ -43,10 +44,20 @@ const (
 	requestRetryText  = "잠시 후 다시 시도해 주세요"
 )
 
-var senderKeyRe = regexp.MustCompile(`^[0-9a-f]{32}$`)
+var (
+	senderKeyRe   = regexp.MustCompile(`^[0-9a-f]{32}$`)
+	requestCodeRe = regexp.MustCompile(`^[0-9A-Za-z]{8}$`)
+)
+
+// webReport skips cancelled requests: a friend closing the page mid-search is not an error.
+func webReport(c *gin.Context, err error) {
+	if c.Request.Context().Err() == nil {
+		pkg.SendToSentryWithStack(c, err)
+	}
+}
 
 func webFail(c *gin.Context, err error) {
-	pkg.SendToSentryWithStack(c, err)
+	webReport(c, err)
 	pkg.BaseResponse(c, http.StatusInternalServerError, requestRetryText, nil)
 }
 
@@ -75,6 +86,9 @@ func requestSender(c *gin.Context) string {
 
 // openRequestLink finds the owner of an open link; ok is false for an unknown, replaced or closed one.
 func openRequestLink(ctx context.Context, db *sql.DB, code string) (memberID int64, displayName string, ok bool, err error) {
+	if !requestCodeRe.MatchString(code) {
+		return 0, "", false, nil
+	}
 	err = db.QueryRowContext(ctx, `select member_id, display_name from song_request_link where code = $1 and is_open`, code).Scan(&memberID, &displayName)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, "", false, nil
@@ -173,7 +187,7 @@ func SongRequestSongs(db *sql.DB, rdb *redis.Client, now func() time.Time) gin.H
 		if !webBody(c, &body) {
 			return
 		}
-		q := strings.TrimSpace(body.Q)
+		q := strings.TrimSpace(strings.ReplaceAll(body.Q, "\x00", "")) // Postgres rejects NUL
 		if utf8.RuneCountInString(q) > requestQueryMax {
 			pkg.BaseResponse(c, http.StatusBadRequest, "검색어가 너무 길어요", nil)
 			return
@@ -250,36 +264,51 @@ func SongRequestSend(db *sql.DB, rdb *redis.Client, now func() time.Time, push f
 			return
 		}
 
-		sender, at := requestSender(c), now().In(konoKST)
-		ipN, ok := kakaoCount(ctx, rdb, "songreq:send:"+clientIP(c)+":"+at.Format("200601021504"), 2*time.Minute)
+		sender, at, ip := requestSender(c), now().In(konoKST), clientIP(c)
+		day := at.Format("20060102")
+		ipN, ok := kakaoCount(ctx, rdb, "songreq:send:"+ip+":"+at.Format("200601021504"), 2*time.Minute)
 		if ok && ipN > requestSendsPerMinute {
 			pkg.BaseResponse(c, http.StatusTooManyRequests, "잠시 후 다시 보내 주세요", nil)
 			return
 		}
-		var dayN int64
+		var ipDayN int64
 		if ok {
-			dayN, ok = kakaoCount(ctx, rdb, fmt.Sprintf("songreq:day:%d:%s:%s", owner, sender, at.Format("20060102")), 48*time.Hour)
+			ipDayN, ok = kakaoCount(ctx, rdb, fmt.Sprintf("songreq:ipday:%d:%s:%s", owner, ip, day), 48*time.Hour)
 		}
 		if !ok { // 셀 수 없으면 받지 않는다
 			pkg.BaseResponse(c, http.StatusServiceUnavailable, requestRetryText, nil)
 			return
 		}
-		if dayN > requestsPerDay {
-			pkg.BaseResponse(c, http.StatusTooManyRequests, "오늘은 5곡까지 보낼 수 있어요", nil)
+		if ipDayN > requestIPSendsPerDay {
+			pkg.BaseResponse(c, http.StatusTooManyRequests, "오늘은 더 보낼 수 없어요", nil)
 			return
 		}
 
 		var open int
-		var blocked bool
+		var blocked, again bool
 		if err := db.QueryRowContext(ctx, `select
 			(select count(*) from song_request where member_id = $1 and done_at is null and created_at > now() - interval '30 days'),
-			exists (select 1 from song_request_block where member_id = $1 and sender_key = $2)`, owner, sender).Scan(&open, &blocked); err != nil {
+			exists (select 1 from song_request_block where member_id = $1 and sender_key = $2),
+			exists (select 1 from song_request where member_id = $1 and sender_key = $2 and song_info_id = $3 and done_at is null)`,
+			owner, sender, body.SongID).Scan(&open, &blocked, &again); err != nil {
 			webFail(c, err)
 			return
 		}
-		if open >= requestsOpenMax {
-			pkg.BaseResponse(c, http.StatusConflict, "신청곡이 꽉 찼어요", nil)
-			return
+		// 응답을 못 받아 같은 곡을 다시 보낸 것은 세지 않는다. 막힌 사람은 똑같이 세어야 막힌 줄 모른다.
+		if !again {
+			if open >= requestsOpenMax {
+				pkg.BaseResponse(c, http.StatusConflict, "신청곡이 꽉 찼어요", nil)
+				return
+			}
+			dayN, ok := kakaoCount(ctx, rdb, fmt.Sprintf("songreq:day:%d:%s:%s", owner, sender, day), 48*time.Hour)
+			if !ok {
+				pkg.BaseResponse(c, http.StatusServiceUnavailable, requestRetryText, nil)
+				return
+			}
+			if dayN > requestsPerDay {
+				pkg.BaseResponse(c, http.StatusTooManyRequests, "오늘은 5곡까지 보낼 수 있어요", nil)
+				return
+			}
 		}
 		if !blocked {
 			var isNew bool // xmax = 0: 고친 줄이 아니라 새 줄
@@ -326,7 +355,7 @@ func SongRequestPage(db *sql.DB) gin.HandlerFunc {
 		code := c.Param("code")
 		_, name, ok, err := openRequestLink(c.Request.Context(), db, code)
 		if err != nil {
-			pkg.SendToSentryWithStack(c, err)
+			webReport(c, err)
 			c.String(http.StatusInternalServerError, requestRetryText)
 			return
 		}
@@ -347,8 +376,10 @@ func SongRequestPage(db *sql.DB) gin.HandlerFunc {
 // SongRequestStore counts a "나도 신청받기" tap and sends the friend to their store.
 func SongRequestStore(db *sql.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if _, err := db.ExecContext(c.Request.Context(), `update song_request_link set store_click_count = store_click_count + 1 where code = $1`, c.Param("code")); err != nil {
-			log.Printf("song request store count: %v", err)
+		if code := c.Param("code"); requestCodeRe.MatchString(code) {
+			if _, err := db.ExecContext(c.Request.Context(), `update song_request_link set store_click_count = store_click_count + 1 where code = $1`, code); err != nil {
+				log.Printf("song request store count: %v", err)
+			}
 		}
 		to, ua := "https://linktr.ee/singsong7", c.Request.UserAgent()
 		if strings.Contains(ua, "iPhone") || strings.Contains(ua, "iPad") {

@@ -24,6 +24,7 @@ input::placeholder { color: #8B93A1; }
 button, .btn { display: flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 16px; border: 0; border-radius: 14px; background: #17191E; color: #F2F4F7; font: inherit; font-weight: 700; text-decoration: none; cursor: pointer; }
 .primary { background: #2BB3E0; color: #06222C; }
 button:disabled { opacity: .5; }
+[tabindex="-1"]:focus { outline: none; }
 :focus-visible { outline: 2px solid #2BB3E0; outline-offset: 2px; }
 ul { list-style: none; padding: 0; }
 li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid #22252C; }
@@ -52,7 +53,7 @@ li button { flex: none; min-height: 44px; }
   </section>
 
   <form id="form" class="stack" hidden>
-    <div class="picked"><b id="song"></b><p id="artist" class="artist"></p></div>
+    <div id="picked" class="picked" tabindex="-1"><b id="song"></b><p id="artist" class="artist"></p></div>
     <input id="nickname" autocomplete="off" maxlength="8" placeholder="별명 (선택)" aria-label="별명 (선택)">
     <p id="error" class="error" aria-live="polite"></p>
     <button id="send" class="primary">이거 불러줘</button>
@@ -61,7 +62,7 @@ li button { flex: none; min-height: 44px; }
   </form>
 
   <section id="done" class="stack" hidden>
-    <p class="picked"><b>{{.Name}}에게 보냈어요!</b></p>
+    <p id="sent" class="picked" tabindex="-1"><b>{{.Name}}에게 보냈어요!</b></p>
     <button id="more" class="primary">한 곡 더</button>
     <a class="btn" href="/api/r/{{.Code}}/app">나도 신청받기</a>
   </section>
@@ -82,12 +83,16 @@ li button { flex: none; min-height: 44px; }
 
   // 응답이 없으면 status 0
   function post(path, body) {
-    return fetch(base + path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})
+    var abort = new AbortController();
+    var giveUp = setTimeout(function () { abort.abort(); }, 10000); // 지하 노래방에서는 응답이 안 올 수 있다
+    return fetch(base + path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body), signal: abort.signal})
       .then(function (res) {
-        return res.json().catch(function () { return {}; }).then(function (json) {
+        return res.json().then(function (json) {
           return {status: res.status, message: json.message, data: json.data};
         });
-      }, function () { return {status: 0}; });
+      })
+      .catch(function () { return {status: 0}; })
+      .then(function (r) { clearTimeout(giveUp); return r; });
   }
 
   function show(id, focus) {
@@ -143,8 +148,17 @@ li button { flex: none; min-height: 44px; }
     $('artist').textContent = song.singerName;
     $('error').textContent = '';
     $('send').textContent = '이거 불러줘';
-    show('form');
+    history.pushState({form: true}, ''); // 폰의 뒤로 가기는 화면을 닫지 말고 목록으로
+    show('form', 'picked');
   }
+
+  function toPick() {
+    var again = !$('done').hidden;
+    if (again) { $('q').value = ''; load(); }
+    show('pick', again ? 'title' : '');
+  }
+  // 고를 때 쌓은 기록을 되돌리며 목록으로 간다
+  function back() { if (history.state && history.state.form) { history.back(); } else { toPick(); } }
 
   function fail(message) {
     $('error').textContent = message;
@@ -153,8 +167,12 @@ li button { flex: none; min-height: 44px; }
 
   $('q').oninput = function () { clearTimeout(timer); timer = setTimeout(load, 300); };
   $('reload').onclick = load;
-  $('back').onclick = function () { show('pick'); };
-  $('more').onclick = function () { $('q').value = ''; load(); show('pick', 'title'); };
+  $('q').onkeydown = function (e) { if (e.key === 'Enter' && !e.isComposing) { $('q').blur(); } }; // 키보드를 내려 결과를 보인다
+  $('back').onclick = $('more').onclick = back;
+  window.onpopstate = function (e) {
+    if (!$('closed').hidden) { return; }
+    if (e.state && e.state.form && picked) { show('form', 'picked'); } else { toPick(); }
+  };
   $('form').onsubmit = function (e) {
     e.preventDefault();
     if (sending) { return; }
@@ -164,14 +182,16 @@ li button { flex: none; min-height: 44px; }
     sending = true;
     $('send').disabled = $('back').disabled = true;
     $('error').textContent = '';
+    $('send').textContent = '보내는 중이에요';
     post('/requests', {songId: picked.songId, nickname: nickname}).then(function (r) {
       sending = false;
       $('send').disabled = $('back').disabled = false;
-      if (r.status === 200) { show('done', 'more'); }
+      if (r.status === 200) { show('done', 'sent'); }
       else if (r.status === 404) { show('closed', 'closedTitle'); }
       else { fail(r.message || retryText); }
     });
   };
+  history.replaceState(null, ''); // 새로고침하면 목록부터
   load();
 })();
 </script>

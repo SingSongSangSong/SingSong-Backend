@@ -1,8 +1,10 @@
 package handler
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +15,7 @@ import (
 
 	"SingSong-Server/internal/pkg"
 
+	"github.com/getsentry/sentry-go"
 	"github.com/gin-gonic/gin"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
@@ -393,4 +396,68 @@ func TestSongRequestStore(t *testing.T) {
 	}
 	assert.Equal(t, 1, countRows(t, e.db, "song_request_link where store_click_count = 3"))
 	assert.Equal(t, http.StatusFound, e.get("None0001/app", "").Code)
+}
+
+// 한 사람이 쿠키를 버려 가며 남의 링크를 200개로 채우지 못한다.
+func TestSongRequestDailyPerIP(t *testing.T) {
+	e := newRequestWeb(t, pkg.NewTestRedis(t))
+	song := insSong(t, e.db)
+	for i := 0; i < 50; i++ {
+		e.now = e.now.Add(10 * time.Second)
+		code, msg := e.send("Open0001", song, "", fmt.Sprintf("%032x", i), "6.6.6.6")
+		require.Equal(t, 200, code, "%d %s", i, msg)
+	}
+	e.now = e.now.Add(time.Minute)
+	code, _ := e.send("Open0001", song, "", senderA, "6.6.6.6")
+	assert.Equal(t, http.StatusTooManyRequests, code)
+	code, _ = e.send("Open0001", song, "", senderA, "7.7.7.7")
+	assert.Equal(t, 200, code, "a real friend still gets in")
+}
+
+// 하루 5곡은 보낸 횟수가 아니라 곡 수다: 응답을 못 받아 다시 보낸 것은 세지 않는다.
+func TestSongRequestResendIsFree(t *testing.T) {
+	e := newRequestWeb(t, pkg.NewTestRedis(t))
+	for i := 0; i < 5; i++ {
+		song := addNamedSong(t, e.db, fmt.Sprintf("곡%d", i), "가수", i, 0)
+		for _, ip := range []string{"1.1.1.1", "2.2.2.2"} {
+			code, msg := e.send("Open0001", song, "", senderA, ip)
+			require.Equal(t, 200, code, "%d %s", i, msg)
+		}
+	}
+	code, _ := e.send("Open0001", addNamedSong(t, e.db, "여섯", "가수", 9, 0), "", senderA, "3.3.3.3")
+	assert.Equal(t, http.StatusTooManyRequests, code)
+}
+
+func TestSongRequestControlCharacters(t *testing.T) {
+	e := newRequestWeb(t, pkg.NewTestRedis(t))
+	e.r.GET("/api/r/:code", SongRequestPage(e.db))
+	assert.Equal(t, http.StatusOK, e.post("Open0001/songs", `{"q":"a\u0000b"}`, senderA, "1.1.1.1").Code)
+	for _, code := range []string{"%00", "%ff", "abc"} {
+		assert.Equal(t, http.StatusNotFound, e.get(code, "").Code, code)
+	}
+}
+
+type sentEvents struct{ n int }
+
+func (s *sentEvents) Flush(time.Duration) bool       { return true }
+func (s *sentEvents) Configure(sentry.ClientOptions) {}
+func (s *sentEvents) SendEvent(*sentry.Event)        { s.n++ }
+
+// 검색 도중 화면을 닫으면 요청이 취소된다. 오류가 아니므로 기록하지 않는다.
+func TestWebFailSkipsCancelled(t *testing.T) {
+	sent := &sentEvents{}
+	client, err := sentry.NewClient(sentry.ClientOptions{Dsn: "https://key@example.invalid/1", Transport: sent})
+	require.NoError(t, err)
+	for i, want := range []int{1, 1} {
+		c, rec := pkg.NewTestGinContext("POST", "/", "")
+		c.Set("sentry", sentry.NewHub(client, sentry.NewScope()))
+		if i == 1 {
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+			c.Request = c.Request.WithContext(ctx)
+		}
+		webFail(c, errors.New("boom"))
+		assert.Equal(t, want, sent.n, i)
+		assert.Equal(t, http.StatusInternalServerError, rec.Code)
+	}
 }

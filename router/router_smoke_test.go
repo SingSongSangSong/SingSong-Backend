@@ -115,6 +115,7 @@ var smokeReqs = []smokeReq{
 	{method: "POST", path: "/api/v1/song-requests/songs/1/done", want200: true},
 	{method: "POST", path: "/api/v1/song-requests/1/report"},
 	{method: "DELETE", path: "/api/v1/song-requests/blocks", want200: true},
+	{method: "DELETE", path: "/api/v1/song-requests", want200: true},
 	{needsRows: true, method: "DELETE", path: "/api/v1/posts/1"},
 }
 

@@ -42,14 +42,20 @@ func scanRequestLink(row *sql.Row) (songRequestLink, error) {
 	return l, err
 }
 
-// cleanName drops control and invisible format characters (keeping the emoji joiner), trims, and reports whether at most 8 characters are left.
+// blankLetters look like nothing but are not spaces: Hangul fillers and the braille blank ("투명 닉네임").
+const blankLetters = "\u3164\u115f\u1160\uffa0\u2800"
+
+// cleanName drops control and invisible characters (keeping the emoji joiner), trims, and reports whether at most 8 characters are left.
 func cleanName(s string) (string, bool) {
 	s = strings.TrimSpace(strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) || (unicode.Is(unicode.Cf, r) && r != '‍') {
+		if unicode.IsControl(r) || (unicode.Is(unicode.Cf, r) && r != '\u200d') || strings.ContainsRune(blankLetters, r) {
 			return -1
 		}
 		return r
 	}, s))
+	if strings.Trim(s, "\u200d") == "" {
+		return "", true
+	}
 	if utf8.RuneCountInString(s) > songRequestNameMax {
 		return "", false
 	}
@@ -251,6 +257,17 @@ func SongRequestReport(db *sql.DB) gin.HandlerFunc {
 func SongRequestUnblock(db *sql.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if _, err := db.ExecContext(c.Request.Context(), `delete from song_request_block where member_id = $1`, c.GetInt64("memberId")); err != nil {
+			keepListFail(c, err)
+			return
+		}
+		pkg.BaseResponse(c, http.StatusOK, "success", nil)
+	}
+}
+
+// SongRequestClear empties my list at once, for when someone floods the link.
+func SongRequestClear(db *sql.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if _, err := db.ExecContext(c.Request.Context(), `update song_request set done_at = now() where member_id = $1 and done_at is null`, c.GetInt64("memberId")); err != nil {
 			keepListFail(c, err)
 			return
 		}

@@ -47,8 +47,11 @@ func TestCleanName(t *testing.T) {
 		{"   ", "", true},
 		{"가나다라마바사아", "가나다라마바사아", true},
 		{"가나다라마바사아자", "", false},
-		{"a‮b\n", "ab", true},
+		{"a\u202eb\n", "ab", true},
 		{"👨‍👩‍👧", "👨‍👩‍👧", true},
+		{"\u3164\u3164", "", true}, // 투명 닉네임
+		{"\u200d", "", true},
+		{"\u2800\uffa0\u115f\u1160", "", true},
 	} {
 		got, ok := cleanName(tc.in)
 		assert.Equal(t, tc.ok, ok, "%q", tc.in)
@@ -283,4 +286,19 @@ func TestSongRequestBadID(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, code)
 	code, _ = callPath(t, SongRequestReport(db), 1, gin.Params{{Key: "requestId", Value: "x"}})
 	assert.Equal(t, http.StatusBadRequest, code)
+}
+
+func TestSongRequestClear(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	me, other := insMember(t, db, "m@t.com", "KAKAO", "선우"), insMember(t, db, "o@t.com", "KAKAO", "지은")
+	addRequestLink(t, db, me, "MyCode01", "선우")
+	addRequestLink(t, db, other, "Other001", "지은")
+	a, b := addNamedSong(t, db, "A", "가수", 1, 0), addNamedSong(t, db, "B", "가수", 2, 0)
+	addRequestRow(t, db, me, a, "민수", "s1", 1)
+	addRequestRow(t, db, me, b, "지은", "s2", 1)
+	addRequestRow(t, db, other, a, "민수", "s1", 1)
+	code, body := callPath(t, SongRequestClear(db), me, nil)
+	require.Equal(t, http.StatusOK, code, body)
+	assert.Empty(t, requestList(t, db, me))
+	assert.Equal(t, []string{"A: 민수"}, requestList(t, db, other))
 }

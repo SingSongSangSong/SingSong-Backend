@@ -35,7 +35,7 @@
 
 | 파일 | 맡는 일 |
 |---|---|
-| `src/types/songRequest.ts`, `src/api/songRequest-api.ts` | 응답 모양과 API 여섯 개 |
+| `src/types/songRequest.ts`, `src/api/songRequest-api.ts` | 응답 모양과 API 일곱 개 |
 | `src/utils/songRequest.ts` | 신청한 사람 글, 신청 수, 공유 글 |
 | `src/components/module/SongRequestCard.tsx` | 놀이터 카드 |
 | `src/components/module/QrCode.tsx` | QR 그림 |
@@ -62,6 +62,7 @@ rotateSongRequestLink(): Promise<SongRequestLink>           // POST v1/song-requ
 doneSongRequest(songId: number): Promise<void>              // POST v1/song-requests/songs/{songId}/done
 reportSongRequest(requestId: number): Promise<void>         // POST v1/song-requests/{requestId}/report
 clearSongRequestBlocks(): Promise<void>                     // DELETE v1/song-requests/blocks
+clearSongRequests(): Promise<void>                          // DELETE v1/song-requests
 
 requesterText(requests: SongRequestItem[]): string
 requestCount(songs: RequestedSong[]): number                // 신청 수 합계(곡 수가 아님)
@@ -116,7 +117,7 @@ defaultRequestName(nickname?: string): string
 - [ ] **Step 1: 실패하는 테스트**
   - `QrCode`: `viewBox`가 `0 0 n+8 n+8`(n은 `getModuleCount()`), 검은 칸 수가 `isDark` 합계와 같다. 값이 바뀌면 그림이 바뀐다.
   - QR 시트: 이름과 QR이 보이고 `이미지로 공유하기`는 `captureRef` → `Share.open({url})`. 공유 창을 닫은 것은 오류로 보이지 않는다(`MyCardScreen`과 같은 정규식).
-  - 설정: 이름 저장, `신청 받기` 스위치 → `putSongRequestLink({isOpen})`(실패하면 스위치가 되돌아감), `새 링크 만들기`는 `옛 링크는 바로 닫혀요. 새로 만들까요?`를 확인한 뒤에만 `rotateSongRequestLink`, `막은 사람 모두 풀기` → `clearSongRequestBlocks`.
+  - 설정: 이름 저장, `신청 받기` 스위치 → `putSongRequestLink({isOpen})`(실패하면 스위치가 되돌아감), `새 링크 만들기`는 `옛 링크는 바로 닫혀요. 새로 만들까요?`를 확인한 뒤에만 `rotateSongRequestLink`, `받은 신청 모두 지우기`는 확인한 뒤에만 `clearSongRequests`, `막은 사람 모두 풀기` → `clearSongRequestBlocks`.
 - [ ] **Step 2:** Run `npx jest qrCode songRequestScreen` → FAIL
 - [ ] **Step 3:** `npm install qrcode-generator@2.0.4` 뒤 구현한다.
 - [ ] **Step 4:** Run `npx jest && npx tsc --noEmit` → PASS
