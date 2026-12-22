@@ -338,3 +338,59 @@ func TestSongRequestBadInput(t *testing.T) {
 	}
 	assert.Zero(t, countRows(t, e.db, "song_request"))
 }
+
+func (e *requestWeb) get(path, userAgent string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest("GET", "/api/r/"+path, nil)
+	req.Header.Set("User-Agent", userAgent)
+	rec := httptest.NewRecorder()
+	e.r.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestSongRequestPage(t *testing.T) {
+	e := newRequestWeb(t, deadRedis(t))
+	e.r.GET("/api/r/:code", SongRequestPage(e.db))
+	rec := e.get("Open0001", "")
+	body := rec.Body.String()
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "text/html; charset=utf-8", rec.Header().Get("Content-Type"))
+	assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
+	require.Len(t, rec.Result().Cookies(), 1)
+	assert.Equal(t, "rq_sender", rec.Result().Cookies()[0].Name)
+	assert.Contains(t, body, "<title>선우에게 노래 신청하기</title>")
+	assert.Contains(t, body, `<meta property="og:title" content="선우에게 노래 신청하기">`)
+	assert.Contains(t, body, `<meta property="og:description" content="설치 없이 한 곡 골라 주세요">`)
+	assert.Contains(t, body, `<meta name="robots" content="noindex">`)
+	assert.Equal(t, 1, countRows(t, e.db, "song_request_link where view_count = 0"), "opening the page alone is not a view")
+
+	_, err := e.db.Exec(`update song_request_link set display_name = '<b>x</b>'`)
+	require.NoError(t, err)
+	assert.NotContains(t, e.get("Open0001", "").Body.String(), "<b>x</b>")
+
+	_, err = e.db.Exec(`update song_request_link set display_name = '선우', is_open = false`)
+	require.NoError(t, err)
+	for _, code := range []string{"Open0001", "None0001"} {
+		rec = e.get(code, "")
+		assert.Equal(t, http.StatusNotFound, rec.Code)
+		assert.Contains(t, rec.Header().Get("Content-Type"), "text/html")
+		assert.Contains(t, rec.Body.String(), "지금은 신청을 받지 않아요")
+		assert.Contains(t, rec.Body.String(), "/api/r/"+code+"/app")
+		assert.NotContains(t, rec.Body.String(), "선우")
+	}
+}
+
+func TestSongRequestStore(t *testing.T) {
+	e := newRequestWeb(t, deadRedis(t))
+	e.r.GET("/api/r/:code/app", SongRequestStore(e.db))
+	for ua, want := range map[string]string{
+		"Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) KAKAOTALK": "https://apps.apple.com/app/id6847138552",
+		"Mozilla/5.0 (Linux; Android 16; SM-S931N) Instagram":              "https://play.google.com/store/apps/details?id=com.singsongsangsong_frontend",
+		"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)":                  "https://linktr.ee/singsong7",
+	} {
+		rec := e.get("Open0001/app", ua)
+		assert.Equal(t, http.StatusFound, rec.Code)
+		assert.Equal(t, want, rec.Header().Get("Location"))
+	}
+	assert.Equal(t, 1, countRows(t, e.db, "song_request_link where store_click_count = 3"))
+	assert.Equal(t, http.StatusFound, e.get("None0001/app", "").Code)
+}

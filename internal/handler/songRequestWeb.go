@@ -4,10 +4,12 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
+	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html/template"
 	"log"
 	"net/http"
 	"regexp"
@@ -310,5 +312,50 @@ func PushSongRequest(db *sql.DB, app *firebase.App) func(int64, string) {
 			ReceiverMemberIds: []int64{memberID},
 			ScreenType:        RequestScreen,
 		})
+	}
+}
+
+//go:embed web/song_request.html
+var songRequestHTML string
+
+var songRequestPage = template.Must(template.New("song_request").Parse(songRequestHTML))
+
+// SongRequestPage is the page a friend opens. An unknown, replaced or closed link gets the same "not taking requests" page.
+func SongRequestPage(db *sql.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		code := c.Param("code")
+		_, name, ok, err := openRequestLink(c.Request.Context(), db, code)
+		if err != nil {
+			pkg.SendToSentryWithStack(c, err)
+			c.String(http.StatusInternalServerError, requestRetryText)
+			return
+		}
+		status := http.StatusNotFound
+		if ok {
+			status = http.StatusOK
+			requestSender(c)
+		}
+		c.Header("Cache-Control", "no-store")
+		c.Header("Content-Type", "text/html; charset=utf-8")
+		c.Status(status)
+		if err := songRequestPage.Execute(c.Writer, gin.H{"Open": ok, "Name": name, "Code": code}); err != nil {
+			log.Printf("song request page: %v", err)
+		}
+	}
+}
+
+// SongRequestStore counts a "나도 신청받기" tap and sends the friend to their store.
+func SongRequestStore(db *sql.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if _, err := db.ExecContext(c.Request.Context(), `update song_request_link set store_click_count = store_click_count + 1 where code = $1`, c.Param("code")); err != nil {
+			log.Printf("song request store count: %v", err)
+		}
+		to, ua := "https://linktr.ee/singsong7", c.Request.UserAgent()
+		if strings.Contains(ua, "iPhone") || strings.Contains(ua, "iPad") {
+			to = "https://apps.apple.com/app/id6847138552"
+		} else if strings.Contains(ua, "Android") {
+			to = "https://play.google.com/store/apps/details?id=com.singsongsangsong_frontend"
+		}
+		c.Redirect(http.StatusFound, to)
 	}
 }
