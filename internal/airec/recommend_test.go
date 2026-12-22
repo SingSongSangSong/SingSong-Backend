@@ -852,3 +852,42 @@ func TestRecommendTagsPopTagKeepsPop(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, res.Songs, 20)
 }
+
+// song_info keeps the same song as several rows (normal, MR, live, re-listed); none of them may come back as "similar".
+func TestRecommendSeedDuplicateRowsNotReturned(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	a := addSong(t, db, tsong{name: "뱅뱅뱅 (Bang Bang Bang)", artist: "빅뱅", genre: "댄스", gender: "남성", likes: 174585})
+	b := addSong(t, db, tsong{name: "뱅뱅뱅 (Bang Bang Bang)", artist: "빅뱅", genre: "댄스", gender: "남성", likes: 174596})
+	near := addSong(t, db, tsong{name: "IDOL", artist: "방탄소년단", genre: "댄스", gender: "남성", likes: 267166})
+	addEmb(t, db, a, axisVec(0, 1, 0))
+	addEmb(t, db, b, axisVec(0, 1, 0))
+	addEmb(t, db, near, axisVec(0, 1, 0.2))
+	g, stop := fakeGemini(`{"songs":[{"title":"뱅뱅뱅","artist":"빅뱅"}]}`, 0)
+	defer stop()
+	res, err := Recommend(context.Background(), deps(db, g), User{}, "빅뱅의 뱅뱅뱅과 비슷한 노래")
+	if err != nil || len(res.Songs) == 0 || slices.Contains(titlesOf(res), "뱅뱅뱅 (Bang Bang Bang)") {
+		t.Fatalf("err=%v %v", err, titlesOf(res))
+	}
+}
+
+// Among equally matching rows the seed is the one with the most Melon likes, so its neighbours come from the real song.
+func TestRecommendSeedPrefersMostLikedRow(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	addSong(t, db, tsong{name: "뱅뱅뱅", artist: "빅뱅", genre: "댄스", gender: "남성", likes: 10}) // no embedding
+	main := addSong(t, db, tsong{name: "뱅뱅뱅", artist: "빅뱅", genre: "댄스", gender: "남성", likes: 174596})
+	near := addSong(t, db, tsong{name: "IDOL", artist: "방탄소년단", genre: "댄스", gender: "남성", likes: 267166})
+	addEmb(t, db, main, axisVec(0, 1, 0))
+	addEmb(t, db, near, axisVec(0, 1, 0.2))
+	g, stop := fakeGemini(`{"songs":[{"title":"뱅뱅뱅","artist":"빅뱅"}]}`, 0)
+	defer stop()
+	res, err := Recommend(context.Background(), deps(db, g), User{}, "빅뱅의 뱅뱅뱅과 비슷한 노래")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range res.Songs {
+		if s.Title == "IDOL" && len(s.Reasons) > 0 && s.Reasons[0] == "뱅뱅뱅과 비슷" {
+			return
+		}
+	}
+	t.Fatalf("IDOL not seeded from the liked row: %+v", res.Songs)
+}
