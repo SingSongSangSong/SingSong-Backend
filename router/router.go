@@ -196,6 +196,12 @@ func SetupRouter(db *sql.DB, rdb *redis.Client, firebaseApp *firebase.App) *gin.
 		keepLists.GET("/:keepListId/recommend", middleware.AuthMiddleware(db), handler.KeepListRecommend(db, aiDeps))
 	}
 
+	songRequests := r.Group("/api/v1/song-requests", middleware.AuthMiddleware(db))
+	{
+		songRequests.PUT("/link", handler.SongRequestLinkPut(db))
+		songRequests.POST("/link/rotate", handler.SongRequestLinkRotate(db))
+	}
+
 	r.GET("/api/v1/explore", middleware.AuthMiddleware(db), handler.Explore(db, aiDeps))
 	r.GET("/api/v1/pick", middleware.AuthMiddleware(db), handler.Pick(db))
 
