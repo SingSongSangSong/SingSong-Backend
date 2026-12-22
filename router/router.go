@@ -198,6 +198,10 @@ func SetupRouter(db *sql.DB, rdb *redis.Client, firebaseApp *firebase.App) *gin.
 
 	songRequests := r.Group("/api/v1/song-requests", middleware.AuthMiddleware(db))
 	{
+		songRequests.GET("", handler.SongRequestList(db))
+		songRequests.POST("/songs/:songId/done", handler.SongRequestDone(db))
+		songRequests.POST("/:requestId/report", handler.SongRequestReport(db))
+		songRequests.DELETE("/blocks", handler.SongRequestUnblock(db))
 		songRequests.PUT("/link", handler.SongRequestLinkPut(db))
 		songRequests.POST("/link/rotate", handler.SongRequestLinkRotate(db))
 	}

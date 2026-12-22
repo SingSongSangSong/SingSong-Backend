@@ -109,6 +109,12 @@ var smokeReqs = []smokeReq{
 	{method: "PATCH", path: "/api/v1/member/nickname", body: `{"nickname":"newnick"}`},
 	{method: "POST", path: "/api/v1/blacklist", body: `{"memberId":2}`},
 	{method: "GET", path: "/api/v1/blacklist", list: true},
+	{method: "GET", path: "/api/v1/song-requests", want200: true, list: true},
+	{method: "PUT", path: "/api/v1/song-requests/link", body: `{"displayName":"나"}`, want200: true},
+	{method: "POST", path: "/api/v1/song-requests/link/rotate", want200: true},
+	{method: "POST", path: "/api/v1/song-requests/songs/1/done", want200: true},
+	{method: "POST", path: "/api/v1/song-requests/1/report"},
+	{method: "DELETE", path: "/api/v1/song-requests/blocks", want200: true},
 	{needsRows: true, method: "DELETE", path: "/api/v1/posts/1"},
 }
 

@@ -1,12 +1,16 @@
 package handler
 
 import (
+	"context"
 	"crypto/rand"
 	"database/sql"
 	"errors"
 	"math/big"
 	"net/http"
+	"slices"
+	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -118,5 +122,138 @@ func SongRequestLinkRotate(db *sql.DB) gin.HandlerFunc {
 			return
 		}
 		pkg.BaseResponse(c, http.StatusOK, "success", link)
+	}
+}
+
+type songRequestItem struct {
+	RequestID int64     `json:"requestId"`
+	Nickname  string    `json:"nickname"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+type requestedSong struct {
+	SongID     int64             `json:"songId"`
+	SongNumber int               `json:"songNumber"`
+	SongName   string            `json:"songName"`
+	SingerName string            `json:"singerName"`
+	Album      string            `json:"album"`
+	Requests   []songRequestItem `json:"requests"`
+}
+
+// openSongRequests groups the last 30 days' requests by song: most requesters first, then the latest.
+func openSongRequests(ctx context.Context, db *sql.DB, memberID int64) ([]requestedSong, error) {
+	rows, err := db.QueryContext(ctx, `select r.song_request_id, r.nickname, r.created_at, s.song_info_id, s.song_number, s.song_name, s.artist_name, coalesce(s.album, '')
+		from song_request r join song_info s on s.song_info_id = r.song_info_id
+		where r.member_id = $1 and r.done_at is null and r.created_at > now() - interval '30 days'
+		order by r.created_at desc, r.song_request_id desc`, memberID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	songs, at := []requestedSong{}, map[int64]int{}
+	for rows.Next() {
+		var r songRequestItem
+		var s requestedSong
+		if err := rows.Scan(&r.RequestID, &r.Nickname, &r.CreatedAt, &s.SongID, &s.SongNumber, &s.SongName, &s.SingerName, &s.Album); err != nil {
+			return nil, err
+		}
+		i, ok := at[s.SongID]
+		if !ok {
+			i = len(songs)
+			at[s.SongID] = i
+			songs = append(songs, s)
+		}
+		songs[i].Requests = append(songs[i].Requests, r)
+	}
+	slices.SortStableFunc(songs, func(a, b requestedSong) int { return len(b.Requests) - len(a.Requests) })
+	return songs, rows.Err()
+}
+
+// SongRequestList returns my link (null before I make one) and the open requests.
+func SongRequestList(db *sql.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		ctx, me := c.Request.Context(), c.GetInt64("memberId")
+		link, err := scanRequestLink(db.QueryRowContext(ctx, `select code, display_name, is_open from song_request_link where member_id = $1`, me))
+		if errors.Is(err, sql.ErrNoRows) {
+			pkg.BaseResponse(c, http.StatusOK, "success", gin.H{"link": nil, "songs": []requestedSong{}})
+			return
+		}
+		if err != nil {
+			keepListFail(c, err)
+			return
+		}
+		songs, err := openSongRequests(ctx, db, me)
+		if err != nil {
+			keepListFail(c, err)
+			return
+		}
+		pkg.BaseResponse(c, http.StatusOK, "success", gin.H{"link": link, "songs": songs})
+	}
+}
+
+// SongRequestDone takes every open request for one song off my list (sung or deleted).
+func SongRequestDone(db *sql.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		songID, err := strconv.ParseInt(c.Param("songId"), 10, 64)
+		if err != nil {
+			pkg.BaseResponse(c, http.StatusBadRequest, "error - invalid songId", nil)
+			return
+		}
+		if _, err := db.ExecContext(c.Request.Context(), `update song_request set done_at = now()
+			where member_id = $1 and song_info_id = $2 and done_at is null`, c.GetInt64("memberId"), songID); err != nil {
+			keepListFail(c, err)
+			return
+		}
+		pkg.BaseResponse(c, http.StatusOK, "success", nil)
+	}
+}
+
+// SongRequestReport reports one request, blocks the person who sent it, and takes everything they sent me off the list.
+func SongRequestReport(db *sql.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		requestID, err := strconv.ParseInt(c.Param("requestId"), 10, 64)
+		if err != nil {
+			pkg.BaseResponse(c, http.StatusBadRequest, "error - invalid requestId", nil)
+			return
+		}
+		ctx, me := c.Request.Context(), c.GetInt64("memberId")
+		tx, err := db.BeginTx(ctx, nil)
+		if err != nil {
+			keepListFail(c, err)
+			return
+		}
+		defer tx.Rollback()
+		var sender string
+		err = tx.QueryRowContext(ctx, `update song_request set reported_at = coalesce(reported_at, now())
+			where song_request_id = $1 and member_id = $2 returning sender_key`, requestID, me).Scan(&sender)
+		if errors.Is(err, sql.ErrNoRows) {
+			pkg.BaseResponse(c, http.StatusNotFound, "error - no request", nil)
+			return
+		}
+		if err == nil {
+			_, err = tx.ExecContext(ctx, `insert into song_request_block (member_id, sender_key) values ($1, $2) on conflict do nothing`, me, sender)
+		}
+		if err == nil {
+			_, err = tx.ExecContext(ctx, `update song_request set done_at = now() where member_id = $1 and sender_key = $2 and done_at is null`, me, sender)
+		}
+		if err == nil {
+			err = tx.Commit()
+		}
+		if err != nil {
+			keepListFail(c, err)
+			return
+		}
+		pkg.BaseResponse(c, http.StatusOK, "success", nil)
+	}
+}
+
+// SongRequestUnblock lets everyone I blocked send again.
+func SongRequestUnblock(db *sql.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if _, err := db.ExecContext(c.Request.Context(), `delete from song_request_block where member_id = $1`, c.GetInt64("memberId")); err != nil {
+			keepListFail(c, err)
+			return
+		}
+		pkg.BaseResponse(c, http.StatusOK, "success", nil)
 	}
 }

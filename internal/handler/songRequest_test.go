@@ -2,12 +2,16 @@ package handler
 
 import (
 	"database/sql"
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"regexp"
+	"strings"
 	"testing"
 
 	"SingSong-Server/internal/pkg"
 
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -132,4 +136,151 @@ func TestWithdrawDeletesSongRequests(t *testing.T) {
 		assert.Zero(t, countRows(t, db, table+" where member_id = $1", me), table)
 		assert.Equal(t, 1, countRows(t, db, table+" where member_id = $1", other), table)
 	}
+}
+
+// callPath runs h with path params, as memberID.
+func callPath(t *testing.T, h gin.HandlerFunc, memberID int64, params gin.Params) (int, string) {
+	t.Helper()
+	c, rec := pkg.NewTestGinContext("POST", "/", "")
+	c.Set("memberId", memberID)
+	c.Params = params
+	h(c)
+	return rec.Code, rec.Body.String()
+}
+
+func reqID(id int64) gin.Params     { return gin.Params{{Key: "requestId", Value: fmt.Sprint(id)}} }
+func songParam(id int64) gin.Params { return gin.Params{{Key: "songId", Value: fmt.Sprint(id)}} }
+
+// requestList: "곡: 별명 별명" 줄들.
+func requestList(t *testing.T, db *sql.DB, memberID int64) []string {
+	t.Helper()
+	code, body := callPath(t, SongRequestList(db), memberID, nil)
+	require.Equal(t, http.StatusOK, code, body)
+	require.NotContains(t, strings.ToLower(body), "sender")
+	var out struct {
+		Data struct {
+			Songs []struct {
+				SongName string
+				Requests []struct{ Nickname string }
+			}
+		}
+	}
+	require.NoError(t, json.Unmarshal([]byte(body), &out))
+	lines := []string{}
+	for _, s := range out.Data.Songs {
+		line := s.SongName + ":"
+		for _, r := range s.Requests {
+			line += " " + r.Nickname
+		}
+		lines = append(lines, line)
+	}
+	return lines
+}
+
+func TestSongRequestList(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	me := insMember(t, db, "m@t.com", "KAKAO", "선우")
+	guest := insMember(t, db, "g@t.com", "Anonymous", "Anonymous")
+	for _, id := range []int64{me, guest} {
+		code, body := callPath(t, SongRequestList(db), id, nil)
+		assert.Equal(t, http.StatusOK, code)
+		assert.JSONEq(t, `{"message":"success","data":{"link":null,"songs":[]}}`, body)
+	}
+
+	addRequestLink(t, db, me, "MyCode01", "선우")
+	a, b, c := addNamedSong(t, db, "A", "가수", 11, 0), addNamedSong(t, db, "B", "가수", 12, 0), addNamedSong(t, db, "C", "가수", 13, 0)
+	addRequestRow(t, db, me, a, "민수", "s1", 5)
+	addRequestRow(t, db, me, a, "지은", "s2", 4)
+	addRequestRow(t, db, me, b, "민수", "s1", 3)
+	last := addRequestRow(t, db, me, b, "익명", "s3", 2)
+	addRequestRow(t, db, me, c, "민수", "s1", 1)
+	addRequestRow(t, db, me, c, "옛날", "s4", 31)
+	done := addRequestRow(t, db, me, c, "끝남", "s5", 0)
+	_, err := db.Exec(`update song_request set done_at = now() where song_request_id = $1`, done)
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{"B: 익명 민수", "A: 지은 민수", "C: 민수"}, requestList(t, db, me))
+	code, d := callKeep(t, SongRequestList(db), me, "GET", "/", "")
+	require.Equal(t, http.StatusOK, code)
+	assert.Equal(t, map[string]any{"url": songRequestBase + "MyCode01", "displayName": "선우", "isOpen": true}, d["link"])
+	first := d["songs"].([]any)[0].(map[string]any)
+	assert.Equal(t, float64(b), first["songId"])
+	assert.Equal(t, float64(12), first["songNumber"])
+	assert.Equal(t, "가수", first["singerName"])
+	assert.Equal(t, "", first["album"])
+	r := first["requests"].([]any)[0].(map[string]any)
+	assert.Equal(t, float64(last), r["requestId"])
+	assert.NotEmpty(t, r["createdAt"])
+}
+
+func TestSongRequestDone(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	me := insMember(t, db, "m@t.com", "KAKAO", "선우")
+	addRequestLink(t, db, me, "MyCode01", "선우")
+	a, b := addNamedSong(t, db, "A", "가수", 1, 0), addNamedSong(t, db, "B", "가수", 2, 0)
+	addRequestRow(t, db, me, a, "민수", "s1", 1)
+	addRequestRow(t, db, me, a, "지은", "s2", 1)
+	addRequestRow(t, db, me, b, "민수", "s1", 1)
+	for i := 0; i < 2; i++ {
+		code, body := callPath(t, SongRequestDone(db), me, songParam(a))
+		require.Equal(t, http.StatusOK, code, body)
+		assert.Equal(t, []string{"B: 민수"}, requestList(t, db, me))
+	}
+	addRequestRow(t, db, me, a, "민수", "s1", 0) // 뺀 뒤에는 같은 사람이 같은 곡을 다시 보낼 수 있다
+	assert.Equal(t, []string{"A: 민수", "B: 민수"}, requestList(t, db, me))
+}
+
+func TestSongRequestReport(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	me := insMember(t, db, "m@t.com", "KAKAO", "선우")
+	addRequestLink(t, db, me, "MyCode01", "선우")
+	a, b := addNamedSong(t, db, "A", "가수", 1, 0), addNamedSong(t, db, "B", "가수", 2, 0)
+	bad := addRequestRow(t, db, me, a, "민수", "s1", 1)
+	addRequestRow(t, db, me, a, "지은", "s2", 1)
+	addRequestRow(t, db, me, b, "민수", "s1", 1)
+	for i := 0; i < 2; i++ {
+		code, body := callPath(t, SongRequestReport(db), me, reqID(bad))
+		require.Equal(t, http.StatusOK, code, body)
+	}
+	assert.Equal(t, []string{"A: 지은"}, requestList(t, db, me))
+	assert.Equal(t, 1, countRows(t, db, "song_request where reported_at is not null"))
+	assert.Equal(t, 1, countRows(t, db, "song_request where reported_at is not null and song_request_id = $1", bad))
+	assert.Equal(t, 1, countRows(t, db, "song_request_block where member_id = $1 and sender_key = 's1'", me))
+}
+
+func TestSongRequestUnblock(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	me, other := insMember(t, db, "m@t.com", "KAKAO", "선우"), insMember(t, db, "o@t.com", "KAKAO", "지은")
+	addRequestLink(t, db, me, "MyCode01", "선우")
+	addRequestLink(t, db, other, "Other001", "지은")
+	_, err := db.Exec(`insert into song_request_block values ($1, 'a'), ($1, 'b'), ($2, 'a')`, me, other)
+	require.NoError(t, err)
+	code, body := callPath(t, SongRequestUnblock(db), me, nil)
+	require.Equal(t, http.StatusOK, code, body)
+	assert.Zero(t, countRows(t, db, "song_request_block where member_id = $1", me))
+	assert.Equal(t, 1, countRows(t, db, "song_request_block"))
+}
+
+func TestSongRequestOtherMember(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	me, other := insMember(t, db, "m@t.com", "KAKAO", "선우"), insMember(t, db, "o@t.com", "KAKAO", "지은")
+	addRequestLink(t, db, me, "MyCode01", "선우")
+	addRequestLink(t, db, other, "Other001", "지은")
+	a := addNamedSong(t, db, "A", "가수", 1, 0)
+	theirs := addRequestRow(t, db, other, a, "민수", "s1", 1)
+
+	code, _ := callPath(t, SongRequestReport(db), me, reqID(theirs))
+	assert.Equal(t, http.StatusNotFound, code)
+	assert.Zero(t, countRows(t, db, "song_request_block"))
+	code, _ = callPath(t, SongRequestDone(db), me, songParam(a))
+	assert.Equal(t, http.StatusOK, code)
+	assert.Equal(t, []string{"A: 민수"}, requestList(t, db, other))
+}
+
+func TestSongRequestBadID(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	code, _ := callPath(t, SongRequestDone(db), 1, gin.Params{{Key: "songId", Value: "x"}})
+	assert.Equal(t, http.StatusBadRequest, code)
+	code, _ = callPath(t, SongRequestReport(db), 1, gin.Params{{Key: "requestId", Value: "x"}})
+	assert.Equal(t, http.StatusBadRequest, code)
 }
