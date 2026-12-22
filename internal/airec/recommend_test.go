@@ -891,3 +891,78 @@ func TestRecommendSeedPrefersMostLikedRow(t *testing.T) {
 	}
 	t.Fatalf("IDOL not seeded from the liked row: %+v", res.Songs)
 }
+
+// popDance adds 25 Korean and 25 more popular foreign dance songs, so an uncapped answer would be all pop.
+func popDance(t *testing.T, db *sql.DB) {
+	for i := 0; i < 25; i++ {
+		addSong(t, db, tsong{name: fmt.Sprintf("가요%d", i), artist: fmt.Sprintf("가요가수%d", i), genre: "댄스", gender: "남성", likes: 20000, country: "KOR"})
+		addSong(t, db, tsong{name: fmt.Sprintf("팝%d", i), artist: fmt.Sprintf("팝가수%d", i), genre: "댄스", gender: "남성", tj: 100, likes: 200000, country: "ENG"})
+	}
+}
+
+func foreignCount(res Result) int {
+	n := 0
+	for _, s := range res.Songs {
+		if Foreign(s.Candidate) {
+			n++
+		}
+	}
+	return n
+}
+
+func TestRecommendGuestGetsNoPopUnlessAsked(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	popDance(t, db)
+	for q, wantPop := range map[string]bool{
+		`{"genres":["댄스"]}`:                         false,
+		`{"genres":["댄스"],"country":"ENG"}`:         true,
+		`{"genres":["댄스"],"tags":["pop"]}`:          true,
+		`{"genres":["댄스"],"like_artists":["팝가수3"]}`: true,
+		`{"genres":["댄스"],"artists":["가요가수3"]}`:     false,
+	} {
+		g, stop := fakeGemini(q, 0)
+		res, err := Recommend(context.Background(), deps(db, g), User{}, "신나는 노래 "+q)
+		stop()
+		require.NoError(t, err)
+		require.NotEmpty(t, res.Songs, q) // a named artist is a hard condition: 가요가수3 has one song
+		assert.Equal(t, wantPop, foreignCount(res) > 0, "%s: %v", q, titlesOf(res))
+	}
+}
+
+func TestRecommendPopFillsOnlyWhenKoreanRunsOut(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	for i := 0; i < 5; i++ {
+		addSong(t, db, tsong{name: fmt.Sprintf("가요%d", i), artist: fmt.Sprintf("가요가수%d", i), genre: "댄스", likes: 20000, country: "KOR"})
+	}
+	for i := 0; i < 25; i++ {
+		addSong(t, db, tsong{name: fmt.Sprintf("팝%d", i), artist: fmt.Sprintf("팝가수%d", i), genre: "댄스", tj: 100, likes: 200000, country: "ENG"})
+	}
+	g, stop := fakeGemini(`{"genres":["댄스"]}`, 0)
+	defer stop()
+	res, err := Recommend(context.Background(), deps(db, g), User{}, "신나는 노래")
+	require.NoError(t, err)
+	require.Len(t, res.Songs, 20)
+	for i, s := range res.Songs {
+		assert.Equal(t, i >= 5, Foreign(s.Candidate), "%d %s", i, s.Title)
+	}
+}
+
+func TestRecommendMemberPopShare(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	popDance(t, db)
+	var keeps []int64
+	for i := 0; i < 10; i++ { // 3 of 10 kept songs are pop: 6 of 20
+		c := "KOR"
+		if i < 3 {
+			c = "ENG"
+		}
+		keeps = append(keeps, addSong(t, db, tsong{name: fmt.Sprintf("담은곡%d", i), artist: "담은가수", genre: "발라드", country: c}))
+	}
+	mid := addMember(t, db, keeps...)
+	g, stop := fakeGemini(`{"genres":["댄스"]}`, 0)
+	defer stop()
+	res, err := Recommend(context.Background(), deps(db, g), User{MemberID: mid}, "신나는 노래")
+	require.NoError(t, err)
+	require.Len(t, res.Songs, 20)
+	assert.Equal(t, 6, foreignCount(res), "%v", titlesOf(res))
+}

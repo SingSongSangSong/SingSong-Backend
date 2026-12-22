@@ -28,8 +28,16 @@ type Candidate struct {
 // KnownMinLikes is the Melon-likes floor for "a song most people know"; raise it if members see too many unfamiliar songs.
 const KnownMinLikes = 10000
 
-// Foreign reports whether c is a pop (ENG) or J-pop (JPN) song.
-func Foreign(c Candidate) bool { return c.Country == "ENG" || c.Country == "JPN" }
+// Foreign reports whether c is a pop (ENG) or J-pop (JPN) song. Genre decides only when the country is missing:
+// Korean versions of K-pop songs are filed as KOR with genre POP or J-POP.
+func Foreign(c Candidate) bool {
+	if c.Country != "" {
+		return c.Country == "ENG" || c.Country == "JPN"
+	}
+	return slices.ContainsFunc(strings.Split(c.Genre, ","), popGenre)
+}
+
+func popGenre(g string) bool { g = strings.TrimSpace(g); return g == "POP" || g == "J-POP" }
 
 // Known reports whether c clears the KnownMinLikes floor.
 func Known(c Candidate) bool { return c.MelonLikes >= KnownMinLikes }

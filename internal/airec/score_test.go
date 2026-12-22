@@ -287,3 +287,11 @@ func TestSelectShufflesWithinPointZeroFive(t *testing.T) {
 	}
 	assert.True(t, firsts["a"] && firsts["b"], "0.04 apart must shuffle")
 }
+
+func TestForeignGenreOnlyWhenCountryMissing(t *testing.T) {
+	assert.True(t, Foreign(Candidate{Genre: "POP, 록/메탈"}))
+	assert.True(t, Foreign(Candidate{Genre: "J-POP"}))
+	assert.False(t, Foreign(Candidate{Genre: "POP", Country: "KOR"})) // Korean versions of K-pop songs are filed as POP
+	assert.False(t, Foreign(Candidate{Genre: "K-POP"}))
+	assert.True(t, Foreign(Candidate{Country: "ENG"}))
+}
