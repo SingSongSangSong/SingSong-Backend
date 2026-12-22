@@ -143,6 +143,13 @@ func Withdraw(db *sql.DB, redis *redis.Client) gin.HandlerFunc {
 			return
 		}
 
+		// 신청곡 링크를 닫는다. 받은 신청과 차단도 함께 지워진다(on delete cascade)
+		if _, err := db.ExecContext(c.Request.Context(), `delete from song_request_link where member_id = $1`, memberId); err != nil {
+			pkg.SendToSentryWithStack(c, err)
+			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
+			return
+		}
+
 		// Delete member
 		_, err := models.Members(qm.Where("member_id = ? AND deleted_at is null", memberId)).
 			UpdateAll(c.Request.Context(), db, models.M{

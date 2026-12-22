@@ -74,9 +74,10 @@ type ScreenType string
 // 허용되는 알림 타입
 const (
 	// 필요한 다른 알림 타입을 추가 가능
-	SongScreen ScreenType = "SONG"
-	PostScreen ScreenType = "POST"
-	HomeScreen ScreenType = "HOME"
+	SongScreen    ScreenType = "SONG"
+	PostScreen    ScreenType = "POST"
+	HomeScreen    ScreenType = "HOME"
+	RequestScreen ScreenType = "REQUEST" // 신청곡 화면
 )
 
 type NotificationMessage struct {
@@ -92,6 +93,8 @@ func SendNotification(db *sql.DB, firebaseApp *firebase.App, notificationMessage
 	var err error
 	if notificationMessage.ScreenType == HomeScreen {
 		deepLink = CreateHomeDeepLink()
+	} else if notificationMessage.ScreenType == RequestScreen {
+		deepLink = CreateRequestDeepLink()
 	} else if notificationMessage.ScreenType == SongScreen {
 		deepLink, err = CreateSongDeepLink(db, notificationMessage.ScreenTypeId)
 		if err != nil {

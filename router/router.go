@@ -16,6 +16,7 @@ import (
 	ginSwagger "github.com/swaggo/gin-swagger"
 	"log"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 )
@@ -40,13 +41,27 @@ func cachedVocab(db *sql.DB) func(context.Context) (airec.Vocab, error) {
 	}
 }
 
-func SetupRouter(db *sql.DB, rdb *redis.Client, firebaseApp *firebase.App) *gin.Engine {
-	if err := sentry.Init(sentry.ClientOptions{
+func sentryOptions() sentry.ClientOptions {
+	return sentry.ClientOptions{
 		Dsn:              conf.SentryConfigInstance.Dsn,
 		EnableTracing:    false, // 무료 플랜이므로 trace 비활성화
 		TracesSampleRate: 1.0,
 		Environment:      conf.Env,
-	}); err != nil {
+		BeforeSend: func(e *sentry.Event, _ *sentry.EventHint) *sentry.Event {
+			if e.Request != nil {
+				delete(e.Request.Headers, "Cf-Connecting-Ip")
+				// 신청곡 웹: 친구가 쓴 검색어와 별명은 남기지 않는다
+				if strings.Contains(e.Request.URL, "/api/r/") {
+					e.Request.Data = ""
+				}
+			}
+			return e
+		},
+	}
+}
+
+func SetupRouter(db *sql.DB, rdb *redis.Client, firebaseApp *firebase.App) *gin.Engine {
+	if err := sentry.Init(sentryOptions()); err != nil {
 		log.Printf("Sentry initialization failed: %v\n", err)
 	}
 
@@ -194,6 +209,25 @@ func SetupRouter(db *sql.DB, rdb *redis.Client, firebaseApp *firebase.App) *gin.
 		keepLists.POST("/:keepListId/songs", middleware.AuthMiddleware(db), handler.AddKeepListSongs(db))
 		keepLists.DELETE("/:keepListId/songs", middleware.AuthMiddleware(db), handler.RemoveKeepListSongs(db))
 		keepLists.GET("/:keepListId/recommend", middleware.AuthMiddleware(db), handler.KeepListRecommend(db, aiDeps))
+	}
+
+	songRequests := r.Group("/api/v1/song-requests", middleware.AuthMiddleware(db))
+	{
+		songRequests.GET("", handler.SongRequestList(db))
+		songRequests.DELETE("", handler.SongRequestClear(db))
+		songRequests.POST("/songs/:songId/done", handler.SongRequestDone(db))
+		songRequests.POST("/:requestId/report", handler.SongRequestReport(db))
+		songRequests.DELETE("/blocks", handler.SongRequestUnblock(db))
+		songRequests.PUT("/link", handler.SongRequestLinkPut(db))
+		songRequests.POST("/link/rotate", handler.SongRequestLinkRotate(db))
+	}
+	// 친구가 여는 웹. 게이트웨이가 /api만 넘기므로 /api 아래에 둔다. 로그인 없음.
+	requestWeb := r.Group("/api/r/:code")
+	{
+		requestWeb.GET("", handler.SongRequestPage(db))
+		requestWeb.GET("/app", handler.SongRequestStore(db))
+		requestWeb.POST("/songs", handler.SongRequestSongs(db, rdb, time.Now))
+		requestWeb.POST("/requests", handler.SongRequestSend(db, rdb, time.Now, handler.PushSongRequest(db, firebaseApp)))
 	}
 
 	r.GET("/api/v1/explore", middleware.AuthMiddleware(db), handler.Explore(db, aiDeps))
