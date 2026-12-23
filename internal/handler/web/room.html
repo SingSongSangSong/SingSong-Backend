@@ -46,7 +46,7 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
 .chip { min-height: 40px; padding: 8px 14px; border-radius: 20px; background: #22252C; font-size: 15px; font-weight: 400; }
 .chip.on { background: #12506A; }
 .big li { padding: 0; border: 0; margin-bottom: 8px; }
-.big button { width: 100%; min-height: 72px; justify-content: flex-start; gap: 16px; text-align: left; font-weight: 400; background: #17191E; }
+.big button { width: 100%; min-height: 72px; padding: 12px 16px; justify-content: flex-start; gap: 16px; text-align: left; font-weight: 400; background: #17191E; }
 .big .no { width: auto; min-width: 104px; font-size: 32px; color: #F2F4F7; }
 .big [aria-pressed="true"] { opacity: .5; }
 .over { position: fixed; inset: 0; z-index: 2; overflow: auto; background: #0E0F12; }
@@ -59,6 +59,7 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
 .ranks li { display: flex; gap: 12px; align-items: baseline; padding: 10px 0; border-bottom: 1px solid #22252C; font-size: 20px; }
 .ranks b { width: 28px; color: #5CC8EC; }
 .ranks span { flex: 1; min-width: 0; }
+.ranks .muted { flex: none; }
 #toast { position: fixed; left: 16px; right: 16px; bottom: calc(96px + env(safe-area-inset-bottom)); z-index: 5; display: flex; justify-content: center; pointer-events: none; }
 #toast span { background: #F2F4F7; color: #0E0F12; border-radius: 12px; padding: 10px 16px; }
 #offline { position: sticky; top: 0; z-index: 4; padding: 8px 16px; background: #5A3A00; text-align: center; font-size: 14px; }

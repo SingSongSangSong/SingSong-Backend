@@ -57,11 +57,11 @@ type roomGame struct {
 	At      time.Time    `json:"at"` // 이 단계가 시작된 때
 	Ready   []int        `json:"ready,omitempty"`
 	DelayMs int          `json:"delayMs,omitempty"`
-	Taps    map[int]int  `json:"taps,omitempty"` // 음수는 부정 출발
+	Taps    map[int]int  `json:"taps"` // 음수는 부정 출발. 빈 채로도 저장해야 다시 읽은 뒤 쓸 수 있다
 	Ranks   []roomRank   `json:"ranks,omitempty"`
 	Target  int          `json:"target,omitempty"`
 	Text    string       `json:"text,omitempty"`
-	Votes   map[int]bool `json:"votes,omitempty"`
+	Votes   map[int]bool `json:"votes"`
 	OK      bool         `json:"ok,omitempty"`
 	Penalty string       `json:"penalty,omitempty"`
 }

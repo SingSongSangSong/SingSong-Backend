@@ -27,7 +27,18 @@ func newTestRoom(t *testing.T, names ...string) *roomState {
 	return s
 }
 
-func do(s *roomState, me int, a roomAct) error { return s.act(me, a, nil, roomNow) }
+// do acts on the room as it comes back from the database, the way every request does.
+func do(s *roomState, me int, a roomAct) error {
+	raw, err := json.Marshal(s)
+	if err != nil {
+		return err
+	}
+	*s = roomState{}
+	if err := json.Unmarshal(raw, s); err != nil {
+		return err
+	}
+	return s.act(me, a, nil, roomNow)
+}
 
 func addTo(s *roomState, me int, songID int64) error {
 	return s.act(me, roomAct{Type: "add"}, &roomSong{SongID: songID, Number: int(songID), Name: fmt.Sprint("곡", songID)}, roomNow)
