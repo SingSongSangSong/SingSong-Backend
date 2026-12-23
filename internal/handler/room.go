@@ -153,7 +153,7 @@ func (s *roomState) inRoom() []int {
 // join seats the cookie's owner and returns their id. The same phone gets its own seat back.
 func (s *roomState) join(key, name string, asHost bool) (int, error) {
 	if asHost {
-		if p := s.person(key); p != nil {
+		if p := s.person(key); p != nil && p.ID != roomHostID {
 			p.Key, p.Out = "", true // 친구로 들어왔던 폰: 옛 자리는 비우고 넣은 곡의 이름만 남긴다
 		}
 		s.People[0].Key = key

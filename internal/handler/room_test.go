@@ -366,3 +366,13 @@ func TestStrangerSeesNoNames(t *testing.T) {
 	assert.NotContains(t, string(raw), "민수")
 	assert.NotContains(t, string(raw), "선우")
 }
+
+func TestHostComesBack(t *testing.T) {
+	s := newTestRoom(t, "민수")
+	for range 2 {
+		id, err := s.join("host-phone", "", true)
+		require.NoError(t, err)
+		assert.Equal(t, roomHostID, id)
+		assert.Equal(t, []int{1, 2}, s.inRoom(), "나갔다 와도 방 주인은 방에 있다")
+	}
+}

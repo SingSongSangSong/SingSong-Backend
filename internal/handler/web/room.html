@@ -394,6 +394,7 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
 
   function openSheet(title, items) {
     $('sheetTitle').textContent = title;
+    $('sheetClose').textContent = '닫기';
     $('sheetBody').replaceChildren.apply($('sheetBody'), items);
     $('sheet').hidden = false;
     $('sheetTitle').focus();
@@ -401,6 +402,7 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
   function closeSheet() { $('sheet').hidden = true; }
   function confirmSheet(title, text, yes, fn) {
     openSheet(title, [el('p', text, 'muted'), el('button', yes, 'primary', function () { closeSheet(); fn(); })]);
+    $('sheetClose').textContent = '취소';
   }
   $('sheetClose').onclick = closeSheet;
 
@@ -501,7 +503,7 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
 
   // ---- 게임
 
-  function gameKey() { return s.game.id + ':' + s.game.phase; }
+  function gameKey() { return s && s.game ? s.game.id + ':' + s.game.phase : ''; }
   function hideGame() { hiddenGame = gameKey(); drawGame(); }
   function nameOf(id) {
     for (var i = 0; i < s.people.length; i++) { if (s.people[i].id === id) { return s.people[i].name; } }
