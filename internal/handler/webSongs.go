@@ -123,17 +123,22 @@ func popularWebSongs(ctx context.Context, db *sql.DB, rdb *redis.Client, now tim
 		return nil, err
 	}
 	songs := []webSong{}
-	raw, err := rdb.Get(ctx, base+"_MIXED_ALL").Bytes()
-	if err == nil {
+	raw := soon(func() []byte {
+		b, err := rdb.Get(ctx, base+"_MIXED_ALL").Bytes()
+		if err != nil && !errors.Is(err, redis.Nil) {
+			log.Printf("web chart: %v", err)
+		}
+		return b
+	})
+	if len(raw) > 0 {
 		var chart []V2RedisChartResponse
-		if err = json.Unmarshal(raw, &chart); err == nil {
+		if err := json.Unmarshal(raw, &chart); err != nil {
+			log.Printf("web chart: %v", err)
+		} else {
 			for _, s := range chart {
 				songs = append(songs, webSong{int64(s.SongInfoId), s.SongNumber, s.SongName, s.ArtistName})
 			}
 		}
-	}
-	if err != nil && !errors.Is(err, redis.Nil) {
-		log.Printf("web chart: %v", err)
 	}
 	if len(songs) > 0 {
 		return uniqueWebSongs(songs), nil

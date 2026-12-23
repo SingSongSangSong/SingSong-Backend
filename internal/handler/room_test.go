@@ -303,3 +303,66 @@ func TestRoomWords(t *testing.T) {
 	assert.Len(t, slices.Compact(slices.Sorted(slices.Values(roomMissions))), 20)
 	assert.NotContains(t, roomPenalties, "면제!")
 }
+
+func startOrder(t *testing.T, s *roomState, players ...int) int {
+	t.Helper()
+	for _, id := range players {
+		require.NoError(t, do(s, id, roomAct{Type: "order"}))
+	}
+	require.NoError(t, do(s, players[0], roomAct{Type: "start", Game: s.Game.ID}))
+	return s.Game.ID
+}
+
+func TestGameEndsWithoutPlayers(t *testing.T) {
+	s := newTestRoom(t, "민수", "지은")
+	startOrder(t, s, 2, 3)
+	require.NoError(t, do(s, 1, roomAct{Type: "kick", To: 2}))
+	require.NotNil(t, s.Game)
+	require.NoError(t, do(s, 1, roomAct{Type: "kick", To: 3}))
+	assert.Nil(t, s.Game, "모두 내보내면 결과 없는 게임이 남지 않는다")
+
+	s = newTestRoom(t, "민수")
+	require.NoError(t, do(s, 2, roomAct{Type: "order"}))
+	require.NoError(t, do(s, 2, roomAct{Type: "ready", Game: s.Game.ID}))
+	assert.Nil(t, s.Game, "아무도 안 하면 접는다")
+}
+
+func TestReadyExtendsTheWait(t *testing.T) {
+	s := newTestRoom(t, "민수")
+	require.NoError(t, s.act(1, roomAct{Type: "order"}, nil, roomNow))
+	require.NoError(t, s.act(2, roomAct{Type: "ready", Game: s.Game.ID, On: true}, nil, roomNow.Add(50*time.Second)))
+	assert.False(t, s.due(roomNow.Add(100*time.Second)))
+	assert.True(t, s.due(roomNow.Add(110*time.Second)))
+}
+
+func TestLateMissionPress(t *testing.T) {
+	s := newTestRoom(t, "민수")
+	require.NoError(t, do(s, 1, roomAct{Type: "mission", To: 2}))
+	first := s.Game.ID
+	require.NoError(t, do(s, 1, roomAct{Type: "mission", To: 2, Game: first}))
+	second := s.Game.ID
+	require.NotEqual(t, first, second)
+	require.NoError(t, do(s, 2, roomAct{Type: "mission", To: 2, Game: first}))
+	assert.Equal(t, second, s.Game.ID, "같이 누른 두 번째는 방금 뽑은 미션을 바꾸지 않는다")
+	require.NoError(t, do(s, 1, roomAct{Type: "close", Game: second}))
+	require.NoError(t, do(s, 2, roomAct{Type: "mission", To: 2, Game: second}))
+	assert.Nil(t, s.Game)
+}
+
+func TestHostLeavesOldSeat(t *testing.T) {
+	s := newTestRoom(t, "민수")
+	_, err := s.join("k2", "", true)
+	require.NoError(t, err)
+	assert.Equal(t, []int{1}, s.inRoom())
+}
+
+func TestStrangerSeesNoNames(t *testing.T) {
+	s := newTestRoom(t, "민수")
+	require.NoError(t, addTo(s, 2, 10))
+	s.Order = []int{2, 1}
+	raw, err := json.Marshal(s.view(0, true))
+	require.NoError(t, err)
+	assert.Contains(t, string(raw), "곡10")
+	assert.NotContains(t, string(raw), "민수")
+	assert.NotContains(t, string(raw), "선우")
+}

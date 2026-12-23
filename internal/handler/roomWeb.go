@@ -33,7 +33,7 @@ const (
 	roomQueryMax       = 50
 	roomsPerDay        = 10
 	roomActsPer10s     = 30  // 한 사람당
-	roomFindsPerMinute = 120 // IP당. 코노 와이파이는 여럿이 IP 하나를 쓴다
+	roomFindsPerMinute = 120 // 한 사람당
 	roomMissPerMinute  = 30  // IP당 없는 코드. 코드 찍기를 막는다
 	roomListDays       = 7   // 끝난 방의 목록을 보이는 날
 	roomKeepDays       = 60  // 이름이 개인정보라 이만큼 지나면 지운다
@@ -229,10 +229,33 @@ func roomKeyOf(c *gin.Context) string {
 	return ""
 }
 
+// setRoomCookie gives this browser the key of its seat-to-be.
+func setRoomCookie(c *gin.Context, key string) {
+	c.SetSameSite(http.SameSiteLaxMode)
+	c.SetCookie(roomCookie, key, roomKeepDays*24*3600, "/api/room", "", true, true)
+}
+
+// soon gives up on a Redis that does not answer: a room must not stop for it. f must not touch the gin context.
+func soon[T any](f func() T) T {
+	done := make(chan T, 1)
+	go func() { done <- f() }()
+	select {
+	case v := <-done:
+		return v
+	case <-time.After(300 * time.Millisecond):
+		log.Print("room redis: no answer")
+		var zero T
+		return zero
+	}
+}
+
 // roomCount counts one event; when Redis is down nothing is limited, so an open room keeps working.
 func roomCount(c *gin.Context, rdb *redis.Client, key string, ttl time.Duration) int64 {
-	n, _ := kakaoCount(c.Request.Context(), rdb, key, ttl)
-	return n
+	ctx := c.Request.Context()
+	return soon(func() int64 {
+		n, _ := kakaoCount(ctx, rdb, key, ttl)
+		return n
+	})
 }
 
 func roomMissKey(c *gin.Context, now time.Time) string {
@@ -241,20 +264,24 @@ func roomMissKey(c *gin.Context, now time.Time) string {
 
 // guessing reports whether this IP tried too many unknown codes this minute.
 func guessing(c *gin.Context, rdb *redis.Client, now time.Time) bool {
-	n, err := rdb.Get(c.Request.Context(), roomMissKey(c, now)).Int()
-	return err == nil && n >= roomMissPerMinute
+	ctx, key := c.Request.Context(), roomMissKey(c, now)
+	return soon(func() int {
+		n, _ := rdb.Get(ctx, key).Int()
+		return n
+	}) >= roomMissPerMinute
 }
 
 // roomForWeb loads the room and my id in it, or writes the refusal and returns nil.
 // me is 0 for someone without a seat, which is allowed only when looking at a room that is over.
 func roomForWeb(c *gin.Context, db *sql.DB, rdb *redis.Client, now time.Time) (*roomRow, int) {
-	if guessing(c, rdb, now) {
-		pkg.BaseResponse(c, http.StatusTooManyRequests, webRetryText, nil)
-		return nil, 0
-	}
 	r, err := loadRoom(c.Request.Context(), db, c.Param("code"), now, "")
 	if err != nil {
 		webFail(c, err)
+		return nil, 0
+	}
+	// 자리가 있으면 같은 와이파이의 누가 코드를 찍어 봐도 막지 않는다
+	if !r.seated(c) && guessing(c, rdb, now) {
+		pkg.BaseResponse(c, http.StatusTooManyRequests, webRetryText, nil)
 		return nil, 0
 	}
 	if r == nil {
@@ -264,7 +291,7 @@ func roomForWeb(c *gin.Context, db *sql.DB, rdb *redis.Client, now time.Time) (*
 	}
 	p := r.state.person(roomKeyOf(c))
 	if r.closed(now) {
-		if p == nil {
+		if p == nil || p.Out {
 			return r, 0
 		}
 		return r, p.ID
@@ -278,6 +305,10 @@ func roomForWeb(c *gin.Context, db *sql.DB, rdb *redis.Client, now time.Time) (*
 		return nil, 0
 	}
 	return r, p.ID
+}
+
+func (r *roomRow) seated(c *gin.Context) bool {
+	return r != nil && r.state.person(roomKeyOf(c)) != nil
 }
 
 func writeRoom(c *gin.Context, r *roomRow, me int, now time.Time) {
@@ -371,8 +402,7 @@ func RoomJoin(db *sql.DB, rdb *redis.Client, now func() time.Time) gin.HandlerFu
 			return
 		}
 		if fresh {
-			c.SetSameSite(http.SameSiteLaxMode)
-			c.SetCookie(roomCookie, key, roomKeepDays*24*3600, "/api/room", "", true, true)
+			setRoomCookie(c, key)
 		}
 		writeRoom(c, r, me, at)
 	}
@@ -454,7 +484,7 @@ func RoomSongs(db *sql.DB, rdb *redis.Client, now func() time.Time) gin.HandlerF
 			roomRefuse(c, roomError(roomOverText))
 			return
 		}
-		if roomCount(c, rdb, "room:find:"+clientIP(c)+":"+at.UTC().Format("200601021504"), 2*time.Minute) > roomFindsPerMinute {
+		if roomCount(c, rdb, "room:find:"+roomKeyOf(c)+":"+at.UTC().Format("200601021504"), 2*time.Minute) > roomFindsPerMinute {
 			pkg.BaseResponse(c, http.StatusTooManyRequests, webRetryText, nil)
 			return
 		}
@@ -486,14 +516,14 @@ var (
 func RoomPage(db *sql.DB, rdb *redis.Client, now func() time.Time) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		at := now()
-		if guessing(c, rdb, at) {
-			c.String(http.StatusTooManyRequests, webRetryText)
-			return
-		}
 		r, err := loadRoom(c.Request.Context(), db, c.Param("code"), at, "")
 		if err != nil {
 			webReport(c, err)
 			c.String(http.StatusInternalServerError, webRetryText)
+			return
+		}
+		if !r.seated(c) && guessing(c, rdb, at) {
+			c.String(http.StatusTooManyRequests, webRetryText)
 			return
 		}
 		status, data := http.StatusOK, gin.H{"Found": r != nil, "QR": template.JS(qrcodeJS)}
@@ -502,6 +532,9 @@ func RoomPage(db *sql.DB, rdb *redis.Client, now func() time.Time) gin.HandlerFu
 			status = http.StatusNotFound
 		} else {
 			data["Host"], data["Code"] = r.state.People[0].Name, r.code
+			if roomKeyOf(c) == "" {
+				setRoomCookie(c, newRoomKey()) // 미리 준다: 들어가기 응답이 끊겨 다시 눌러도 같은 사람이다
+			}
 		}
 		c.Header("Cache-Control", "no-store")
 		c.Header("Content-Type", "text/html; charset=utf-8")

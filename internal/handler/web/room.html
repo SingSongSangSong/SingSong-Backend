@@ -80,7 +80,7 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
     <input id="name" autocomplete="off" maxlength="8" placeholder="이름 (8자까지)" aria-label="이름">
     <p id="joinError" class="error" role="alert"></p>
     <button class="primary">들어가기</button>
-    <p class="muted">이름과 넣은 곡은 이 방 사람에게만 보여요</p>
+    <p class="muted">이름은 이 방 사람에게만 보여요</p>
   </form>
 
   <section id="room" hidden>
@@ -117,7 +117,7 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
 
   <section id="book" hidden>
     <div class="row"><h1 tabindex="-1">번호 보고 예약</h1><button class="back">닫기</button></div>
-    <p class="muted" style="margin:8px 0 16px">리모컨에 번호를 누르고, 누른 줄을 탭하세요</p>
+    <p class="muted" style="margin:8px 0 16px">TJ 노래방 번호예요. 리모컨에 누르고, 누른 줄을 탭하세요</p>
     <p id="bookEmpty">예약할 곡이 없어요</p>
     <ul id="numbers" class="list big"></ul>
   </section>
@@ -129,6 +129,7 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
     <p class="muted">앱에서는 이 코드로 들어와요</p>
     <p class="code">{{.Code}}</p>
     <button id="send">링크 보내기</button>
+    <p id="link" class="muted" style="-webkit-user-select:all;user-select:all;word-break:break-all"></p>
     <button class="back primary">방으로 가기</button>
   </section>
 
@@ -188,6 +189,32 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
     }).catch(function () { return {status: 0}; }).then(function (r) { clearTimeout(giveUp); return r; });
   }
 
+  // ---- 앱: 담기·내 보관함·공유와 뒤로 가기를 거든다
+
+  function toApp(message) { if (app) { app.postMessage(JSON.stringify(message)); } }
+  var inner = false, layers = ['light', 'sheet', 'game', 'add', 'book', 'share'].map($);
+  new MutationObserver(function () {
+    var on = layers.some(function (x) { return !x.hidden; });
+    if (on !== inner) { inner = on; toApp({type: 'inner', on: on}); }
+    var up = over();
+    if (app || up === wasOver) { return; }
+    wasOver = up;
+    if (up) { push(history.state && history.state.view, true); }
+    else if (s && !s.closed && history.state && history.state.over) { selfBack = true; history.back(); }
+  }).observe(document.body, {subtree: true, attributeFilter: ['hidden']});
+  // 앱이 부른다: 맨 위에 뜬 것 하나를 닫는다. 신호등은 탭해야 끝난다
+  window.onBack = function () {
+    if (over()) { closeOver(); } else { home(); }
+  };
+  function over() { return layers.slice(0, 3).some(function (x) { return !x.hidden; }); }
+  function closeOver() {
+    if (!$('light').hidden) { return; }
+    if (!$('sheet').hidden) { closeSheet(); } else { hideGame(); }
+  }
+  // 브라우저의 뒤로 가기: 화면과 창마다 기록을 하나씩 쌓아, 방을 나가지 않고 그것부터 닫는다
+  var wasOver = false, selfBack = false;
+  function push(id, isOver) { history.pushState({view: id, over: isOver, depth: (history.state && history.state.depth || 0) + 1}, ''); }
+
   var toastTimer = 0;
   function toast(text) {
     $('toast').replaceChildren(el('span', text));
@@ -204,13 +231,17 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
       if (focus !== false && h) { h.focus(); }
     }
   }
-  function stop(text) { clearTimeout(timer); $('game').hidden = $('light').hidden = $('sheet').hidden = true; s = null; $('stopText').textContent = text; show('stop'); }
+  function dropHistory() { if (history.state && history.state.depth) { history.go(-history.state.depth); } } // 끝난 화면에서 뒤로 가기가 한 번 헛돌지 않게
+  function stop(text) { clearTimeout(timer); dropHistory(); $('game').hidden = $('light').hidden = $('sheet').hidden = true; s = null; $('stopText').textContent = text; show('stop'); }
   // 방 안의 화면은 뒤로 가기로 방에 돌아온다
-  function go(id) { history.pushState({view: id}, ''); show(id); draw(); }
-  function home() { if (history.state && history.state.view) { history.back(); } else { show('room'); } }
+  function go(id) { push(id); show(id); draw(); }
+  function home() { if (history.state && history.state.view) { history.back(); } else { show('room'); draw(); } }
   window.onpopstate = function (e) {
     if (!s || s.closed) { return; }
-    closeSheet();
+    if (!selfBack && over()) { closeOver(); }
+    selfBack = false;
+    wasOver = over();
+    if (wasOver && !app && !(e.state && e.state.over)) { push(e.state && e.state.view, true); } // 아직 떠 있는 창의 자리
     show(e.state && e.state.view || 'room', false);
     draw();
   };
@@ -230,7 +261,7 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
   }
   function got(r) {
     if (r.status === 200) { apply(r.data); }
-    else if (r.status === 401) { s = null; $('game').hidden = $('light').hidden = true; show('join'); $('name').focus(); return; }
+    else if (r.status === 401) { s = null; fails = 0; $('game').hidden = $('light').hidden = $('sheet').hidden = $('offline').hidden = true; show('join'); $('name').focus(); return; }
     else if (r.status === 403 || r.status === 404) { stop(r.message); return; }
     fails = r.status === 200 || r.status === 204 ? 0 : fails + 1;
     $('offline').hidden = fails < 3;
@@ -242,8 +273,10 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
   // 늦게 온 옛 응답은 버린다
   function apply(d) {
     if (s && parseInt(d.v, 10) < parseInt(s.v, 10)) { return; }
-    var first = !s;
+    var first = !s, before = s && s.game;
     s = d;
+    if (before && before.phase === 'ready' && !s.game && !s.closed) { toast('순서 정하기를 접었어요'); }
+    if (first) { toApp({type: 'in'}); }
     if (first && s.game && s.game.phase === 'done') { hiddenGame = gameKey(); } // 들어오기 전에 끝난 게임
     if (s.closed) { drawClosed(); return; }
     if (['room', 'add', 'book', 'share'].indexOf(view) < 0) { show('room'); }
@@ -310,7 +343,7 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
       $('people').setAttribute('aria-label', '방에 있는 사람 ' + s.people.length + '명 보기');
       $('orderLine').hidden = !s.order.length;
       $('orderLine').textContent = '순서: ' + s.order.join(' → ');
-      $('waitTitle').textContent = '예약할 곡 ' + wait.length;
+      $('waitTitle').textContent = '예약할 곡 ' + wait.length + ' (TJ 번호)';
       $('empty').hidden = s.songs.length > 0;
       $('waiting').replaceChildren.apply($('waiting'), wait.map(function (x) { return songRow(x, removeButton(x)); }));
       $('bookedBox').hidden = !booked.length;
@@ -431,7 +464,7 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
     $('q').hidden = to !== 'find';
     if (to === 'find') { find(); return; }
     drawFound('내 보관함', keeps || [], '불러오는 중이에요');
-    app.postMessage(JSON.stringify({type: 'keeps'}));
+    toApp({type: 'keeps'});
   }
   $('tabFind').onclick = function () { setTab('find'); };
   $('tabKeep').onclick = function () { setTab('keep'); };
@@ -457,9 +490,10 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
     svg.append(path);
     $('qr').append(svg);
   })();
+  $('link').textContent = link; // 복사도 공유도 안 되는 브라우저에서 길게 눌러 고른다
   $('send').onclick = function () {
     var text = '코노 방으로 들어와! 설치 없이 바로 돼 🎤';
-    if (app) { app.postMessage(JSON.stringify({type: 'share', text: text + '\n' + link})); }
+    if (app) { toApp({type: 'share', text: text + '\n' + link}); }
     else if (navigator.share) { navigator.share({text: text, url: link}).catch(function () {}); }
     else if (navigator.clipboard) { navigator.clipboard.writeText(link).then(function () { toast('링크를 복사했어요'); }, function () { toast(link); }); }
     else { toast(link); }
@@ -493,11 +527,18 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
     if (!g || g.kind !== 'order' || g.phase !== 'run' || played !== g.id || has(g.tapped, s.me)) { $('light').hidden = true; }
     if (!open) { drawnGame = ''; return; }
     var body = $('gameBody'), add = function () { body.append.apply(body, arguments); };
-    if (drawnGame !== gameKey()) { closeSheet(); $('gameTitle').focus(); }
+    var fresh = drawnGame !== gameKey();
     drawnGame = gameKey();
     body.replaceChildren();
+    $('gameTitle').textContent = g.kind === 'mission' ? g.targetName + '의 미션 🎯' : g.phase === 'done' ? '이 순서로 불러요!' : '순서 정하기 🚦';
+    if (fresh) {
+      closeSheet();
+      $('gameTitle').focus();
+      // 초록불을 연타하던 손가락이 막 나타난 버튼을 누르지 않게
+      body.inert = g.phase === 'done';
+      setTimeout(function () { body.inert = false; }, 600);
+    }
     if (g.kind === 'mission') { drawMission(g, add); return; }
-    $('gameTitle').textContent = g.phase === 'done' ? '이 순서로 불러요!' : '순서 정하기 🚦';
     if (g.phase === 'ready') {
       add(el('p', '빨간불이 초록불로 바뀌면 바로 탭! 빠른 사람부터 불러요.'));
       var chips = el('div', null, 'chips');
@@ -517,15 +558,16 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
       add(el('p', (myResult && myResult.id === g.id ? myResult.text + ' ' : '') + '다른 사람을 기다리는 중이에요 (' + g.tapped.length + '/' + g.ready.length + ')'));
     } else {
       var list = el('ol', null, 'ranks');
-      g.ranks.forEach(function (r, i) {
+      var ranks = g.ranks || [];
+      ranks.forEach(function (r, i) {
         var li = el('li');
         li.append(el('b', i + 1), el('span', nameOf(r.person)), el('span', r.how === 'ok' ? seconds(r.ms) : r.how === 'early' ? '부정 출발 😂' : r.how === 'none' ? '못 눌렀어요' : '', 'muted'));
         list.append(li);
       });
       add(list);
-      var last = g.ranks[g.ranks.length - 1];
-      if (last && g.ranks.length > 1 && nameOf(last.person) !== '나간 사람') {
-        add(el('button', '꼴등 ' + nameOf(last.person) + '에게 미션 🎯', '', function () { act('mission', {to: last.person}); }));
+      var last = ranks[ranks.length - 1];
+      if (last && ranks.length > 1 && nameOf(last.person) !== '나간 사람') {
+        add(el('button', '꼴등 ' + nameOf(last.person) + '에게 미션 🎯', '', function () { act('mission', {to: last.person, game: g.id}); }));
       }
       add(el('button', '확인', 'primary', hideGame));
     }
@@ -571,7 +613,6 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
 
   function drawMission(g, add) {
     var mine = g.target === s.me, voted = has(g.voted, s.me);
-    $('gameTitle').textContent = g.targetName + '의 미션 🎯';
     add(el('p', g.text, 'mission card'));
     if (g.phase === 'done') {
       var votes = g.yes + g.no ? ' (성공 ' + g.yes + ' · 실패 ' + g.no + ')' : '';
@@ -588,7 +629,7 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
       add(two);
     }
     if (g.voted.length) { add(el('button', '결과 보기 (' + g.voted.length + '명 투표함)', 'primary', function () { act('result', {game: g.id}); })); }
-    else { add(el('button', '다른 미션으로', '', function () { act('mission', {to: g.target}); })); }
+    else { add(el('button', '다른 미션으로', '', function () { act('mission', {to: g.target, game: g.id}); })); }
     add(el('button', '곡 목록 보기', '', hideGame));
     add(el('button', '미션 그만하기', 'plain', function () { act('close', {game: g.id}); }));
   }
@@ -597,11 +638,12 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
 
   function drawClosed() {
     clearTimeout(timer);
+    dropHistory();
     $('game').hidden = $('light').hidden = $('sheet').hidden = $('offline').hidden = true;
     $('closedTitle').textContent = '오늘 고른 곡 ' + s.songs.length;
     $('closedList').replaceChildren.apply($('closedList'), s.songs.map(function (x) {
       if (!app) { return songRow(x, []); }
-      var b = el('button', '담기', '', function () { b.disabled = true; app.postMessage(JSON.stringify({type: 'keep', songId: x.songId})); });
+      var b = el('button', '담기', '', function () { b.disabled = true; toApp({type: 'keep', songId: x.songId}); });
       b.setAttribute('aria-label', x.name + ' 보관함에 담기');
       b.dataset.song = x.songId;
       return songRow(x, [b]);

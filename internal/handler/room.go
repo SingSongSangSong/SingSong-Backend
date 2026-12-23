@@ -154,7 +154,7 @@ func (s *roomState) inRoom() []int {
 func (s *roomState) join(key, name string, asHost bool) (int, error) {
 	if asHost {
 		if p := s.person(key); p != nil {
-			p.Key = "" // 친구로 들어왔던 폰: 옛 자리는 이름만 남는다
+			p.Key, p.Out = "", true // 친구로 들어왔던 폰: 옛 자리는 비우고 넣은 곡의 이름만 남긴다
 		}
 		s.People[0].Key = key
 		return roomHostID, nil
@@ -232,11 +232,15 @@ func (s *roomState) act(me int, a roomAct, song *roomSong, now time.Time) error 
 				return s.busyText()
 			}
 			s.setReady(me, true)
+			s.Game.At = now
 			return nil
 		}
 		s.Game = &roomGame{ID: s.nextID(), Kind: "order", Phase: "ready", At: now, Ready: []int{me}}
 		return nil
 	case "mission":
+		if a.Game != 0 && (s.Game == nil || s.Game.ID != a.Game) {
+			return nil // 다른 사람이 먼저 눌렀다
+		}
 		return s.drawMission(a.To, now)
 	case "kick":
 		return s.kick(me, a.To)
@@ -255,7 +259,9 @@ func (s *roomState) gameAct(me int, a roomAct, now time.Time) error {
 	case a.Type == "close" && g.Phase != "run":
 		s.Game = nil
 	case a.Type == "ready" && g.Phase == "ready":
-		s.setReady(me, a.On)
+		if s.setReady(me, a.On); a.On {
+			g.At = now
+		}
 	case a.Type == "start" && g.Phase == "ready":
 		if len(g.Ready) < 2 {
 			return roomError("2명부터 할 수 있어요")
@@ -288,11 +294,15 @@ func (s *roomState) gameAct(me int, a roomAct, now time.Time) error {
 	return nil
 }
 
+// setReady folds the game when nobody is left to play it.
 func (s *roomState) setReady(id int, on bool) {
 	g := s.Game
 	g.Ready = slices.DeleteFunc(g.Ready, func(x int) bool { return x == id })
 	if on {
 		g.Ready = append(g.Ready, id)
+	}
+	if len(g.Ready) == 0 {
+		s.Game = nil
 	}
 }
 
@@ -388,9 +398,8 @@ func (s *roomState) kick(me, id int) error {
 	case g.Kind == "mission":
 		delete(g.Votes, id)
 	default:
-		s.setReady(id, false)
 		delete(g.Taps, id)
-		if g.Phase == "run" {
+		if s.setReady(id, false); s.Game != nil && g.Phase == "run" {
 			s.endIfAllTapped()
 		}
 	}
@@ -424,11 +433,15 @@ func (s *roomState) settle(now time.Time) {
 	s.rankTaps()
 }
 
-// view is what one person's page may see. me is 0 for someone looking at a closed room without a seat.
+// view is what one person's page may see. me is 0 for someone looking at a closed room without a seat:
+// anyone with the link can, so they get the songs but nobody's name.
 func (s *roomState) view(me int, closed bool) gin.H {
 	names := map[int]string{}
 	people, songs := []gin.H{}, []gin.H{}
 	for _, p := range s.People {
+		if me == 0 {
+			break
+		}
 		names[p.ID] = p.Name
 		if !p.Out {
 			people = append(people, gin.H{"id": p.ID, "name": p.Name})
@@ -440,7 +453,9 @@ func (s *roomState) view(me int, closed bool) gin.H {
 	}
 	order := []string{}
 	for _, id := range s.Order {
-		order = append(order, names[id])
+		if me != 0 {
+			order = append(order, names[id])
+		}
 	}
 	out := gin.H{"me": me, "host": me == roomHostID, "people": people, "songs": songs, "order": order, "closed": closed, "game": nil}
 	if g := s.Game; g != nil && !closed {

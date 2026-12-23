@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -347,6 +348,8 @@ func TestRoomClosed(t *testing.T) {
 	rec = stranger.call("GET", e.code+"/state", "")
 	assert.Equal(t, 200, rec.Code, "the list needs no name")
 	assert.Contains(t, rec.Body.String(), "좋은 날")
+	assert.NotContains(t, rec.Body.String(), "민수")
+	assert.Contains(t, minsu.call("GET", e.code+"/state", "").Body.String(), "민수")
 	for _, path := range []string{"act", "songs", "join"} {
 		code, msg, _ = minsu.post(path, `{"type":"order","name":"민수"}`)
 		assert.Equal(t, http.StatusConflict, code, path)
@@ -375,6 +378,7 @@ func TestRoomLimits(t *testing.T) {
 	for i := range 120 {
 		require.Equal(t, 200, minsu.call("POST", e.code+"/songs", `{"q":"a"}`).Code, i)
 	}
+	assert.Equal(t, 200, jieun.call("POST", e.code+"/songs", `{"q":"a"}`).Code, "같은 와이파이의 친구는 계속 찾는다")
 	assert.Equal(t, 429, minsu.call("POST", e.code+"/songs", `{"q":"a"}`).Code)
 
 	guesser := e.phone(8)
@@ -383,6 +387,12 @@ func TestRoomLimits(t *testing.T) {
 		require.Equal(t, 404, guesser.call("GET", "ZZZZZ2", "").Code, i)
 	}
 	assert.Equal(t, 429, guesser.call("GET", e.code, "").Code, "even a right code is refused now")
+	minsu.ip = "6.6.6.6"
+	assert.Equal(t, 200, minsu.call("GET", e.code+"/state", "").Code, "someone in the room is not stopped by a stranger on the same wifi")
+	assert.Equal(t, 200, minsu.call("GET", e.code, "").Code)
+	jieun.ip = "6.6.6.6"
+	code, _, _ = jieun.post("act", `{"type":"remove"}`)
+	assert.Equal(t, 200, code)
 	assert.Equal(t, 200, minsu.call("GET", e.code, "").Code)
 	e.now = e.now.Add(time.Minute)
 	assert.Equal(t, 200, guesser.call("GET", e.code, "").Code)
@@ -398,6 +408,21 @@ func TestRoomRedisDown(t *testing.T) {
 	assert.Equal(t, 200, code, msg)
 }
 
+// 응답 없는 Redis가 방을 멈추면 안 된다.
+func TestRoomRedisHangs(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { l.Close() })
+	rdb := redis.NewClient(&redis.Options{Addr: l.Addr().String()})
+	t.Cleanup(func() { rdb.Close() })
+	e := newRoomEnv(t, rdb)
+	minsu := e.phone(2)
+	start := time.Now()
+	minsu.join("민수")
+	assert.Equal(t, 200, minsu.call("POST", e.code+"/songs", `{}`).Code)
+	assert.Less(t, time.Since(start), 3*time.Second)
+}
+
 func TestRoomPage(t *testing.T) {
 	e := newRoomEnv(t, pkg.NewTestRedis(t))
 	p := &phone{e: e, ip: "1.1.1.1"}
@@ -410,6 +435,12 @@ func TestRoomPage(t *testing.T) {
 	assert.Contains(t, body, `<meta property="og:title" content="선우의 코노 방">`)
 	assert.Contains(t, body, `<meta name="robots" content="noindex">`)
 	assert.NotContains(t, body, e.hostKey)
+	require.Len(t, rec.Result().Cookies(), 1, "들어가기 응답이 끊겨도 다시 누르면 같은 자리")
+	p.key = rec.Result().Cookies()[0].Value
+	assert.Empty(t, p.call("GET", e.code, "").Result().Cookies())
+	assert.Equal(t, 2, p.join("민수").Me)
+	assert.Equal(t, 2, p.join("민수").Me)
+	p.key = ""
 
 	for _, code := range []string{"ZZZZZZ", "%00", "%ff", "abc"} {
 		rec = p.call("GET", code, "")
