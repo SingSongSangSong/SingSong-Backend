@@ -35,9 +35,9 @@ func TestSentryDropsFriendInput(t *testing.T) {
 		_, _ = io.ReadAll(c.Request.Body)
 		pkg.SendToSentryWithStack(c, errors.New("boom"))
 	}
-	r.POST("/api/r/:code/songs", fail)
+	r.POST("/api/room/:code/songs", fail)
 	r.POST("/api/v1/other", fail)
-	for _, path := range []string{"/api/r/Open0001/songs", "/api/v1/other"} {
+	for _, path := range []string{"/api/room/ABC234/songs", "/api/v1/other"} {
 		req := httptest.NewRequest("POST", path, strings.NewReader(`{"q":"비밀검색어"}`))
 		req.Header.Set("CF-Connecting-IP", "203.0.113.9")
 		r.ServeHTTP(httptest.NewRecorder(), req)
