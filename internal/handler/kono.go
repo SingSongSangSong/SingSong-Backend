@@ -131,15 +131,17 @@ type KonoRatings struct {
 }
 
 type KonoDetailResponse struct {
-	KonoID   int64       `json:"konoId"`
-	Name     string      `json:"name"`
-	Address  *string     `json:"address"`
-	Coin     *bool       `json:"coin"`
-	Raters   int         `json:"raters"`
-	Ratings  KonoRatings `json:"ratings"`
-	Machine  *string     `json:"machine"`
-	Phone    *string     `json:"phone"`
-	PlaceURL *string     `json:"placeUrl"`
+	KonoID  int64       `json:"konoId"`
+	Name    string      `json:"name"`
+	Address *string     `json:"address"`
+	Coin    *bool       `json:"coin"`
+	Raters  int         `json:"raters"`
+	Ratings KonoRatings `json:"ratings"`
+	Machine *string     `json:"machine"`
+	// 천 원에 몇 곡(4는 4곡 이상, 0은 시간제). 가장 많이 나온 답, 같으면 최근 답
+	SongsPer1000 *int16  `json:"songsPer1000"`
+	Phone        *string `json:"phone"`
+	PlaceURL     *string `json:"placeUrl"`
 }
 
 // KonoDetail godoc
@@ -169,11 +171,13 @@ func KonoDetail(db *sql.DB, rdb *redis.Client, lookup PlaceLookup) gin.HandlerFu
 				(select round(avg(new_songs)::numeric, 2)::float8 from %[2]s r where r.kono_id = k.kono_id), (select count(new_songs) from %[2]s r where r.kono_id = k.kono_id),
 				(select round(avg(wait)::numeric, 2)::float8 from %[2]s r where r.kono_id = k.kono_id), (select count(wait) from %[2]s r where r.kono_id = k.kono_id),
 				(select case when count(*) = 1 or (array_agg(n order by n desc))[1] > (array_agg(n order by n desc))[2] then (array_agg(machine order by n desc))[1] end
-				 from (select machine, count(*) n from %[2]s r where r.kono_id = k.kono_id and machine is not null group by machine) t)
+				 from (select machine, count(*) n from %[2]s r where r.kono_id = k.kono_id and machine is not null group by machine) t),
+				(select songs_per_1000 from %[2]s r where r.kono_id = k.kono_id and songs_per_1000 is not null
+				 group by songs_per_1000 order by count(*) desc, max(updated_at) desc limit 1)
 			from kono k %s where k.open and k.kono_id = $1`, konoCoinExpr, konoRealRatings, konoVotes), id).
 			Scan(&d.KonoID, &d.Name, &d.Address, &lat, &lng, &d.Coin, &d.Raters,
 				&r.Mic.Avg, &r.Mic.Count, &r.Echo.Avg, &r.Echo.Count, &r.Sound.Avg, &r.Sound.Count,
-				&r.Clean.Avg, &r.Clean.Count, &r.NewSongs.Avg, &r.NewSongs.Count, &r.Wait.Avg, &r.Wait.Count, &d.Machine)
+				&r.Clean.Avg, &r.Clean.Count, &r.NewSongs.Avg, &r.NewSongs.Count, &r.Wait.Avg, &r.Wait.Count, &d.Machine, &d.SongsPer1000)
 		if err == sql.ErrNoRows {
 			pkg.BaseResponse(c, http.StatusNotFound, "kono not found", nil)
 			return
@@ -209,11 +213,13 @@ type KonoRateRequest struct {
 	Wait     *int16  `json:"wait"`
 	Machine  *string `json:"machine"`
 	IsCoin   *bool   `json:"isCoin"`
+
+	SongsPer1000 *int16 `json:"songsPer1000"`
 }
 
 // KonoRate godoc
 // @Summary      코노 평가 저장 (회원 전용)
-// @Description  보낸 항목만 덮어쓴다(안 보낸 항목은 유지). 항목은 1~3, machine은 TJ|KY|BOTH. 게스트는 403.
+// @Description  보낸 항목만 덮어쓴다(안 보낸 항목은 유지). 항목은 1~3, machine은 TJ|KY|BOTH, songsPer1000은 천 원에 몇 곡(0 시간제, 1~3, 4는 4곡 이상). 게스트는 403.
 // @Tags         Kono
 // @Accept       json
 // @Produce      json
@@ -234,7 +240,7 @@ func KonoRate(db *sql.DB) gin.HandlerFunc {
 			return
 		}
 		scores := []*int16{req.Mic, req.Echo, req.Sound, req.Clean, req.NewSongs, req.Wait}
-		anySet := req.Machine != nil || req.IsCoin != nil
+		anySet := req.Machine != nil || req.IsCoin != nil || req.SongsPer1000 != nil
 		for _, v := range scores {
 			if v != nil {
 				anySet = true
@@ -246,6 +252,10 @@ func KonoRate(db *sql.DB) gin.HandlerFunc {
 		}
 		if req.Machine != nil && *req.Machine != "TJ" && *req.Machine != "KY" && *req.Machine != "BOTH" {
 			pkg.BaseResponse(c, http.StatusBadRequest, "machine must be TJ, KY or BOTH", nil)
+			return
+		}
+		if n := req.SongsPer1000; n != nil && (*n < 0 || *n > 4) {
+			pkg.BaseResponse(c, http.StatusBadRequest, "songsPer1000 must be 0..4", nil)
 			return
 		}
 		if !anySet {
@@ -274,15 +284,16 @@ func KonoRate(db *sql.DB) gin.HandlerFunc {
 
 		// Insert-select from open konos only: 0 rows means missing or closed.
 		res, err := db.ExecContext(c.Request.Context(), `insert into kono_rating
-				(member_id, kono_id, mic, echo, sound, clean, new_songs, wait, machine, is_coin, updated_at)
-			select $1, k.kono_id, $3, $4, $5, $6, $7, $8, $9, $10, now() from kono k where k.kono_id = $2 and k.open
+				(member_id, kono_id, mic, echo, sound, clean, new_songs, wait, machine, is_coin, songs_per_1000, updated_at)
+			select $1, k.kono_id, $3, $4, $5, $6, $7, $8, $9, $10, $11, now() from kono k where k.kono_id = $2 and k.open
 			on conflict (member_id, kono_id) do update set
 				mic = coalesce(excluded.mic, kono_rating.mic), echo = coalesce(excluded.echo, kono_rating.echo),
 				sound = coalesce(excluded.sound, kono_rating.sound), clean = coalesce(excluded.clean, kono_rating.clean),
 				new_songs = coalesce(excluded.new_songs, kono_rating.new_songs), wait = coalesce(excluded.wait, kono_rating.wait),
 				machine = coalesce(excluded.machine, kono_rating.machine), is_coin = coalesce(excluded.is_coin, kono_rating.is_coin),
+				songs_per_1000 = coalesce(excluded.songs_per_1000, kono_rating.songs_per_1000),
 				updated_at = now()`,
-			memberId.(int64), id, req.Mic, req.Echo, req.Sound, req.Clean, req.NewSongs, req.Wait, req.Machine, req.IsCoin)
+			memberId.(int64), id, req.Mic, req.Echo, req.Sound, req.Clean, req.NewSongs, req.Wait, req.Machine, req.IsCoin, req.SongsPer1000)
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)

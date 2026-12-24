@@ -178,6 +178,45 @@ func TestKonoDetailMachineTieNull(t *testing.T) {
 	assert.Nil(t, d["placeUrl"])
 }
 
+// 천 원에 몇 곡: 많이 나온 답, 같으면 최근 답. 0(시간제)도 답이다.
+func TestKonoDetailSongsPer1000(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	price := func(k int64) any {
+		code, d := konoDetail(t, db, strconv.FormatInt(k, 10), fakeLookup("", "", nil))
+		require.Equal(t, http.StatusOK, code)
+		require.Contains(t, d, "songsPer1000")
+		return d["songsPer1000"]
+	}
+	k := addKono(t, db, "k", 37.5, 127.5, true, true)
+	add := func(provider string, n int, ago string) {
+		rate(t, db, addProviderMember(t, db, provider), k, map[string]any{"songs_per_1000": n}, ago)
+	}
+	assert.Nil(t, price(k))
+	add("kakao", 4, "181 days")
+	add("SAMPLE", 4, "1 day")
+	assert.Nil(t, price(k))
+	add("kakao", 3, "5 days")
+	add("kakao", 0, "2 days")
+	assert.EqualValues(t, 0, price(k))
+	add("kakao", 3, "9 days")
+	assert.EqualValues(t, 3, price(k))
+}
+
+func TestKonoRateSongsPer1000(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	k := strconv.FormatInt(addKono(t, db, "k", 37.5, 127.5, true, false), 10)
+	m := addProviderMember(t, db, "Kakao")
+	get := func() (n sql.NullInt64) {
+		require.NoError(t, db.QueryRow(`select songs_per_1000 from kono_rating where member_id=$1`, m).Scan(&n))
+		return
+	}
+	assert.Equal(t, http.StatusOK, konoRate(t, db, m, k, `{"songsPer1000":3}`))
+	assert.Equal(t, http.StatusOK, konoRate(t, db, m, k, `{"mic":2}`))
+	assert.Equal(t, sql.NullInt64{Int64: 3, Valid: true}, get())
+	assert.Equal(t, http.StatusOK, konoRate(t, db, m, k, `{"songsPer1000":0}`))
+	assert.Equal(t, sql.NullInt64{Int64: 0, Valid: true}, get())
+}
+
 func TestKonoDetailLookupFails(t *testing.T) {
 	db := pkg.NewTestPG(t)
 	k := addKono(t, db, "k", 37.5, 127.5, true, false)
@@ -259,7 +298,7 @@ func TestKonoRateValidation(t *testing.T) {
 	db := pkg.NewTestPG(t)
 	k := strconv.FormatInt(addKono(t, db, "k", 37.5, 127.5, true, false), 10)
 	m := addProviderMember(t, db, "Kakao")
-	for _, body := range []string{`{}`, `{"mic":4}`, `{"wait":0}`, `{"machine":"X"}`, `{bad`} {
+	for _, body := range []string{`{}`, `{"mic":4}`, `{"wait":0}`, `{"machine":"X"}`, `{"songsPer1000":-1}`, `{"songsPer1000":5}`, `{bad`} {
 		assert.Equal(t, http.StatusBadRequest, konoRate(t, db, m, k, body), body)
 	}
 	assert.Equal(t, http.StatusBadRequest, konoRate(t, db, m, "abc", `{"mic":1}`))
