@@ -596,6 +596,8 @@ create table if not exists kono_rating (
     primary key (member_id, kono_id)
 );
 create index if not exists kono_rating_kono on kono_rating (kono_id);
+-- 천 원에 몇 곡: 4는 4곡 이상, 0은 시간제
+alter table kono_rating add column if not exists songs_per_1000 smallint check (songs_per_1000 between 0 and 4);
 
 -- seed
 insert into board (name) values ('자유 게시판');
