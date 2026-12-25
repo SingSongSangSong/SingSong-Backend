@@ -12,9 +12,11 @@ import (
 	"log"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"unicode/utf8"
 )
 
 var (
@@ -414,10 +416,70 @@ func searchSongs(ctx context.Context, db *sql.DB, col, closest string, closestTo
 	).All(ctx, db)
 }
 
+var hangul = regexp.MustCompile(`[가-힣ㄱ-ㅎㅏ-ㅣ]`)
+
+// romanMiddleMin: "na" 같은 짧은 말은 거의 모든 발음의 중간에 있어, 이보다 짧으면 앞부분이 같은 발음만 찾는다.
+const romanMiddleMin = 4
+
+var asciiPunct = regexp.MustCompile("[!-/:-@\\[-`{-~]")
+
+// bareTitle은 견줄 때 쓰는 제목: 소문자, 빈칸과 문장부호 없음("ME!" = "me"). 부호뿐이면 부호를 남긴다.
+func bareTitle(col string) string {
+	raw := "lower(replace(" + col + ", ' ', ''))"
+	return "coalesce(nullif(regexp_replace(" + raw + ", '" + asciiPunct.String() + "', '', 'g'), ''), " + raw + ")"
+}
+
+// searchSongsLatin은 한글이 없는 검색어를 song_info의 col과 song_foreign_name의 names 칸에서 찾는다.
+// 앞부분이 같은 곡, 그중에서도 완전히 같은 곡이 먼저다. 다음은 발음만 맞은 곡보다 적힌 이름이 맞은 곡, 원곡, 인기곡이다. 이름 행이 없는 곡의 null은 false로 센다.
+// col, names, same은 코드 상수만 넘긴다(SQL에 직접 들어간다). same은 col이 kws(?) 중 하나와 같은지다(부호를 뺀 kws도 함께 들어간다).
+func searchSongsLatin(ctx context.Context, db *sql.DB, col string, names []string, same string, kws []string, limit, offset int) (models.SongInfoSlice, error) {
+	if kws[0] == "" {
+		return models.SongInfoSlice{}, nil
+	}
+	contains, prefix, exact := []string{}, []string{}, []string{}
+	for _, kw := range kws {
+		esc := likeEscaper.Replace(kw)
+		contains, prefix, exact = append(contains, "%"+esc+"%"), append(prefix, esc+"%"), append(exact, kw)
+		if bare := asciiPunct.ReplaceAllString(kw, ""); bare != "" {
+			exact = append(exact, bare)
+		}
+	}
+	starts, startArgs := []string{"replace(song_info." + col + ", ' ', '') ilike any(?)"}, []any{prefix}
+	equal, equalArgs := []string{same}, []any{exact}
+	written, writtenArgs := []string{"replace(song_info." + col + ", ' ', '') ilike any(?)"}, []any{contains}
+	found, foundArgs := []string{}, []any{contains}
+	for _, name := range names {
+		squeezed, pattern := "replace(f."+name+", ' ', '')", contains
+		if name == "name_roman" && utf8.RuneCountInString(kws[0]) < romanMiddleMin {
+			pattern = prefix
+		}
+		found, foundArgs = append(found, squeezed+" ilike any(?)"), append(foundArgs, pattern)
+		starts, startArgs = append(starts, squeezed+" ilike any(?)"), append(startArgs, prefix)
+		equal, equalArgs = append(equal, bareTitle("f."+name)+" = any(?::text[])"), append(equalArgs, exact)
+		if name != "name_roman" {
+			written, writtenArgs = append(written, squeezed+" ilike any(?)"), append(writtenArgs, contains)
+		}
+	}
+	return models.SongInfos(
+		qm.LeftOuterJoin("song_foreign_name f on f.song_info_id = song_info.song_info_id"),
+		// 두 표를 따로 찾아 합친다. 한 조건에 or로 묶으면 이름 색인을 못 쓴다
+		qm.Where(`song_info.song_info_id = any(array(select song_info_id from song_info where replace(`+col+`, ' ', '') ilike any(?)
+			union all select f.song_info_id from song_foreign_name f where `+strings.Join(found, " or ")+`))`, foundArgs...),
+		qm.OrderBy(`coalesce(`+strings.Join(starts, " or ")+`, false) desc, coalesce(`+strings.Join(equal, " or ")+`, false) desc, coalesce(`+strings.Join(written, " or ")+`, false) desc,
+			(coalesce(song_info.is_mr, false) or coalesce(song_info.is_live, false)), song_info.melon_likes desc nulls last, song_info.song_info_id`,
+			slices.Concat(startArgs, equalArgs, writtenArgs)...),
+		qm.Limit(limit), qm.Offset(offset),
+	).All(ctx, db)
+}
+
 func noSpaces(s string) string { return strings.Join(strings.Fields(s), "") }
 
 func searchSongsByName(ctx context.Context, db *sql.DB, keyword string, limit, offset int) (models.SongInfoSlice, error) {
 	kw := noSpaces(keyword)
+	if !hangul.MatchString(kw) {
+		return searchSongsLatin(ctx, db, "song_name", []string{"name_en", "name_roman"},
+			bareTitle("song_info.song_name")+" = any(?::text[])", []string{strings.ToLower(kw)}, limit, offset)
+	}
 	return searchSongs(ctx, db, "song_name", "similarity(song_name, ?)", kw, []string{kw}, limit, offset)
 }
 
@@ -427,6 +489,10 @@ func searchSongsByArtist(ctx context.Context, db *sql.DB, keyword string, limit,
 		kws = append(kws, strings.ToLower(noSpaces(alias))) // "비투비"로 찾아도 BTOB로 등록된 곡이 나온다
 	}
 	// 괄호 앞(피처링·소속 그룹을 뺀) 가수 중에 검색어와 같은 이름이 있는지
-	return searchSongs(ctx, db, "artist_name", `(string_to_array(split_part(lower(replace(artist_name, ' ', '')), '(', 1), ',') && ?::text[])`,
+	const sameArtist = `(string_to_array(split_part(lower(replace(artist_name, ' ', '')), '(', 1), ',') && ?::text[])`
+	if !hangul.MatchString(keyword) {
+		return searchSongsLatin(ctx, db, "artist_name", []string{"artist_en"}, sameArtist, kws, limit, offset)
+	}
+	return searchSongs(ctx, db, "artist_name", sameArtist,
 		kws, kws, limit, offset)
 }
