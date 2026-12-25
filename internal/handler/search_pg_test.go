@@ -116,3 +116,31 @@ func TestSearchSongsByNameSameTitlePopularFirst(t *testing.T) {
 	songs, err := searchSongsByName(context.Background(), db, "가시", 10, 0)
 	assert.Equal(t, []int{3, 1, 2, 4}, searchNumbers(t, songs, err))
 }
+
+// 한글로 찾으면 영어 이름으로 등록된 곡이, 영어로 찾으면 한글 이름으로 등록된 곡이 나온다.
+func TestSearchSongsByArtistOtherLanguageName(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	addSearchSong(t, db, "다른 가수가 부른 곡", "비투비포유(BTOB 4U)", 1, 9000, false, false)
+	addSearchSong(t, db, "덜 유명", "BTOB", 2, 10, false, false)
+	addSearchSong(t, db, "대표곡", "BTOB(서은광,이창섭)", 3, 900, false, false)
+	addSearchSong(t, db, "멤버 솔로", "서은광(BTOB)", 4, 5000, false, false)
+	addSearchSong(t, db, "봄날", "방탄소년단", 5, 900, false, false)
+	addSearchSong(t, db, "영어로 적힌 곡", "RM(BTS)", 6, 9000, false, false)
+	addSearchSong(t, db, "스키즈 곡", "스트레이 키즈", 7, 10, false, false)
+	addSearchSong(t, db, "상관없는 곡", "아무개", 8, 99999, false, false)
+	for _, tc := range []struct {
+		kw   string
+		want []int
+	}{
+		{"비투비", []int{3, 2, 1, 4}},
+		{"btob", []int{3, 2, 1, 4}},
+		{"BTS", []int{5, 6}},
+		{"stray kids", []int{7}},
+		{"없는가수", []int{}},
+	} {
+		songs, err := searchSongsByArtist(context.Background(), db, tc.kw, 20, 0)
+		assert.Equal(t, tc.want, searchNumbers(t, songs, err), tc.kw)
+	}
+	songs, err := searchSongsByName(context.Background(), db, "BTS", 20, 0)
+	assert.Empty(t, searchNumbers(t, songs, err), "제목 검색에는 가수 이름표를 쓰지 않는다")
+}

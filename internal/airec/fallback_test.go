@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"reflect"
+	"strings"
 	"testing"
 
 	"SingSong-Server/internal/pkg"
@@ -254,5 +255,18 @@ func TestFallbackGirlfriendPersonVsGroup(t *testing.T) {
 	}
 	if q = ParseFallback(ctx, db, testVocab, "여자친구랑 비슷한 노래"); !reflect.DeepEqual(q.LikeArtists, []string{"여자친구"}) {
 		t.Errorf("group: %+v", q)
+	}
+}
+
+func TestArtistAlias(t *testing.T) {
+	for in, want := range map[string]string{"비투비": "BTOB", "BTS": "방탄소년단", "Stray Kids": "스트레이 키즈", "아무개": ""} {
+		if got := ArtistAlias(in); got != want {
+			t.Errorf("ArtistAlias(%q) = %q, want %q", in, got, want)
+		}
+	}
+	for k := range artistAlias { // ArtistAlias lowers the typed name and drops spaces, so any other key can never match
+		if k != strings.ToLower(strings.Join(strings.Fields(k), "")) {
+			t.Errorf("key %q must be lower case without spaces", k)
+		}
 	}
 }

@@ -82,8 +82,10 @@ var (
 	personWord = regexp.MustCompile(`^(여자친구|남자친구|친구|엄마|아빠)(랑|이랑|하고|한테|에게|와|과)$`)
 )
 
-// artistAlias maps the Korean names people type to the DB names of artists filed only in Latin letters (most liked first).
-// shortcut: hand-kept top ~50 by Melon likes, no spaces in keys; add a name when a fallback search misses one.
+// artistAlias maps the names people type to the DB name of an artist filed only in the other language, both ways.
+// Song search (the whole text is the name) and the AI fallback (one word of a sentence) share it, so leave out words
+// that are common in Korean sentences ("산이", "토일", "hot").
+// shortcut: hand-kept popular artists, keys in lower case without spaces; add a name when a search misses one.
 var artistAlias = map[string]string{
 	"아이유": "IU", "지드래곤": "G-DRAGON", "비투비": "BTOB", "뉴진스": "NewJeans", "십센치": "10CM", "엑소": "EXO",
 	"엠씨더맥스": "MC THE MAX", "디피알라이브": "DPR LIVE", "헌트릭스": "HUNTR/X", "보이넥스트도어": "BOYNEXTDOOR",
@@ -95,6 +97,49 @@ var artistAlias = map[string]string{
 	"플라이투더스카이": "Fly To The Sky", "더네임": "The Name", "에이트": "8Eight", "제이홉": "j-hope", "트레저": "TREASURE",
 	"비원에이포": "B1A4", "슈퍼엠": "SuperM", "에이치오티": "H.O.T", "엔시티위시": "NCT WISH", "엑시드": "EXID",
 	"트와이스": "TWICE", "세븐틴": "SEVENTEEN", "에스파": "aespa", "아이브": "IVE", "르세라핌": "LE SSERAFIM",
+	"스키즈": "스트레이 키즈", "소시": "소녀시대", "여자아이들": "(여자)아이들", "볼사": "볼빨간사춘기", "투바투": "투모로우바이투게더", "에스지워너비": "SG워너비",
+	"엔시티": "NCT", "엔시티유": "NCT U", "에프티아일랜드": "FT Island", "투에이엠": "2AM", "포미닛": "4minute", "더블에스501": "SS501",
+	"갓세븐": "GOT7", "케이씨엠": "KCM", "에스이에스": "S.E.S", "왁스": "WAX", "비엠케이": "BMK", "더원": "The One", "피에이치원": "pH-1",
+	"식케이": "Sik-K", "버벌진트": "Verbal Jint", "더콰이엇": "The Quiett", "슈프림팀": "Supreme Team", "비에이피": "B.A.P",
+	"엠씨스나이퍼": "MC Sniper", "mc스나이퍼": "MC Sniper", "디제이디오씨": "DJ DOC", "디제이덕": "DJ DOC", "유키스": "U-KISS",
+	"엔알지": "NRG", "엠투엠": "M TO M", "스윗소로우": "Sweet Sorrow", "라디": "Ra.D", "바비킴": "Bobby Kim", "영케이": "Young K",
+	"알엠": "RM", "어거스트디": "Agust D", "비아이": "B.I", "소코도모": "sokodomo", "요아소비": "YOASOBI", "크래비티": "CRAVITY",
+	"엑스디너리히어로즈": "Xdinary Heroes", "엑디즈": "Xdinary Heroes", "케플러": "Kep1er", "제이와이제이": "JYJ", "씨엘": "CL",
+	"씨엘씨": "CLC", "세카이노오와리": "SEKAI NO OWARI", "원오크록": "ONE OK ROCK", "킹누": "King Gnu", "에이머": "Aimer",
+	"바운디": "Vaundy", "스파이에어": "SPYAIR", "웨이션브이": "WayV", "mc더맥스": "MC THE MAX", "지디": "G-DRAGON",
+	"찰리푸스": "Charlie Puth", "에드시런": "Ed Sheeran", "라우브": "Lauv", "아리아나그란데": "Ariana Grande",
+	"저스틴비버": "Justin Bieber", "빌리아일리시": "Billie Eilish", "앤마리": "Anne-Marie", "마룬5": "Maroon 5",
+	"마룬파이브": "Maroon 5", "브루노마스": "Bruno Mars", "시아": "Sia", "테일러스위프트": "Taylor Swift", "트로이시반": "Troye Sivan",
+	"샘스미스": "Sam Smith", "아델": "Adele", "이매진드래곤스": "Imagine Dragons", "머라이어캐리": "Mariah Carey",
+	"앨런워커": "Alan Walker", "콜드플레이": "Coldplay", "포스트말론": "Post Malone", "해리스타일스": "Harry Styles",
+	"션멘데스": "Shawn Mendes", "두아리파": "Dua Lipa", "오아시스": "Oasis", "퀸": "Queen", "위켄드": "The Weeknd", "어셔": "Usher",
+	"메간트레이너": "Meghan Trainor", "마이클잭슨": "Michael Jackson", "원리퍼블릭": "OneRepublic", "그린데이": "Green Day",
+	"카밀라카베요": "Camila Cabello", "라디오헤드": "Radiohead", "아비치": "Avicii", "레이디가가": "Lady Gaga",
+	"올리비아로드리고": "Olivia Rodrigo", "사브리나카펜터": "Sabrina Carpenter", "제이슨므라즈": "Jason Mraz", "케이티페리": "Katy Perry",
+	"에이브릴라빈": "Avril Lavigne", "원디렉션": "One Direction", "셀레나고메즈": "Selena Gomez", "비욘세": "Beyonce",
+	"리한나": "Rihanna", "비틀즈": "Beatles", "아바": "ABBA", "웨스트라이프": "Westlife", "본조비": "Bon Jovi",
+	"휘트니휴스턴": "Whitney Houston", "셀린디온": "Celine Dion", "엘튼존": "Elton John", "에미넴": "Eminem",
+	"린킨파크": "Linkin Park", "스티비원더": "Stevie Wonder", "핏불": "Pitbull", "요네즈켄시": "米津玄師", "아이묭": "あいみょん",
+	"라르크앙시엘": "L'Arc~en~Ciel", "래드윔프스": "RADWIMPS", "유우리": "優里", "오피셜히게단디즘": "Official髭男dism",
+	"미세스그린애플": "Mrs. GREEN APPLE",
+	"bts":     "방탄소년단", "blackpink": "블랙핑크", "bigbang": "빅뱅", "day6": "데이식스", "redvelvet": "레드벨벳", "txt": "투모로우바이투게더",
+	"tomorrowxtogether": "투모로우바이투게더", "straykids": "스트레이 키즈", "seventeen": "세븐틴", "twice": "트와이스",
+	"mamamoo": "마마무", "shinee": "샤이니", "superjunior": "슈퍼주니어", "snsd": "소녀시대", "girls'generation": "소녀시대",
+	"wannaone": "워너원", "monstax": "몬스타엑스", "theboyz": "더보이즈", "infinite": "인피니트", "apink": "에이핑크",
+	"ohmygirl": "오마이걸", "gfriend": "여자친구", "izone": "아이즈원", "blockb": "블락비", "zico": "지코", "psy": "싸이",
+	"crush": "크러쉬", "heize": "헤이즈", "zion.t": "자이언티", "taeyeon": "태연", "n.flying": "엔플라잉", "nflying": "엔플라잉",
+	"ateez": "에이티즈", "astro": "아스트로", "vixx": "빅스", "wondergirls": "원더걸스", "ioi": "아이오아이", "fromis9": "프로미스나인",
+	"fromis_9": "프로미스나인", "beast": "비스트", "epikhigh": "에픽하이", "nell": "넬", "hyukoh": "혁오", "nuest": "뉴이스트",
+	"nu'est": "뉴이스트", "sistar": "씨스타", "kara": "카라", "wjsn": "우주소녀", "lovelyz": "러블리즈", "jungkook": "정국",
+	"sunmi": "선미", "chungha": "청하", "paulkim": "폴킴", "jannabi": "잔나비", "davichi": "다비치", "melomance": "멜로망스",
+	"shinhwa": "신화", "sechskies": "젝스키스", "boa": "보아", "loona": "이달의 소녀", "gidle": "(여자)아이들", "g-idle": "(여자)아이들",
+	"(g)i-dle": "(여자)아이들", "sgwannabe": "SG워너비", "teentop": "틴탑", "ses": "S.E.S", "vos": "V.O.S",
+	"kwill": "K.Will", "gd": "G-DRAGON",
+}
+
+// ArtistAlias returns the DB name for a typed artist name filed in the other language, or "".
+func ArtistAlias(name string) string {
+	return artistAlias[strings.ToLower(strings.Join(strings.Fields(name), ""))]
 }
 
 func kwMatch(tok, w string) bool {
@@ -240,7 +285,7 @@ func exactArtists(ctx context.Context, db *sql.DB, toks []string) []string {
 	var keys []string
 	for _, t := range toks {
 		keys = append(keys, strings.ToLower(t))
-		if a, ok := artistAlias[t]; ok {
+		if a := ArtistAlias(t); a != "" {
 			keys = append(keys, strings.ToLower(a))
 		}
 	}
