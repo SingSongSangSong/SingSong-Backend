@@ -675,3 +675,12 @@ create table if not exists song_foreign_name (
 create index if not exists idx_song_foreign_name_en on song_foreign_name using gin (replace(name_en, ' ', '') gin_trgm_ops);
 create index if not exists idx_song_foreign_name_roman on song_foreign_name using gin (replace(name_roman, ' ', '') gin_trgm_ops);
 create index if not exists idx_song_foreign_artist_en on song_foreign_name using gin (replace(artist_en, ' ', '') gin_trgm_ops);
+
+-- 외국인용 웹 화면(/api/sing)의 하루 개수. IP·검색어·고른 곡은 담지 않는다.
+create table if not exists sing_web_count (
+    day date not null, -- 한국 날짜
+    lang varchar(2) not null,
+    event varchar(8) not null,
+    n integer not null,
+    primary key (day, lang, event)
+);

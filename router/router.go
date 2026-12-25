@@ -50,8 +50,8 @@ func sentryOptions() sentry.ClientOptions {
 		BeforeSend: func(e *sentry.Event, _ *sentry.EventHint) *sentry.Event {
 			if e.Request != nil {
 				delete(e.Request.Headers, "Cf-Connecting-Ip")
-				// 코노 방: 친구가 쓴 검색어와 이름은 남기지 않는다
-				if strings.Contains(e.Request.URL, "/api/room/") {
+				// 코노 방과 외국인용 화면: 쓴 검색어와 이름은 남기지 않는다
+				if strings.Contains(e.Request.URL, "/api/room/") || strings.Contains(e.Request.URL, "/api/sing/") {
 					e.Request.Data = ""
 				}
 			}
@@ -70,7 +70,9 @@ func SetupRouter(db *sql.DB, rdb *redis.Client, firebaseApp *firebase.App) *gin.
 	r := gin.New()
 	r.Use(gin.LoggerWithConfig(gin.LoggerConfig{
 		SkipPaths: []string{"/api/v1/konos"},
-		Skip:      func(c *gin.Context) bool { return c.FullPath() == "/api/room/:code/state" && c.Writer.Status() < 500 }, // 2초마다 온다
+		Skip: func(c *gin.Context) bool { // 앞은 2초마다 오고, 뒤는 주소에 고른 곡이 있다
+			return (c.FullPath() == "/api/room/:code/state" || c.FullPath() == "/api/sing/s/:ids") && c.Writer.Status() < 500
+		},
 	}), gin.Recovery())
 
 	aiDeps := airec.Deps{DB: db, RDB: rdb, Gemini: airec.NewGeminiFromEnv(), Vocab: cachedVocab(db), Now: time.Now}
@@ -230,6 +232,8 @@ func SetupRouter(db *sql.DB, rdb *redis.Client, firebaseApp *firebase.App) *gin.
 		room.POST("/act", handler.RoomAct(db, rdb, time.Now))
 		room.POST("/songs", handler.RoomSongs(db, rdb, time.Now))
 	}
+
+	handler.SingRoutes(r, db, rdb, time.Now) // 외국인용 웹 화면. 로그인 없음
 
 	r.GET("/api/v1/explore", middleware.AuthMiddleware(db), handler.Explore(db, aiDeps))
 	r.GET("/api/v1/pick", middleware.AuthMiddleware(db), handler.Pick(db))

@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="{{.Lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0E0F12">
+<title>{{.Title}}</title>
+<meta name="description" content="{{if .About}}{{.About}}{{else}}{{.T.lead}}{{end}}">
+<meta property="og:title" content="{{.Title}}">
+<meta property="og:description" content="{{if .About}}{{.About}}{{else}}{{.T.lead}}{{end}}">
+<meta property="og:image" content="{{.Origin}}/api/sing/card.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="{{.Origin}}{{if .Back}}{{.Back}}{{else}}{{.Path}}{{end}}">
+<style>
+:root { color-scheme: dark; }
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; }
+body { background: #0E0F12; color: #F2F4F7; font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Noto Sans", "Noto Sans KR", "Noto Sans Thai", sans-serif; overflow-wrap: anywhere; }
+main { max-width: 520px; margin: 0 auto; padding: 16px 16px calc(112px + env(safe-area-inset-bottom)); }
+a { color: #5CC8EC; }
+h1 { font-size: 26px; line-height: 1.35; }
+h2 { font-size: 18px; line-height: 1.4; margin: 28px 0 8px; }
+.muted { color: #9BA3B0; font-size: 14px; }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
+.top > a { color: #F2F4F7; font-weight: 800; text-decoration: none; padding: 10px 0; }
+select, input[type=search] { min-height: 44px; border: 1px solid #3A3F49; border-radius: 12px; background: #17191E; color: inherit; font: inherit; }
+select { padding: 0 8px; max-width: 170px; }
+input[type=search] { width: 100%; min-height: 50px; padding: 0 16px; margin-top: 16px; }
+input::placeholder { color: #9BA3B0; }
+button, .btn { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 8px 16px; border: 0; border-radius: 14px; background: #22252C; color: #F2F4F7; font: inherit; font-weight: 700; text-align: center; text-decoration: none; cursor: pointer; }
+.primary { background: #2BB3E0; color: #06222C; }
+:focus-visible { outline: 2px solid #2BB3E0; outline-offset: 2px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chips a { display: flex; align-items: center; min-height: 44px; padding: 6px 14px; border-radius: 22px; background: #22252C; color: #F2F4F7; font-size: 15px; text-decoration: none; }
+.chips a[aria-current] { background: #12506A; }
+ul, ol { padding: 0; list-style: none; }
+.songs li { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid #22252C; }
+.songs label { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 10px 0; }
+.songs input { flex: none; width: 22px; height: 22px; accent-color: #2BB3E0; }
+.songs label > span { min-width: 0; }
+.songs b, .songs small { display: block; }
+.songs small { color: #9BA3B0; font-size: 14px; }
+.no { flex: none; min-width: 76px; padding: 8px; background: none; color: #5CC8EC; font-size: 18px; font-variant-numeric: tabular-nums; }
+body:not(.js) .songs input { display: none; }
+.stack { display: grid; gap: 12px; }
+.bar { position: fixed; left: 0; right: 0; bottom: 0; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: #0E0F12; border-top: 1px solid #22252C; }
+.bar > div { display: flex; gap: 10px; max-width: 488px; margin: 0 auto; }
+.bar .primary { flex: 1; }
+details { margin-top: 28px; }
+summary { padding: 12px 0; font-weight: 700; cursor: pointer; }
+details li { padding: 6px 0 6px 28px; position: relative; }
+details li b { position: absolute; left: 0; color: #5CC8EC; }
+footer { margin-top: 32px; }
+dialog { width: min(100% - 32px, 440px); max-height: calc(100% - 32px); margin: auto; padding: 24px 20px; border: 0; border-radius: 20px; background: #17191E; color: inherit; }
+dialog::backdrop { background: rgba(0, 0, 0, .7); }
+#bigNo { font-size: 64px; font-weight: 800; line-height: 1.1; text-align: center; font-variant-numeric: tabular-nums; }
+.center { text-align: center; }
+#cardImage { display: block; max-width: 100%; max-height: 52vh; margin: 0 auto; border-radius: 14px; }
+.colors { display: flex; justify-content: center; gap: 4px; }
+.colors button { min-height: 44px; width: 44px; padding: 0; background: none; }
+.colors i { width: 30px; height: 30px; border-radius: 50%; border: 2px solid #5A606C; }
+.colors [aria-pressed=true] i { border-color: #fff; box-shadow: 0 0 0 2px #2BB3E0; }
+#toast { position: fixed; left: 16px; right: 16px; bottom: calc(96px + env(safe-area-inset-bottom)); z-index: 5; display: flex; justify-content: center; pointer-events: none; }
+#toast span { background: #F2F4F7; color: #0E0F12; border-radius: 12px; padding: 10px 16px; }
+</style>
+</head>
+<body>
+<main>
+  <nav class="top">
+    <a href="/api/sing{{.Q}}">SingSong</a>
+    <select id="lang" aria-label="{{.T.language}}">{{range .Langs}}<option value="{{.URL}}"{{if .On}} selected{{end}}>{{.Name}}</option>{{end}}</select>
+  </nav>
+
+  {{if eq .Page "home"}}
+  <h1>{{.T.home}}</h1>
+  <p class="muted">{{.T.lead}}</p>
+  <input id="q" type="search" enterkeyhint="search" autocomplete="off" maxlength="50" placeholder="{{.T.search}}" aria-label="{{.T.search}}">
+  <section id="found" hidden>
+    <h2>{{.T.results}}</h2>
+    <p id="status" class="muted" role="status"></p>
+    <ul id="foundSongs" class="songs"></ul>
+  </section>
+  <div id="browse">
+    {{if .Artists}}<h2>{{.T.artists}}</h2>
+    <div class="chips">{{range .Artists}}<a href="{{.URL}}{{$.Q}}">{{.Name}}</a>{{end}}</div>{{end}}
+    <h2>{{.T.popular}}</h2>
+    <div class="chips">{{range .Tabs}}<a href="{{.URL}}"{{if .On}} aria-current="true"{{end}}>{{.Name}}</a>{{end}}</div>
+    {{template "songs" .}}
+  </div>
+  {{else if eq .Page "artist"}}
+  <h1>{{.Title}}</h1>
+  <p class="muted">{{.Count}} · {{.T.pickLead}}</p>
+  {{template "songs" .}}
+  <p style="margin-top:20px"><a href="/api/sing{{.Q}}">{{.T.all}}</a></p>
+  {{else if eq .Page "list"}}
+  <h1>{{.Title}}</h1>
+  <p class="muted">{{.T.setLead}}</p>
+  {{template "songs" .}}
+  <div class="stack" style="margin-top:20px">
+    <a id="mine" class="btn primary" href="{{.Back}}{{.Q}}">{{.T.mine}}</a>
+    <button id="card" hidden>{{.T.card}}</button>
+    <button id="shareLink" hidden>{{.T.shareLink}}</button>
+    <p id="link" class="muted center" style="-webkit-user-select:all;user-select:all" hidden></p>
+  </div>
+  {{else}}
+  <h1>{{.T.noArtist}}</h1>
+  <p style="margin-top:20px"><a class="btn primary" href="/api/sing{{.Q}}">{{.T.all}}</a></p>
+  {{end}}
+
+  <details{{if eq .Page "home"}} open{{end}}>
+    <summary>{{.T.how}}</summary>
+    <ol class="muted"><li><b>1</b>{{.T.how1}}</li><li><b>2</b>{{.T.how2}}</li><li><b>3</b>{{.T.how3}}</li><li><b>4</b>{{.T.how4}}</li><li><b>5</b>{{.T.how5}}</li></ol>
+  </details>
+  <footer class="muted">{{.T.footer}}</footer>
+</main>
+
+{{if ne .Page "list"}}<div id="bar" class="bar" hidden><div><button id="clear">{{.T.clear}}</button><button id="make" class="primary"></button></div></div>{{end}}
+<dialog id="number" aria-labelledby="bigNo"><div class="stack">
+  <p id="bigTitle" class="center"></p>
+  <p id="bigNo"></p>
+  <p class="center">{{.T.press}}</p>
+  <form method="dialog" class="stack"><button class="primary">{{.T.close}}</button></form>
+</div></dialog>
+<dialog id="cardBox" aria-label="{{.T.cardTitle}}"><div class="stack">
+  <img id="cardImage" alt="{{.T.cardTitle}}">
+  <div id="colors" class="colors"></div>
+  <button id="send" class="primary"></button>
+  <p class="muted center">{{.T.hold}}</p>
+  <form method="dialog" class="stack"><button>{{.T.close}}</button></form>
+</div></dialog>
+<div id="toast" role="status"></div>
+{{if .QR}}<script>{{.QR}}</script>{{end}}
+<script>
+(function () {
+  var T = {{.T}}, lang = {{.Lang}}, page = {{.Page}}, q = {{.Q}}, songs = {{.Songs}}, who = {{.Who}}, mixed = {{.Mixed}};
+  var $ = function (id) { return document.getElementById(id); };
+  var max = 5, base = '/api/sing';
+  document.body.className = 'js';
+
+  function el(tag, text, cls) {
+    var e = document.createElement(tag);
+    if (text) { e.textContent = text; }
+    if (cls) { e.className = cls; }
+    return e;
+  }
+  function say(key, value) { return T[key].replace(/\{\w+\}/, function () { return value; }); }
+  function post(path, body) {
+    return fetch(base + path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body), keepalive: true});
+  }
+  function count(event) { post('/count', {event: event, lang: lang}).catch(function () {}); }
+  var toastTimer = 0;
+  function toast(text) {
+    clearTimeout(toastTimer);
+    $('toast').replaceChildren(el('span', text));
+    toastTimer = setTimeout(function () { $('toast').replaceChildren(); }, 3000);
+  }
+
+  // 고른 곡 번호. 저장이 막힌 브라우저에서는 이 화면에서만 남는다
+  var picked = [];
+  function loadPicked() {
+    try {
+      var saved = JSON.parse(localStorage.getItem('sing'));
+      if (Array.isArray(saved)) { picked = saved.filter(Number.isInteger).slice(0, max); }
+    } catch (e) {}
+  }
+  function savePicked() { try { localStorage.setItem('sing', JSON.stringify(picked)); } catch (e) {} }
+  loadPicked();
+
+  $('lang').onchange = function () { location.href = this.value; };
+
+  function openNumber(song) {
+    $('bigTitle').textContent = song.title + ' · ' + song.artist;
+    $('bigNo').textContent = song.number;
+    $('number').showModal();
+    count('number');
+  }
+  function drawPicked() {
+    document.querySelectorAll('.songs input').forEach(function (box) { box.checked = picked.indexOf(Number(box.value)) >= 0; });
+    if ($('bar')) {
+      $('bar').hidden = !picked.length;
+      $('make').textContent = say('make', picked.length);
+    }
+  }
+  function wire(li, song) {
+    li.querySelector('.no').onclick = function () { openNumber(song); };
+    var box = li.querySelector('input');
+    if (!box) { return; }
+    box.onchange = function () {
+      var at = picked.indexOf(song.id);
+      if (at >= 0) { picked.splice(at, 1); }
+      else if (picked.length < max) { picked.push(song.id); }
+      else { toast(T.full); }
+      savePicked();
+      drawPicked();
+    };
+  }
+  document.querySelectorAll('#songs li').forEach(function (li, i) { wire(li, songs[i]); });
+  if ($('bar')) {
+    $('clear').onclick = function () { picked = []; savePicked(); drawPicked(); };
+    $('make').onclick = function () { location.href = base + '/s/' + picked.join('-') + q; };
+  }
+  drawPicked();
+  window.addEventListener('pageshow', function (e) { if (e.persisted) { loadPicked(); drawPicked(); } }); // 뒤로 왔을 때
+
+  // ---- 찾기
+  if (page === 'home') {
+    var timer = 0, asked = 0;
+    var find = function () {
+      var text = $('q').value.trim(), mine = ++asked;
+      $('found').hidden = !text;
+      $('browse').hidden = !!text;
+      if (!text) { return; }
+      $('status').textContent = T.searching;
+      post('/songs', {q: text}).then(function (res) { if (!res.ok) { throw res.status; } return res.json(); }).then(function (j) {
+        if (mine !== asked) { return; }
+        $('status').textContent = j.data.songs.length ? '' : T.none;
+        $('foundSongs').replaceChildren.apply($('foundSongs'), j.data.songs.map(function (s) {
+          var li = el('li'), label = el('label'), box = el('input'), words = el('span');
+          box.type = 'checkbox';
+          box.value = s.id;
+          box.setAttribute('aria-label', say('pick', s.title));
+          words.append(el('b', s.title), el('small', (s.sub ? s.sub + ' · ' : '') + s.artist));
+          label.append(box, words);
+          li.append(label, el('button', String(s.number), 'no'));
+          wire(li, s);
+          return li;
+        }));
+        drawPicked();
+        count('find');
+      }).catch(function () {
+        if (mine !== asked) { return; }
+        $('foundSongs').replaceChildren();
+        $('status').textContent = T.error;
+      });
+    };
+    $('q').oninput = function () { clearTimeout(timer); timer = setTimeout(find, 350); };
+    if ($('q').value) { find(); } // 뒤로 와서 검색어가 남아 있을 때
+  }
+
+  // ---- 세트리스트와 카드
+  if (page !== 'list') { if (page !== 'none') { count(page); } return; }
+
+  var ids = songs.map(function (s) { return s.id; }), link = location.origin + base + '/s/' + ids.join('-');
+  var own = picked.join('-') === ids.join('-');
+  $('card').hidden = $('shareLink').hidden = false;
+  $('link').textContent = link; // 복사도 공유도 안 되는 브라우저에서 길게 눌러 고른다
+  if (own) {
+    $('mine').textContent = T.edit;
+    $('mine').className = 'btn';
+    $('card').className = 'primary';
+    $('mine').parentNode.insertBefore($('card'), $('mine'));
+    $('mine').parentNode.insertBefore($('shareLink'), $('mine'));
+  } else {
+    count('list');
+    $('mine').onclick = function () { count('mine'); };
+  }
+  $('shareLink').onclick = function () {
+    count('share');
+    if (navigator.share) { navigator.share({title: document.title, url: link}).catch(function () {}); return; }
+    var shown = function () { $('link').hidden = false; };
+    if (navigator.clipboard) { navigator.clipboard.writeText(link).then(function () { toast(T.copied); }, shown); } else { shown(); }
+  };
+
+  var colors = ['#0E0F12', '#6B3FA0', '#C2185B', '#0B6E99', '#0A7A5A', '#B34700'], color = colors[0], file, canSend;
+
+  function drawCard() {
+    var c = el('canvas'), x = c.getContext('2d'), left = 84, right = 996;
+    c.width = 1080; c.height = 1920;
+    // 넘치면 min까지 줄여 보고, 그래도 넘치면 …로 자른다. 그린 글자 크기를 돌려준다
+    function put(text, at, y, size, min, weight, alpha, room, toRight) {
+      var all = Array.from(text), t = text;
+      var fits = function () { x.font = weight + ' ' + size + 'px -apple-system, BlinkMacSystemFont, "Noto Sans", "Noto Sans KR", "Noto Sans Thai", "Noto Sans JP", sans-serif'; return x.measureText(t).width <= room; };
+      while (!fits() && size > min) { size -= 2; }
+      while (!fits() && all.length) { all.pop(); t = all.join('').trim() + '…'; }
+      x.fillStyle = 'rgba(255,255,255,' + alpha + ')';
+      x.textAlign = toRight ? 'right' : 'left';
+      x.fillText(t, at, y);
+      return size;
+    }
+    x.fillStyle = color;
+    x.fillRect(0, 0, c.width, c.height);
+    // 위아래 250은 인스타 스토리의 단추가 덮는다
+    put('MY', left, 330, 64, 64, 800, 0.85, 912);
+    put(who, left, 450, 120, 56, 900, 1, 912);
+    put('SETLIST', left, 550, 64, 64, 800, 0.85, 912);
+    songs.forEach(function (s, i) {
+      var y = 690 + i * 160;
+      put(String(i + 1), left, y, 48, 48, 800, 0.75, 60);
+      put(String(s.number), right, y, 56, 56, 800, 1, 230, true);
+      put(s.title, left + 76, y, 50, 38, 700, 1, 590);
+      var sub = [s.sub, mixed ? s.artist : ''].filter(Boolean).join(' · ');
+      if (sub) { put(sub, left + 76, y + 52, 34, 30, 400, 0.85, 836); }
+    });
+    var qr = qrcode(0, 'M');
+    qr.addData(link);
+    qr.make();
+    var n = qr.getModuleCount(), dot = Math.floor(190 / (n + 4)), side = dot * (n + 4), qx = right - side, qy = 1480;
+    x.fillStyle = '#fff';
+    x.fillRect(qx, qy, side, side);
+    x.fillStyle = '#000';
+    for (var r = 0; r < n; r++) { for (var k = 0; k < n; k++) { if (qr.isDark(r, k)) { x.fillRect(qx + (k + 2) * dot, qy + (r + 2) * dot, dot, dot); } } }
+    put('SingSong', left, 1560, 56, 56, 900, 1, 600);
+    put('TJ karaoke numbers · Korea', left, 1620, 36, 30, 400, 0.85, 660);
+    return c.toDataURL('image/png');
+  }
+  function showCard() {
+    var src = drawCard();
+    $('cardImage').src = src;
+    file = new File([Uint8Array.from(atob(src.split(',')[1]), function (ch) { return ch.charCodeAt(0); })], 'my-setlist.png', {type: 'image/png'});
+    canSend = navigator.canShare && navigator.canShare({files: [file]});
+    $('send').textContent = canSend ? T.shareCard : T.save;
+  }
+  colors.forEach(function (value, i) {
+    var b = el('button'), dot = el('i');
+    dot.style.background = value;
+    b.append(dot);
+    b.setAttribute('aria-label', say('color', i + 1));
+    b.setAttribute('aria-pressed', String(!i));
+    b.onclick = function () {
+      color = value;
+      Array.from($('colors').children).forEach(function (other) { other.setAttribute('aria-pressed', String(other === b)); });
+      showCard();
+    };
+    $('colors').append(b);
+  });
+  $('card').onclick = function () { showCard(); $('cardBox').showModal(); count('card'); };
+  $('send').onclick = function () {
+    if (canSend) {
+      navigator.share({files: [file]}).catch(function (e) { if (e.name !== 'AbortError') { toast(T.hold); } });
+      return;
+    }
+    var a = el('a');
+    a.href = $('cardImage').src;
+    a.download = file.name;
+    a.click();
+  };
+})();
+</script>
+</body>
+</html>
+{{define "songs"}}<ul id="songs" class="songs">{{range .Songs}}
+<li><label>{{if ne $.Page "list"}}<input type="checkbox" value="{{.ID}}" aria-label="{{.Title}}">{{end}}<span><b>{{.Title}}</b><small>{{.Sub}}{{if and .Sub (ne .Artist $.Artist)}} · {{end}}{{if ne .Artist $.Artist}}{{.Artist}}{{end}}</small></span></label><button class="no">{{.Number}}</button></li>{{end}}
+</ul>{{end}}
