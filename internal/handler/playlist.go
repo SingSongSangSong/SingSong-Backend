@@ -37,10 +37,9 @@ type PlaylistAddResponse struct {
 }
 
 // GoRoutine으로 회원가입시에 플레이리스트를 생성한다 (context따로 가져와야함)
-func CreatePlaylist(db *sql.DB, keepName string, memberId int64) {
+func CreatePlaylist(db *sql.DB, keepName string, memberId int64, isPublic bool) {
 	// 플레이리스트 생성
-	m := models.KeepList{MemberID: memberId, KeepName: null.StringFrom(keepName)}
-	err := m.Insert(context.Background(), db, boil.Infer())
+	_, err := db.ExecContext(context.Background(), `insert into keep_list (member_id, keep_name, is_public) values ($1, $2, $3)`, memberId, keepName, isPublic)
 	if err != nil {
 		log.Printf("Error inserting Playlist: %v", err)
 	}
