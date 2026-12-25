@@ -63,6 +63,8 @@
 - 새 주소 `POST /v1/songs/names {songIds}` → `[{songId, nameEn, nameRoman, artistEn}]`. 한 번에 100개까지. 로그인은 다른 곡 주소와 같다.
 
 ## 2. 웹 화면 `/api/sing`
+가수별 페이지와 자랑 카드를 더한다: [최애 세트리스트 설계](2026-12-25-bias-setlist-design.md)
+
 ```
 Sing in Korea                 [EN ▾]
 [ Song or artist                  ]
