@@ -150,11 +150,23 @@ func Withdraw(db *sql.DB, redis *redis.Client) gin.HandlerFunc {
 			return
 		}
 
-		// Delete member
+		// 활동 기록과 곡 평가는 통계로 남기되 복사된 성별·출생연도는 지운다
+		for _, table := range []string{"member_action", "song_review"} {
+			if _, err := db.ExecContext(c.Request.Context(), `update `+table+` set gender = null, birthyear = null where member_id = $1`, memberId); err != nil {
+				pkg.SendToSentryWithStack(c, err)
+				pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
+				return
+			}
+		}
+
+		// Delete member. email은 not null이라 빈 값으로 지운다
 		_, err := models.Members(qm.Where("member_id = ? AND deleted_at is null", memberId)).
 			UpdateAll(c.Request.Context(), db, models.M{
 				"deleted_at": time.Now(),
 				"nickname":   "(알수없음)",
+				"email":      "",
+				"gender":     nil,
+				"birthyear":  nil,
 			})
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
