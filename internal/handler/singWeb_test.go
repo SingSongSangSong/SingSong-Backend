@@ -1,0 +1,158 @@
+package handler
+
+import (
+	"SingSong-Server/internal/pkg"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/redis/go-redis/v9"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// 네 언어가 모두 있고 {n} 같은 자리가 번역에서 빠지지 않았다. 화면이 쓰는 문구가 파일에 다 있다.
+func TestSingText(t *testing.T) {
+	hole := regexp.MustCompile(`\{\w+\}`)
+	holes := func(s string) []string { h := hole.FindAllString(s, -1); slices.Sort(h); return h }
+	for _, lang := range singLangs {
+		assert.Len(t, singText[lang], len(singText["en"]), lang)
+		for key, en := range singText["en"] {
+			assert.NotEmpty(t, singText[lang][key], "%s %s", lang, key)
+			assert.Equal(t, holes(en), holes(singText[lang][key]), "%s %s", lang, key)
+		}
+	}
+	for _, m := range regexp.MustCompile(`\.T\.(\w+)|\bT\.(\w+)`).FindAllStringSubmatch(singHTML, -1) {
+		assert.Contains(t, singText["en"], m[1]+m[2])
+	}
+}
+
+func TestSingLang(t *testing.T) {
+	for _, tc := range []struct{ query, header, want string }{
+		{"", "", "en"}, {"", "th-TH,th;q=0.9,en;q=0.8", "th"}, {"", "ko-KR,ko;q=0.9,en-US;q=0.8", "en"}, {"", "ko", "en"},
+		{"", "in-ID", "id"}, {"", "ja,vi;q=0.5", "vi"}, {"?lang=vi", "th", "vi"}, {"?lang=xx", "th", "th"}, {"", ";;,,q=", "en"},
+	} {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest("GET", "/api/sing"+tc.query, nil)
+		c.Request.Header.Set("Accept-Language", tc.header)
+		assert.Equal(t, tc.want, singLang(c), tc)
+	}
+}
+
+type singEnv struct {
+	r   *gin.Engine
+	ids []int64
+}
+
+func newSingEnv(t *testing.T, rdb *redis.Client) (*singEnv, func(q string, args ...any) int) {
+	db := pkg.NewTestPG(t)
+	e := &singEnv{r: gin.New()}
+	for i, s := range [][2]string{{"아주 NICE", "세븐틴"}, {"울고 싶지 않아", "세븐틴"}, {"봄날", "방탄소년단"}, {"</script><b>x", "세븐틴"}} {
+		e.ids = append(e.ids, addNamedSong(t, db, s[0], s[1], 1000+i, 100-i))
+	}
+	_, err := db.Exec(`insert into song_foreign_name (song_info_id, name_en, name_roman, artist_en) values
+		($1,'Very Nice','aju NICE','SEVENTEEN'), ($2,'','ulgo sipji ana','SEVENTEEN'), ($3,'Spring Day','bomnal','BTS')`, e.ids[0], e.ids[1], e.ids[2])
+	require.NoError(t, err)
+	at := func() time.Time { return time.Date(2026, 12, 25, 15, 30, 0, 0, time.UTC) } // 한국은 26일
+	SingRoutes(e.r, db, rdb, at)
+	return e, func(q string, args ...any) int { return countRows(t, db, q, args...) }
+}
+
+func (e *singEnv) call(method, path, body, ua string) *httptest.ResponseRecorder {
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req.Header.Set("User-Agent", ua)
+	e.r.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestSingPages(t *testing.T) {
+	e, _ := newSingEnv(t, pkg.NewTestRedis(t))
+	home := e.call("GET", "/api/sing", "", "").Body.String()
+	assert.Contains(t, home, "Sing in Korea")
+	assert.Contains(t, home, "Spring Day")
+	assert.NotContains(t, home, "noindex")
+	assert.NotContains(t, home, "/api/sing/a/seventeen", "10곡이 안 되는 가수는 단추가 없다")
+
+	rec := e.call("GET", "/api/sing/a/SEVENTEEN?lang=th", "", "")
+	page := rec.Body.String()
+	assert.Equal(t, 200, rec.Code)
+	assert.Empty(t, rec.Result().Cookies())
+	assert.Contains(t, page, `<html lang="th">`)
+	assert.Contains(t, page, `<link rel="canonical" href="https://example.com/api/sing/a/seventeen?lang=th">`, "언어마다 따로 검색에 나온다")
+	assert.Contains(t, page, `<link rel="alternate" hreflang="vi" href="https://example.com/api/sing/a/seventeen?lang=vi">`)
+	assert.Contains(t, page, `<link rel="alternate" hreflang="x-default" href="https://example.com/api/sing/a/seventeen">`)
+	korean := e.call("GET", "/api/sing/a/"+url.PathEscape("세븐틴"), "", "")
+	assert.Equal(t, 200, korean.Code, "한글 이름으로 와도 같은 가수")
+	assert.Contains(t, korean.Body.String(), `<link rel="canonical" href="https://example.com/api/sing/a/seventeen">`)
+	for _, want := range []string{"Very Nice", "아주 NICE (aju NICE)", "1000", "ulgo sipji ana", "울고 싶지 않아", "SEVENTEEN"} {
+		assert.Contains(t, page, want)
+	}
+	assert.NotContains(t, page, "Spring Day")
+	assert.NotContains(t, page, "<b>x")
+	assert.NotContains(t, page, "</script><b>")
+
+	rec = e.call("GET", "/api/sing/a/nobody", "", "")
+	assert.Equal(t, 404, rec.Code)
+	assert.Contains(t, rec.Body.String(), "have a page for this artist yet")
+	assert.Contains(t, rec.Body.String(), `href="/api/sing"`)
+}
+
+func TestSingSetlist(t *testing.T) {
+	e, _ := newSingEnv(t, pkg.NewTestRedis(t))
+	page := e.call("GET", fmt.Sprintf("/api/sing/s/%d-%d", e.ids[1], e.ids[0]), "", "").Body.String()
+	assert.Contains(t, page, "MY SEVENTEEN SETLIST")
+	assert.Contains(t, page, `<meta property="og:description" content="ulgo sipji ana, Very Nice">`)
+	assert.Contains(t, page, fmt.Sprintf(`<meta property="og:url" content="https://example.com/api/sing/s/%d-%d">`, e.ids[1], e.ids[0]), "링크 미리보기가 canonical을 따라 가수 페이지로 가지 않게")
+	assert.Contains(t, page, `<link rel="canonical" href="https://example.com/api/sing/a/seventeen">`)
+	assert.NotContains(t, page, "hreflang")
+	assert.Less(t, strings.Index(page, "ulgo sipji ana</b>"), strings.Index(page, "Very Nice</b>"), "고른 순서")
+	assert.Contains(t, page, `/api/sing/a/seventeen`)
+	assert.NotContains(t, page, "· SEVENTEEN", "한 가수면 줄마다 가수 이름을 되풀이하지 않는다")
+	page = e.call("GET", fmt.Sprintf("/api/sing/s/%d-%d-999", e.ids[0], e.ids[2]), "", "").Body.String()
+	assert.Contains(t, page, "MY K-POP SETLIST")
+	assert.Contains(t, page, "· SEVENTEEN")
+
+	for _, bad := range []string{"999", "abc", "1-2-3-4-5-6", "1--2", "99999999999999999999", "-1", "1%00"} {
+		rec := e.call("GET", "/api/sing/s/"+bad, "", "")
+		assert.Equal(t, http.StatusFound, rec.Code, bad)
+		assert.Equal(t, "/api/sing", rec.Header().Get("Location"), bad)
+	}
+}
+
+func TestSingFindAndCount(t *testing.T) {
+	e, count := newSingEnv(t, pkg.NewTestRedis(t))
+	body := e.call("POST", "/api/sing/songs", `{"q":"very nice"}`, "").Body.String()
+	assert.Contains(t, body, `"title":"Very Nice"`)
+	assert.Contains(t, body, `"slug":"seventeen"`)
+	assert.Equal(t, 400, e.call("POST", "/api/sing/songs", `{"q":"`+strings.Repeat("a", 51)+`"}`, "").Code)
+	assert.Contains(t, e.call("POST", "/api/sing/songs", `{"q":" \u0000 "}`, "").Body.String(), `"songs":[]`)
+
+	for range 2 {
+		assert.Equal(t, 204, e.call("POST", "/api/sing/count", `{"event":"card","lang":"th"}`, "Mozilla").Code)
+	}
+	assert.Equal(t, 204, e.call("POST", "/api/sing/count", `{"event":"card","lang":"th"}`, "Googlebot/2.1").Code)
+	assert.Equal(t, 1, count("sing_web_count"))
+	assert.Equal(t, 1, count("sing_web_count where day = '2026-12-26' and lang = 'th' and event = 'card' and n = 2"))
+	assert.Equal(t, 400, e.call("POST", "/api/sing/count", `{"event":"x","lang":"th"}`, "").Code)
+	assert.Equal(t, 400, e.call("POST", "/api/sing/count", `{"event":"card","lang":"ko"}`, "").Code)
+
+	codes := map[int]int{}
+	for range singPerMinute + 5 {
+		codes[e.call("POST", "/api/sing/count", `{"event":"home","lang":"en"}`, "").Code]++
+	}
+	assert.Positive(t, codes[429])
+}
+
+func TestSingRedisDown(t *testing.T) {
+	e, _ := newSingEnv(t, deadRedis(t))
+	assert.Equal(t, 200, e.call("GET", "/api/sing", "", "").Code)
+	assert.Equal(t, 200, e.call("POST", "/api/sing/songs", `{"q":"nice"}`, "").Code)
+}

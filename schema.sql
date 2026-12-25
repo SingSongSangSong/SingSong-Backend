@@ -682,6 +682,15 @@ create index if not exists idx_song_foreign_name_en on song_foreign_name using g
 create index if not exists idx_song_foreign_name_roman on song_foreign_name using gin (replace(name_roman, ' ', '') gin_trgm_ops);
 create index if not exists idx_song_foreign_artist_en on song_foreign_name using gin (replace(artist_en, ' ', '') gin_trgm_ops);
 
+-- 외국인용 웹 화면(/api/sing)의 하루 개수. IP·검색어·고른 곡은 담지 않는다.
+create table if not exists sing_web_count (
+    day date not null, -- 한국 날짜
+    lang varchar(2) not null,
+    event varchar(8) not null,
+    n integer not null,
+    primary key (day, lang, event)
+);
+
 -- 광고성 정보(홍보 푸시) 수신 동의. agreed_at은 마지막으로 false에서 true가 된(처음 동의 포함) 시각. 탈퇴하면 지운다.
 create table if not exists member_marketing_consent (
     member_id bigint primary key references member(member_id) on delete cascade,

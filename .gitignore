@@ -10,3 +10,4 @@ embedEtcd.yaml
 user.yaml
 standalone_embed.sh
 *.json
+!internal/handler/web/*.json
