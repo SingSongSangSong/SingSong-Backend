@@ -306,3 +306,40 @@ func KonoRate(db *sql.DB) gin.HandlerFunc {
 		pkg.BaseResponse(c, http.StatusOK, "success", nil)
 	}
 }
+
+type KonoMyRatingResponse struct {
+	Rated bool `json:"rated"`
+}
+
+// KonoMyRating godoc
+// @Summary      내가 이 코노를 평가했는지
+// @Description  한 번이라도 평가했으면 true(180일 지난 평가도 셈). 홈 평가 카드가 다시 묻지 않게 쓴다.
+// @Tags         Kono
+// @Produce      json
+// @Param        konoId path int true "코노 ID"
+// @Success      200 {object} pkg.BaseResponseStruct{data=KonoMyRatingResponse} "성공"
+// @Security     BearerAuth
+// @Router       /v1/konos/{konoId}/rating [get]
+func KonoMyRating(db *sql.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		id, err := strconv.ParseInt(c.Param("konoId"), 10, 64)
+		if err != nil {
+			pkg.BaseResponse(c, http.StatusBadRequest, "bad konoId", nil)
+			return
+		}
+		memberId, exists := c.Get("memberId")
+		if !exists {
+			pkg.BaseResponse(c, http.StatusInternalServerError, "error - memberId not found", nil)
+			return
+		}
+		var out KonoMyRatingResponse
+		if err = db.QueryRowContext(c.Request.Context(),
+			`select exists (select 1 from kono_rating where member_id = $1 and kono_id = $2)`,
+			memberId.(int64), id).Scan(&out.Rated); err != nil {
+			pkg.SendToSentryWithStack(c, err)
+			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
+			return
+		}
+		pkg.BaseResponse(c, http.StatusOK, "success", out)
+	}
+}
