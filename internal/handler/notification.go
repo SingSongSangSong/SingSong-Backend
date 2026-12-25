@@ -204,6 +204,42 @@ func SendNotification(db *sql.DB, firebaseApp *firebase.App, notificationMessage
 	}
 }
 
+// FirebasePushSend: PushSend의 실제 구현. app이 nil이면 nil. 토큰은 로그에 남기지 않는다.
+func FirebasePushSend(app *firebase.App) PushSend {
+	if app == nil {
+		return nil
+	}
+	client, err := app.Messaging(context.Background())
+	if err != nil {
+		// 보내기 기록을 쓰기 전에 멈춘다. nil을 돌려주면 "설정 없음"으로 조용히 성공해 버린다.
+		log.Fatalf("push: messaging client: %v", err)
+	}
+	return func(ctx context.Context, tokens []string, title, body string, data map[string]string) (int, error) {
+		const batchSize = 500
+		failed := 0
+		for start := 0; start < len(tokens); start += batchSize {
+			br, err := client.SendEachForMulticast(ctx, &messaging.MulticastMessage{
+				Notification: &messaging.Notification{Title: title, Body: body},
+				Data:         data,
+				Android: &messaging.AndroidConfig{
+					Priority:     "high",
+					Notification: &messaging.AndroidNotification{Sound: "default", ChannelID: "default-channel-id"},
+				},
+				APNS: &messaging.APNSConfig{
+					Headers: map[string]string{"apns-priority": "10"},
+					Payload: &messaging.APNSPayload{Aps: &messaging.Aps{Alert: &messaging.ApsAlert{Title: title, Body: body}}},
+				},
+				Tokens: tokens[start:min(start+batchSize, len(tokens))],
+			})
+			if err != nil {
+				return failed + len(tokens) - start, err
+			}
+			failed += br.FailureCount
+		}
+		return failed, nil
+	}
+}
+
 // 알림 허용을 하지 않은 사람도 앱 내에서 알림을 볼 수 있도록 하기 위해 따로 저장함
 func SaveNotificationHistory(db *sql.DB, notificationMessage NotificationMessage) {
 	ctx := context.Background()

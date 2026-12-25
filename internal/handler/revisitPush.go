@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"os"
 	"slices"
 	"sort"
 	"strconv"
@@ -382,4 +383,35 @@ func RunPeerChartPush(ctx context.Context, db *sql.DB, rdb *redis.Client, send P
 		deliverPush(ctx, db, send, now, dryRun, PushPeerChart, t, int64(song.SongInfoID), title, body, links, &stats)
 	}
 	return stats, nil
+}
+
+// RunPushCommand: `server push newsong|peer [--dry-run]`의 종료 코드. args는 "push" 뒤의 인자.
+func RunPushCommand(ctx context.Context, db *sql.DB, rdb *redis.Client, send PushSend, args []string, now time.Time) int {
+	dryRun := len(args) == 2 && args[1] == "--dry-run"
+	if !(len(args) == 1 || dryRun) || (args[0] != "newsong" && args[0] != "peer") {
+		fmt.Fprintln(os.Stderr, "usage: server push newsong|peer [--dry-run]")
+		return 2
+	}
+	mode := args[0]
+	if send == nil && !dryRun {
+		log.Print("push skipped: firebase is not configured")
+		return 0
+	}
+	var stats PushStats
+	var err error
+	if mode == "newsong" {
+		stats, err = RunNewSongPush(ctx, db, send, now, dryRun)
+	} else {
+		stats, err = RunPeerChartPush(ctx, db, rdb, send, now, dryRun)
+	}
+	if err != nil {
+		log.Printf("push %s failed: %v", mode, err)
+		return 1
+	}
+	log.Printf("push %s done: %s", mode, stats)
+	// 다시 돌려도 안전하니(끝난 회원은 already_today) Job을 실패시켜 경보가 울리게 한다.
+	if stats.Skipped["error"] > 0 {
+		return 1
+	}
+	return 0
 }

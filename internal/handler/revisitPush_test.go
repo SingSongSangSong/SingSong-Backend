@@ -4,14 +4,21 @@ import (
 	"SingSong-Server/internal/pkg"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
 	"strconv"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	firebase "firebase.google.com/go/v4"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/api/option"
 )
 
 // pushNoon: 낮 시간 고정 now(밤에는 RunNewSongPush가 막힌다).
@@ -534,4 +541,91 @@ func TestRunPeerChartPushDryRunAndNight(t *testing.T) {
 	}
 	assert.Empty(t, calls)
 	assert.Equal(t, 0, pushRows(t, db))
+}
+
+func TestFirebasePushSendNil(t *testing.T) {
+	assert.Nil(t, FirebasePushSend(nil))
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// FCM을 가짜 전송으로 바꿔 메시지 모양, 500개 넘는 토큰, 실패 수를 본다.
+func TestFirebasePushSend(t *testing.T) {
+	var mu sync.Mutex
+	sent := map[string]bool{}
+	var last map[string]any
+	rt := roundTrip(func(r *http.Request) (*http.Response, error) {
+		var req struct{ Message map[string]any }
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			return nil, err
+		}
+		tok := req.Message["token"].(string)
+		mu.Lock()
+		sent[tok] = true
+		last = req.Message
+		mu.Unlock()
+		status, body := 200, `{"name":"projects/p/messages/1"}`
+		if strings.HasPrefix(tok, "bad") {
+			status, body = 404, `{"error":{"status":"NOT_FOUND"}}`
+		}
+		return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})
+	app, err := firebase.NewApp(context.Background(), &firebase.Config{ProjectID: "p"}, option.WithHTTPClient(&http.Client{Transport: rt}))
+	require.NoError(t, err)
+
+	tokens := []string{"bad0"}
+	for i := 1; i <= 500; i++ {
+		tokens = append(tokens, "ok"+strconv.Itoa(i))
+	}
+	tokens = append(tokens, "bad501")
+	failed, err := FirebasePushSend(app)(context.Background(), tokens, "title", "body", map[string]string{"kind": PushNewSong})
+	require.NoError(t, err)
+	assert.Equal(t, 2, failed)
+	assert.Len(t, sent, 502)
+
+	delete(last, "token")
+	got, err := json.Marshal(last)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{
+		"data": {"kind": "NEW_SONG"},
+		"notification": {"title": "title", "body": "body"},
+		"android": {"priority": "high", "notification": {"sound": "default", "channel_id": "default-channel-id"}},
+		"apns": {"headers": {"apns-priority": "10"}, "payload": {"aps": {"alert": {"title": "title", "body": "body"}}}}
+	}`, string(got))
+}
+
+func TestRunPushCommandExitCodes(t *testing.T) {
+	ctx := context.Background()
+	now := pushNoon
+	var calls []sentPush
+	send := fakeSend(&calls, 0, nil)
+
+	// DB에 닿기 전에 끝나는 경우
+	for _, args := range [][]string{nil, {"chart"}, {"newsong", "--dryrun"}, {"peer", "--dry-run", "x"}} {
+		assert.Equal(t, 2, RunPushCommand(ctx, nil, nil, send, args, now), args)
+	}
+	assert.Equal(t, 0, RunPushCommand(ctx, nil, nil, nil, []string{"newsong"}, now))
+	night := time.Date(2026, 12, 24, 23, 0, 0, 0, konoKST)
+	for _, mode := range []string{"newsong", "peer"} {
+		assert.Equal(t, 1, RunPushCommand(ctx, nil, nil, send, []string{mode}, night), mode)
+	}
+
+	db := pkg.NewTestPG(t)
+	newSongFan(t, db, now)
+	assert.Equal(t, 0, RunPushCommand(ctx, db, nil, nil, []string{"newsong", "--dry-run"}, now))
+	assert.Equal(t, 0, pushRows(t, db))
+	assert.Empty(t, calls)
+
+	// 회원별 DB 실패(Skipped["error"])는 Job 실패로 올린다.
+	_, err := db.Exec(`alter table notification_history add constraint no_push check (kind is null) not valid`)
+	require.NoError(t, err)
+	assert.Equal(t, 1, RunPushCommand(ctx, db, nil, send, []string{"newsong"}, now))
+	assert.Empty(t, calls)
+
+	_, err = db.Exec(`alter table notification_history drop constraint no_push`)
+	require.NoError(t, err)
+	assert.Equal(t, 0, RunPushCommand(ctx, db, nil, send, []string{"newsong"}, now))
+	assert.Len(t, calls, 1)
 }
