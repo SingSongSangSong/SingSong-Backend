@@ -435,6 +435,7 @@ func TestRoomPage(t *testing.T) {
 	assert.Contains(t, body, `<meta property="og:title" content="선우의 코노 방">`)
 	assert.Contains(t, body, `<meta name="robots" content="noindex">`)
 	assert.NotContains(t, body, e.hostKey)
+	assert.Contains(t, body, `day = "2026년 12월 23일"`, "카드에 쓰는 날짜")
 	require.Len(t, rec.Result().Cookies(), 1, "들어가기 응답이 끊겨도 다시 누르면 같은 자리")
 	p.key = rec.Result().Cookies()[0].Value
 	assert.Empty(t, p.call("GET", e.code, "").Result().Cookies())
@@ -449,7 +450,11 @@ func TestRoomPage(t *testing.T) {
 		assert.NotContains(t, rec.Body.String(), "선우")
 	}
 
-	_, err := e.db.Exec(`update room set state = jsonb_set(state, '{people,0,name}', '"<b>x</b>"')`)
+	_, err := e.db.Exec(`update room set created_at = '2026-12-31 15:30+00'`)
+	require.NoError(t, err)
+	assert.Contains(t, p.call("GET", e.code, "").Body.String(), `day = "2027년 1월 1일"`, "한국 날짜")
+
+	_, err = e.db.Exec(`update room set state = jsonb_set(state, '{people,0,name}', '"<b>x</b>"')`)
 	require.NoError(t, err)
 	assert.NotContains(t, p.call("GET", e.code, "").Body.String(), "<b>x</b>")
 }
