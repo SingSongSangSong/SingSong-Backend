@@ -124,84 +124,90 @@ func SendNotification(db *sql.DB, firebaseApp *firebase.App, notificationMessage
 	}
 
 	receiverIds := notificationMessage.ReceiverMemberIds
-	ids := make([]interface{}, len(receiverIds))
-	for i, v := range receiverIds {
-		ids[i] = v
-	}
-	if len(ids) == 0 {
+	if len(receiverIds) == 0 {
 		return
 	}
 
-	all, err := models.MemberDeviceTokens(
-		qm.WhereIn("member_id in ?", ids...),
-		qm.Where("is_activate = true and deleted_at is null"),
-	).All(ctx, db)
+	rows, err := db.QueryContext(ctx, `select coalesce(lang, ''), device_token from member_device_token
+		where member_id = any($1) and is_activate = true and deleted_at is null`, receiverIds)
 	if err != nil {
-		log.Printf("error - "+err.Error(), err)
+		log.Printf("error - %v", err)
+		return
+	}
+	defer rows.Close()
+	tokensByLang := map[string][]string{}
+	for rows.Next() {
+		var lang, token string
+		if err := rows.Scan(&lang, &token); err != nil {
+			log.Printf("error - %v", err)
+			return
+		}
+		tokensByLang[lang] = append(tokensByLang[lang], token)
+	}
+	if err := rows.Err(); err != nil {
+		log.Printf("error - %v", err)
 		return
 	}
 
-	registrationTokens := make([]string, 0, len(all))
-	for _, device := range all {
-		registrationTokens = append(registrationTokens, device.DeviceToken)
-	}
+	for lang, tokens := range tokensByLang {
+		title := pushIn(lang, notificationMessage.Title)
+		// 500개씩 나누어서 전송
+		const batchSize = 500
+		for start := 0; start < len(tokens); start += batchSize {
+			end := start + batchSize
+			if end > len(tokens) {
+				end = len(tokens)
+			}
+			batchTokens := tokens[start:end]
 
-	// 500개씩 나누어서 전송
-	const batchSize = 500
-	for start := 0; start < len(registrationTokens); start += batchSize {
-		end := start + batchSize
-		if end > len(registrationTokens) {
-			end = len(registrationTokens)
-		}
-		batchTokens := registrationTokens[start:end]
-
-		message := &messaging.MulticastMessage{
-			Notification: &messaging.Notification{
-				Title: notificationMessage.Title,
-				Body:  notificationMessage.Body,
-			},
-			Data: map[string]string{
-				"screenType": string(notificationMessage.ScreenType),
-				"screenId":   strconv.FormatInt(notificationMessage.ScreenTypeId, 10),
-				"deepLink":   deepLink,
-			},
-			Android: &messaging.AndroidConfig{
-				Priority: "high",
-				Notification: &messaging.AndroidNotification{
-					Sound:     "default",
-					ChannelID: "default-channel-id",
+			message := &messaging.MulticastMessage{
+				Notification: &messaging.Notification{
+					Title: title,
+					Body:  notificationMessage.Body,
 				},
-			},
-			APNS: &messaging.APNSConfig{
-				Headers: map[string]string{
-					"apns-priority": "10",
+				Data: map[string]string{
+					"screenType": string(notificationMessage.ScreenType),
+					"screenId":   strconv.FormatInt(notificationMessage.ScreenTypeId, 10),
+					"deepLink":   deepLink,
 				},
-				Payload: &messaging.APNSPayload{
-					Aps: &messaging.Aps{
-						Alert: &messaging.ApsAlert{
-							Title: notificationMessage.Title,
-							Body:  notificationMessage.Body,
+				Android: &messaging.AndroidConfig{
+					Priority: "high",
+					Notification: &messaging.AndroidNotification{
+						Sound:     "default",
+						ChannelID: "default-channel-id",
+					},
+				},
+				APNS: &messaging.APNSConfig{
+					Headers: map[string]string{
+						"apns-priority": "10",
+					},
+					Payload: &messaging.APNSPayload{
+						Aps: &messaging.Aps{
+							Alert: &messaging.ApsAlert{
+								Title: title,
+								Body:  notificationMessage.Body,
+							},
 						},
 					},
 				},
-			},
-			Tokens: batchTokens,
-		}
-
-		br, err := client.SendEachForMulticast(ctx, message)
-		if err != nil {
-			log.Printf("error sending notifications - %s", err.Error())
-			return
-		}
-		if br.FailureCount > 0 {
-			var failedTokens []string
-			//todo: request entity was not found 처리필요?
-			for _, resp := range br.Responses {
-				if !resp.Success {
-					failedTokens = append(failedTokens, resp.Error.Error())
-				}
+				Tokens: batchTokens,
 			}
-			fmt.Printf("List of tokens that caused failures: %v\n", failedTokens)
+
+			br, err := client.SendEachForMulticast(ctx, message)
+			if err != nil {
+				log.Printf("error sending notifications - %s", err.Error())
+				return
+			}
+			if br.FailureCount > 0 {
+				var failedTokens []string
+				//todo: request entity was not found 처리필요?
+				for _, resp := range br.Responses {
+					if !resp.Success {
+						failedTokens = append(failedTokens, resp.Error.Error())
+					}
+				}
+				fmt.Printf("List of tokens that caused failures: %v\n", failedTokens)
+			}
 		}
 	}
 }

@@ -49,13 +49,16 @@ type pushTarget struct {
 	MemberID  int64
 	Gender    string
 	Birthyear int
+	Lang      string // 마지막에 쓴 폰의 언어. 폰마다 달라도 광고는 한 번에 한 문구로 보낸다
 	Tokens    []string
 }
 
 // pushTargets: 광고 동의 + 켜진 기기 토큰이 있는 살아 있는 회원(샘플 계정 제외).
 func pushTargets(ctx context.Context, db *sql.DB) ([]pushTarget, error) {
 	rows, err := db.QueryContext(ctx, `
-		select distinct m.member_id, coalesce(m.gender, ''), coalesce(m.birthyear, 0), t.device_token
+		select distinct m.member_id, coalesce(m.gender, ''), coalesce(m.birthyear, 0), t.device_token,
+			coalesce((select l.lang from member_device_token l where l.member_id = m.member_id and l.is_activate and l.deleted_at is null
+				order by l.updated_at desc, l.member_device_token_id desc limit 1), '')
 		from member m
 		join member_marketing_consent c on c.member_id = m.member_id and c.agreed
 		join member_device_token t on t.member_id = m.member_id and t.is_activate = true and t.deleted_at is null
@@ -72,7 +75,7 @@ func pushTargets(ctx context.Context, db *sql.DB) ([]pushTarget, error) {
 	for rows.Next() {
 		var p pushTarget
 		var tok string
-		if err := rows.Scan(&p.MemberID, &p.Gender, &p.Birthyear, &tok); err != nil {
+		if err := rows.Scan(&p.MemberID, &p.Gender, &p.Birthyear, &tok, &p.Lang); err != nil {
 			return nil, err
 		}
 		if n := len(out); n > 0 && out[n-1].MemberID == p.MemberID {
@@ -265,11 +268,17 @@ func RunNewSongPush(ctx context.Context, db *sql.DB, send PushSend, now time.Tim
 			continue
 		}
 		first := list[0]
-		title := fmt.Sprintf("(광고) %s 신곡, 이제 TJ에서 불러요", first.Artist)
-		if len(list) > 1 {
-			title = fmt.Sprintf("(광고) %s 신곡 외 %d곡이 TJ에 나왔어요", first.Artist, len(list)-1)
+		name, artist, err := songNamesIn(ctx, db, t.Lang, first.ID, first.Name, first.Artist)
+		if err != nil {
+			log.Printf("push %s: names: %v", PushNewSong, err)
+			stats.Skipped["error"]++
+			continue
 		}
-		body := fmt.Sprintf("'%s' TJ %d번 · 수신거부: 설정 > 노래 알림", first.Name, first.Number)
+		title := pushIn(t.Lang, "(광고) %s 신곡, 이제 TJ에서 불러요", artist)
+		if len(list) > 1 {
+			title = pushIn(t.Lang, "(광고) %s 신곡 외 %d곡이 TJ에 나왔어요", artist, len(list)-1)
+		}
+		body := pushIn(t.Lang, "'%s' TJ %d번 · 수신거부: 설정 > 노래 알림", name, first.Number)
 		deliverPush(ctx, db, send, now, dryRun, PushNewSong, t, first.ID, title, body, links, &stats)
 	}
 	return stats, nil
@@ -387,11 +396,19 @@ func RunPeerChartPush(ctx context.Context, db *sql.DB, rdb *redis.Client, send P
 			continue
 		}
 		song := chart[i]
-		if label == "" {
-			label = "노래방"
+		name, _, err := songNamesIn(ctx, db, t.Lang, int64(song.SongInfoID), song.SongName, song.ArtistName)
+		if err != nil {
+			log.Printf("push %s: names: %v", PushPeerChart, err)
+			stats.Skipped["error"]++
+			continue
 		}
-		title := fmt.Sprintf("(광고) 싱송생송 %s 차트 %d위", label, song.Ranking)
-		body := fmt.Sprintf("'%s' · 아직 안 담았어요 · 수신거부: 설정 > 노래 알림", song.SongName)
+		title := pushIn(t.Lang, "(광고) 싱송생송 노래방 차트 %d위", song.Ranking)
+		if label != "" && t.Lang != "" {
+			title = pushIn(t.Lang, "(광고) 싱송생송 또래 차트 %d위", song.Ranking)
+		} else if label != "" {
+			title = fmt.Sprintf("(광고) 싱송생송 %s 차트 %d위", label, song.Ranking)
+		}
+		body := pushIn(t.Lang, "'%s' · 아직 안 담았어요 · 수신거부: 설정 > 노래 알림", name)
 		deliverPush(ctx, db, send, now, dryRun, PushPeerChart, t, int64(song.SongInfoID), title, body, links, &stats)
 	}
 	return stats, nil
