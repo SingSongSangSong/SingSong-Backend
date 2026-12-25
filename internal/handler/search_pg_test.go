@@ -144,3 +144,60 @@ func TestSearchSongsByArtistOtherLanguageName(t *testing.T) {
 	songs, err := searchSongsByName(context.Background(), db, "BTS", 20, 0)
 	assert.Empty(t, searchNumbers(t, songs, err), "제목 검색에는 가수 이름표를 쓰지 않는다")
 }
+
+func addForeignName(t *testing.T, db *sql.DB, number int, en, roman, artistEn string) {
+	t.Helper()
+	_, err := db.Exec(`insert into song_foreign_name (song_info_id, name_en, name_roman, artist_en)
+		select song_info_id, $2, $3, $4 from song_info where song_number = $1`, number, en, roman, artistEn)
+	require.NoError(t, err)
+}
+
+// 한글을 모르는 사람: 영어 제목, 로마자 발음, 가수의 영어 이름으로 찾는다. 한글 검색은 달라지지 않는다.
+func TestSearchSongsForeignName(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	ctx := context.Background()
+	addSearchSong(t, db, "봄날", "방탄소년단", 1, 500, false, false)
+	addSearchSong(t, db, "좋은 날", "IU", 2, 100, false, false)
+	addSearchSong(t, db, "Good Day For You", "이름표 없는 가수", 3, 900, false, false)
+	addSearchSong(t, db, "나비", "나비 가수", 4, 10, false, false)
+	addSearchSong(t, db, "하나", "하나 가수", 5, 9000, false, false)
+	addSearchSong(t, db, "봄날은 간다", "새 이름 그룹", 6, 50, false, false)
+	addSearchSong(t, db, "봄날", "방탄소년단", 7, 900, true, false)
+
+	byName := func(kw string) []int {
+		songs, err := searchSongsByName(ctx, db, kw, 20, 0)
+		return searchNumbers(t, songs, err)
+	}
+	byArtist := func(kw string) []int {
+		songs, err := searchSongsByArtist(ctx, db, kw, 20, 0)
+		return searchNumbers(t, songs, err)
+	}
+	korean := []string{"봄", "봄날", "봄 날", "나", "방탄"}
+	before := map[string][2][]int{}
+	for _, kw := range korean {
+		before[kw] = [2][]int{byName(kw), byArtist(kw)}
+	}
+
+	addForeignName(t, db, 1, "Spring Day", "bomnal", "BTS")
+	addForeignName(t, db, 2, "Good Day", "joeun nal", "")
+	addForeignName(t, db, 4, "", "nabi", "")
+	addForeignName(t, db, 5, "", "hana", "")
+	addForeignName(t, db, 6, "", "bomnareun ganda", "New Name Group")
+	addForeignName(t, db, 7, "Spring Day", "bomnal", "BTS")
+
+	for kw, want := range map[string][]int{
+		"spring day": {1, 7}, "SpringDay": {1, 7}, "bom nal": {1, 7}, "BOMNAL": {1, 7},
+		"Good Day": {2, 3},    // 완전히 같은 영어 제목이 더 인기 있는 부분 일치보다 먼저
+		"bomna":    {1, 6, 7}, // 앞부분이 같은 곡끼리는 원곡, 좋아요 순
+		"na":       {4},       // 짧은 말은 발음 중간에서 찾지 않는다
+		"omna":     {1, 6, 7},
+		"%":        {}, "_": {}, "'": {}, " ": {},
+	} {
+		assert.Equal(t, want, byName(kw), kw)
+	}
+	assert.Equal(t, []int{6}, byArtist("new name group"))
+	assert.Equal(t, []int{1, 7}, byArtist("bts"))
+	for _, kw := range korean {
+		assert.Equal(t, before[kw], [2][]int{byName(kw), byArtist(kw)}, kw)
+	}
+}
