@@ -201,3 +201,32 @@ func TestSearchSongsForeignName(t *testing.T) {
 		assert.Equal(t, before[kw], [2][]int{byName(kw), byArtist(kw)}, kw)
 	}
 }
+
+// 짧은 영어로 찾을 때 발음만 우연히 같은 한국 곡이 영어 제목인 곡을 밀어내지 않는다.
+func TestSearchSongsLatinTitleBeforeRoman(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	addSearchSong(t, db, "방에 혼자", "가", 1, 9000, false, false)
+	addSearchSong(t, db, "Bang Bang", "나", 2, nil, false, false)
+	addSearchSong(t, db, "뱅뱅뱅", "다", 3, 10, false, false)
+	addForeignName(t, db, 1, "", "bange honja", "")
+	addForeignName(t, db, 3, "Bang Bang Bang", "baengbaengbaeng", "")
+	songs, err := searchSongsByName(context.Background(), db, "bang", 20, 0)
+	assert.Equal(t, []int{3, 2, 1}, searchNumbers(t, songs, err))
+}
+
+// 제목의 문장부호는 있으나 없으나 완전히 같은 제목으로 친다. 부호뿐인 검색어는 부호 그대로 견준다.
+func TestSearchSongsLatinPunctuation(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	addSearchSong(t, db, "Melody", "가", 1, 9000, false, false)
+	addSearchSong(t, db, "ME!", "나", 2, nil, false, false)
+	addSearchSong(t, db, "%%", "다", 3, 9000, false, false)
+	addSearchSong(t, db, "%", "라", 4, nil, false, false)
+	addSearchSong(t, db, "너와 나", "마", 5, 9000, false, false)
+	addSearchSong(t, db, "나", "바", 6, nil, false, false)
+	addForeignName(t, db, 5, "Don't You", "neowa na", "")
+	addForeignName(t, db, 6, "Dont You...", "na", "")
+	for kw, want := range map[string][]int{"me": {2, 1}, "ME!": {2}, "%": {4, 3}, "don't you": {5}} {
+		songs, err := searchSongsByName(context.Background(), db, kw, 20, 0)
+		assert.Equal(t, want, searchNumbers(t, songs, err), kw)
+	}
+}
