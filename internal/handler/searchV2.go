@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"SingSong-Server/internal/airec"
 	"SingSong-Server/internal/db/models"
 	"SingSong-Server/internal/pkg"
 	"context"
@@ -394,24 +395,38 @@ func ConvertToSongSearchInfoResponses(songs models.SongInfoSlice, keepSongMap ma
 
 var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 
-// searchSongs: col은 코드 상수만 넘긴다(SQL에 직접 들어간다). 공백만 있는 검색어는 DB를 조회하지 않는다.
-func searchSongs(ctx context.Context, db *sql.DB, col string, keyword string, limit, offset int) (models.SongInfoSlice, error) {
-	kw := strings.Join(strings.Fields(keyword), "")
-	if kw == "" {
+// searchSongs: col과 closest는 코드 상수만 넘긴다(SQL에 직접 들어간다). kws 중 하나에라도 맞는 곡을 찾는다.
+// closest는 검색어(?)에 얼마나 맞는지이고, 똑같이 맞으면 원곡·인기곡이 먼저다. 공백만 있는 검색어는 DB를 조회하지 않는다.
+func searchSongs(ctx context.Context, db *sql.DB, col, closest string, closestTo any, kws []string, limit, offset int) (models.SongInfoSlice, error) {
+	if kws[0] == "" {
 		return models.SongInfoSlice{}, nil
 	}
-	esc := likeEscaper.Replace(kw)
+	contains, prefix := []string{}, []string{}
+	for _, kw := range kws {
+		esc := likeEscaper.Replace(kw)
+		contains, prefix = append(contains, "%"+esc+"%"), append(prefix, esc+"%")
+	}
 	return models.SongInfos(
-		qm.Where(`(replace(`+col+`, ' ', '') ILIKE '%' || ? || '%' OR `+col+`_chosung ILIKE ? || '%')`, esc, esc),
-		qm.OrderBy(`(replace(`+col+`, ' ', '') ILIKE ? || '%' OR `+col+`_chosung ILIKE ? || '%') DESC, similarity(`+col+`, ?) DESC, song_info_id`, esc, esc, kw),
+		qm.Where(`(replace(`+col+`, ' ', '') ILIKE ANY(?) OR `+col+`_chosung ILIKE ANY(?))`, contains, prefix),
+		qm.OrderBy(`(replace(`+col+`, ' ', '') ILIKE ANY(?) OR `+col+`_chosung ILIKE ANY(?)) DESC, `+closest+` DESC,
+			(coalesce(is_mr, false) OR coalesce(is_live, false)), melon_likes DESC NULLS LAST, song_info_id`, prefix, prefix, closestTo),
 		qm.Limit(limit), qm.Offset(offset),
 	).All(ctx, db)
 }
 
+func noSpaces(s string) string { return strings.Join(strings.Fields(s), "") }
+
 func searchSongsByName(ctx context.Context, db *sql.DB, keyword string, limit, offset int) (models.SongInfoSlice, error) {
-	return searchSongs(ctx, db, "song_name", keyword, limit, offset)
+	kw := noSpaces(keyword)
+	return searchSongs(ctx, db, "song_name", "similarity(song_name, ?)", kw, []string{kw}, limit, offset)
 }
 
 func searchSongsByArtist(ctx context.Context, db *sql.DB, keyword string, limit, offset int) (models.SongInfoSlice, error) {
-	return searchSongs(ctx, db, "artist_name", keyword, limit, offset)
+	kws := []string{strings.ToLower(noSpaces(keyword))}
+	if alias := airec.ArtistAlias(keyword); alias != "" {
+		kws = append(kws, strings.ToLower(noSpaces(alias))) // "비투비"로 찾아도 BTOB로 등록된 곡이 나온다
+	}
+	// 괄호 앞(피처링·소속 그룹을 뺀) 가수 중에 검색어와 같은 이름이 있는지
+	return searchSongs(ctx, db, "artist_name", `(string_to_array(split_part(lower(replace(artist_name, ' ', '')), '(', 1), ',') && ?::text[])`,
+		kws, kws, limit, offset)
 }
