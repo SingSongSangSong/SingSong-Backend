@@ -3,7 +3,6 @@ package handler
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 )
 
@@ -58,17 +57,14 @@ func songNamesIn(ctx context.Context, db *sql.DB, lang string, songID int64, nam
 	if lang == "" {
 		return name, artist, nil
 	}
-	var en, roman, artistEn string
-	err := db.QueryRowContext(ctx, `select name_en, name_roman, artist_en from song_foreign_name where song_info_id = $1`, songID).Scan(&en, &roman, &artistEn)
-	if errors.Is(err, sql.ErrNoRows) {
-		return name, artist, nil
-	}
+	found, err := foreignNames(ctx, db, []int64{songID})
 	if err != nil {
 		return "", "", err
 	}
-	title, _ := singTitle(name, en, roman)
-	if artistEn != "" {
-		artist = artistEn
+	f := found[songID]
+	title, _ := singTitle(name, f.NameEn, f.NameRoman)
+	if f.ArtistEn != "" {
+		artist = f.ArtistEn
 	}
 	return title, artist, nil
 }

@@ -2,6 +2,7 @@ package handler
 
 import (
 	"SingSong-Server/internal/pkg"
+	"context"
 	"database/sql"
 	"net/http"
 
@@ -39,26 +40,32 @@ func SongForeignNames(db *sql.DB) gin.HandlerFunc {
 			pkg.BaseResponse(c, http.StatusBadRequest, "error - songIds must have 1 to 100 songs", nil)
 			return
 		}
-		rows, err := db.QueryContext(c.Request.Context(), `select song_info_id, name_en, name_roman, artist_en
-			from song_foreign_name where song_info_id = any($1)`, req.SongIDs)
+		found, err := foreignNames(c.Request.Context(), db, req.SongIDs)
 		if err != nil {
 			keepListFail(c, err)
 			return
 		}
-		defer rows.Close()
 		names := []ForeignName{}
-		for rows.Next() {
-			var n ForeignName
-			if err := rows.Scan(&n.SongID, &n.NameEn, &n.NameRoman, &n.ArtistEn); err != nil {
-				keepListFail(c, err)
-				return
-			}
+		for _, n := range found {
 			names = append(names, n)
-		}
-		if err := rows.Err(); err != nil {
-			keepListFail(c, err)
-			return
 		}
 		pkg.BaseResponse(c, http.StatusOK, "success", names)
 	}
+}
+
+func foreignNames(ctx context.Context, db *sql.DB, ids []int64) (map[int64]ForeignName, error) {
+	rows, err := db.QueryContext(ctx, `select song_info_id, name_en, name_roman, artist_en from song_foreign_name where song_info_id = any($1)`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	names := map[int64]ForeignName{}
+	for rows.Next() {
+		var n ForeignName
+		if err := rows.Scan(&n.SongID, &n.NameEn, &n.NameRoman, &n.ArtistEn); err != nil {
+			return nil, err
+		}
+		names[n.SongID] = n
+	}
+	return names, rows.Err()
 }

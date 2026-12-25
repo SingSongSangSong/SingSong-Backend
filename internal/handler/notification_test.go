@@ -86,7 +86,9 @@ func TestSendNotificationByPhoneLang(t *testing.T) {
 				Token        string
 				Notification struct{ Title, Body string }
 				Apns         struct {
-					Payload struct{ Aps struct{ Alert struct{ Title string } } }
+					Payload struct {
+						Aps struct{ Alert struct{ Title string } }
+					}
 				}
 			}
 		}

@@ -1,14 +1,14 @@
 <!doctype html>
-<html lang="ko">
+<html lang="{{or .Lang "ko"}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#0E0F12">
-{{if .Found}}<title>{{.Host}}의 코노 방</title>
-<meta property="og:title" content="{{.Host}}의 코노 방">
-<meta property="og:description" content="설치 없이 들어와서 같이 곡을 골라요">{{else}}<title>싱송생송 코노 방</title>
-<meta property="og:title" content="싱송생송 코노 방">{{end}}
+{{if .Found}}<title>{{call .T "{name}의 코노 방" .Host}}</title>
+<meta property="og:title" content="{{call .T "{name}의 코노 방" .Host}}">
+<meta property="og:description" content="{{call .T "설치 없이 들어와서 같이 곡을 골라요"}}">{{else}}<title>{{call .T "싱송생송 코노 방"}}</title>
+<meta property="og:title" content="{{call .T "싱송생송 코노 방"}}">{{end}}
 <style>
 :root { color-scheme: dark; }
 * { box-sizing: border-box; margin: 0; }
@@ -67,83 +67,84 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
 #qr svg { display: block; width: 100%; height: auto; }
 #cardImage { display: block; max-width: 100%; max-height: 58vh; margin: 0 auto; border: 1px solid #3A3F49; border-radius: 16px; }
 .code { font-size: 34px; font-weight: 700; letter-spacing: .12em; font-variant-numeric: tabular-nums; }
+html:not([lang="ko"]) body { word-break: normal; }
 </style>
 </head>
 <body>
 {{if .Found}}
-<p id="offline" role="status" hidden>연결이 끊겼어요. 다시 연결하는 중이에요</p>
+<p id="offline" role="status" hidden>{{call .T "연결이 끊겼어요. 다시 연결하는 중이에요"}}</p>
 <main>
-  <section id="loading"><p class="muted" role="status">불러오는 중이에요</p></section>
+  <section id="loading"><p class="muted" role="status">{{call .T "불러오는 중이에요"}}</p></section>
 
   <form id="join" class="stack" hidden>
-    <p class="muted">싱송생송</p>
-    <h1>{{.Host}}의 코노 방</h1>
-    <input id="name" autocomplete="off" maxlength="8" placeholder="이름 (8자까지)" aria-label="이름">
+    <p class="muted">{{call .T "싱송생송"}}</p>
+    <h1>{{call .T "{name}의 코노 방" .Host}}</h1>
+    <input id="name" autocomplete="off" maxlength="8" placeholder="{{call .T "이름 (8자까지)"}}" aria-label="{{call .T "이름"}}">
     <p id="joinError" class="error" role="alert"></p>
-    <button class="primary">들어가기</button>
-    <p class="muted">이름은 이 방 사람에게 보여요. 함께한 사람이 "오늘 우리 방" 카드에 넣어 공유할 수도 있어요</p>
+    <button class="primary">{{call .T "들어가기"}}</button>
+    <p class="muted">{{call .T `이름은 이 방 사람에게 보여요. 함께한 사람이 "오늘 우리 방" 카드에 넣어 공유할 수도 있어요`}}</p>
   </form>
 
   <section id="room" hidden>
     <div class="row">
-      <h1>{{.Host}}의 코노 방</h1>
+      <h1>{{call .T "{name}의 코노 방" .Host}}</h1>
       <button id="people"></button>
-      <button id="invite">초대</button>
+      <button id="invite">{{call .T "초대"}}</button>
     </div>
     <div class="two" style="margin-top:16px">
-      <button id="orderBtn">순서 정하기 🚦</button>
-      <button id="missionBtn">미션 뽑기 🎯</button>
+      <button id="orderBtn">{{call .T "순서 정하기 🚦"}}</button>
+      <button id="missionBtn">{{call .T "미션 뽑기 🎯"}}</button>
     </div>
     <button id="gameBack" class="primary" style="width:100%;margin-top:10px" hidden></button>
     <p id="orderLine" class="card" style="margin-top:12px" hidden></p>
     <h2 id="waitTitle"></h2>
-    <p id="empty" class="muted">부를 곡을 쭉 넣어 두면 한 번에 예약할 수 있어요</p>
+    <p id="empty" class="muted">{{call .T "부를 곡을 쭉 넣어 두면 한 번에 예약할 수 있어요"}}</p>
     <ul id="waiting" class="list"></ul>
     <details id="bookedBox" hidden><summary id="bookedTitle"></summary><ul id="booked" class="list"></ul></details>
-    <button id="cardBtn" style="width:100%;margin-top:24px" hidden>오늘 우리 방 카드 🎤</button>
-    <button id="end" class="plain" style="margin-top:24px" hidden>방 닫기</button>
-    <div class="bar"><div class="two"><button id="addBtn" class="primary">곡 넣기</button><button id="bookBtn">번호 보고 예약</button></div></div>
+    <button id="cardBtn" style="width:100%;margin-top:24px" hidden>{{call .T "오늘 우리 방 카드 🎤"}}</button>
+    <button id="end" class="plain" style="margin-top:24px" hidden>{{call .T "방 닫기"}}</button>
+    <div class="bar"><div class="two"><button id="addBtn" class="primary">{{call .T "곡 넣기"}}</button><button id="bookBtn">{{call .T "번호 보고 예약"}}</button></div></div>
   </section>
 
   <section id="add" hidden>
-    <div class="row"><h1 tabindex="-1">곡 넣기</h1><button class="back">다 넣었어요</button></div>
+    <div class="row"><h1 tabindex="-1">{{call .T "곡 넣기"}}</h1><button class="back">{{call .T "다 넣었어요"}}</button></div>
     <div id="tabs" class="two" style="margin-top:16px" hidden>
-      <button id="tabFind" aria-pressed="true">찾기</button><button id="tabKeep" aria-pressed="false">내 보관함</button>
+      <button id="tabFind" aria-pressed="true">{{call .T "찾기"}}</button><button id="tabKeep" aria-pressed="false">{{call .T "내 보관함"}}</button>
     </div>
-    <input id="q" type="search" enterkeyhint="search" autocomplete="off" maxlength="50" placeholder="노래 제목이나 가수" aria-label="노래 제목이나 가수" style="margin-top:16px">
+    <input id="q" type="search" enterkeyhint="search" autocomplete="off" maxlength="50" placeholder="{{call .T "노래 제목이나 가수"}}" aria-label="{{call .T "노래 제목이나 가수"}}" style="margin-top:16px">
     <h2 id="foundTitle"></h2>
     <p id="foundStatus" class="muted" role="status"></p>
-    <button id="again" hidden>다시</button>
+    <button id="again" hidden>{{call .T "다시"}}</button>
     <ul id="found" class="list"></ul>
   </section>
 
   <section id="book" hidden>
-    <div class="row"><h1 tabindex="-1">번호 보고 예약</h1><button class="back">닫기</button></div>
-    <p class="muted" style="margin:8px 0 16px">TJ 노래방 번호예요. 리모컨에 누르고, 누른 줄을 탭하세요</p>
-    <p id="bookEmpty">예약할 곡이 없어요</p>
+    <div class="row"><h1 tabindex="-1">{{call .T "번호 보고 예약"}}</h1><button class="back">{{call .T "닫기"}}</button></div>
+    <p class="muted" style="margin:8px 0 16px">{{call .T "TJ 노래방 번호예요. 리모컨에 누르고, 누른 줄을 탭하세요"}}</p>
+    <p id="bookEmpty">{{call .T "예약할 곡이 없어요"}}</p>
     <ul id="numbers" class="list big"></ul>
   </section>
 
   <section id="share" class="stack center" hidden>
-    <h1 tabindex="-1">친구 부르기</h1>
-    <p class="muted">카메라로 찍으면 설치 없이 들어와요</p>
-    <div id="qr" role="img" aria-label="방 QR 코드"></div>
-    <p class="muted">앱에서는 이 코드로 들어와요</p>
+    <h1 tabindex="-1">{{call .T "친구 부르기"}}</h1>
+    <p class="muted">{{call .T "카메라로 찍으면 설치 없이 들어와요"}}</p>
+    <div id="qr" role="img" aria-label="{{call .T "방 QR 코드"}}"></div>
+    <p class="muted">{{call .T "앱에서는 이 코드로 들어와요"}}</p>
     <p class="code">{{.Code}}</p>
-    <button id="send">링크 보내기</button>
+    <button id="send">{{call .T "링크 보내기"}}</button>
     <p id="link" class="muted" style="-webkit-user-select:all;user-select:all;word-break:break-all"></p>
-    <button class="back primary">방으로 가기</button>
+    <button class="back primary">{{call .T "방으로 가기"}}</button>
   </section>
 
   <section id="closed" class="stack" hidden>
-    <h1 tabindex="-1">{{.Host}}의 코노 방이 끝났어요</h1>
+    <h1 tabindex="-1">{{call .T "{name}의 코노 방이 끝났어요" .Host}}</h1>
     <h2 id="closedTitle"></h2>
-    <button id="closedCardBtn" class="primary" hidden>오늘 우리 방 카드 🎤</button>
+    <button id="closedCardBtn" class="primary" hidden>{{call .T "오늘 우리 방 카드 🎤"}}</button>
     <ul id="closedList" class="list"></ul>
     <div id="getApp" class="card stack">
-      <p>앱에서 이 곡들을 보관함에 담을 수 있어요</p>
-      <a class="btn primary" href="/api/room/{{.Code}}/app">싱송생송 받기</a>
-      <p class="muted">앱을 받은 뒤 놀이터의 "코드로 들어가기"에 <b>{{.Code}}</b>를 넣으면 이 목록이 다시 열려요. 7일 동안 볼 수 있어요.</p>
+      <p>{{call .T "앱에서 이 곡들을 보관함에 담을 수 있어요"}}</p>
+      <a class="btn primary" href="/api/room/{{.Code}}/app">{{call .T "싱송생송 받기"}}</a>
+      <p class="muted">{{call .T `앱을 받은 뒤 놀이터의 "코드로 들어가기"에 {code}를 넣으면 이 목록이 다시 열려요. 7일 동안 볼 수 있어요.` .Code}}</p>
     </div>
   </section>
 
@@ -158,7 +159,7 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
 <div id="sheet" class="over" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" hidden><div>
   <h2 id="sheetTitle" tabindex="-1"></h2>
   <div id="sheetBody" class="stack"></div>
-  <button id="sheetClose" class="plain">닫기</button>
+  <button id="sheetClose" class="plain">{{call .T "닫기"}}</button>
 </div></div>
 <div id="toast" role="status"></div>
 <script>{{.QR}}</script>
@@ -168,7 +169,19 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
   var code = {{.Code}}, base = '/api/room/' + code, link = location.origin + base;
   var app = window.ReactNativeWebView;
   var $ = function (id) { return document.getElementById(id); };
-  var retryText = '잠시 후 다시 시도해 주세요';
+  // 한국어가 열쇠다. 한국어 화면에서는 words가 null
+  var lang = {{.Lang}}, words = {{.Words}};
+  if (lang) { day = new Intl.DateTimeFormat(lang + '-u-ca-gregory', {year: 'numeric', month: 'long', day: 'numeric'}).format(new Date(day + 'T00:00')); }
+  function t(ko, v) {
+    return (words && words[ko] || ko).replace(/\{(\w+)(?:\|([^|}]*)\|([^}]*))?\}/g, function (_, k, one, many) { return one === undefined ? v[k] : v[k] === 1 ? one : many; });
+  }
+  // 서버가 보낸 한국어. 숫자가 든 말은 {n} 자리로 찾는다
+  function said(text) {
+    var n = /\d+/.exec(text || '');
+    if (!text || !words) { return text; }
+    return n && !words[text] ? t(text.replace(n[0], '{n}'), {n: n[0]}) : t(text);
+  }
+  var retryText = t('잠시 후 다시 시도해 주세요');
   var s = null, view = '', timer = 0, fails = 0;
   var hiddenGame = '', drawnGame = ''; // 게임 번호:단계
   var played = 0; // 이 폰이 신호등을 이미 띄운 게임
@@ -187,7 +200,7 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
     var giveUp = setTimeout(function () { abort.abort(); }, 8000); // 지하 노래방에서는 응답이 안 올 수 있다
     var opt = {method: method, signal: abort.signal, credentials: 'same-origin'};
     if (body) { opt.headers = {'Content-Type': 'application/json'}; opt.body = JSON.stringify(body); }
-    return fetch(base + path, opt).then(function (res) {
+    return fetch(base + path + (lang ? (path.indexOf('?') < 0 ? '?' : '&') + 'lang=' + lang : ''), opt).then(function (res) {
       if (res.status === 204) { return {status: 204}; }
       return res.json().then(function (j) { return {status: res.status, message: j.message, data: j.data}; });
     }).catch(function () { return {status: 0}; }).then(function (r) { clearTimeout(giveUp); return r; });
@@ -267,10 +280,10 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
   function got(r) {
     if (r.status === 200) { apply(r.data); }
     else if (r.status === 401) { s = null; fails = 0; $('game').hidden = $('light').hidden = $('sheet').hidden = $('offline').hidden = true; show('join'); $('name').focus(); return; }
-    else if (r.status === 403 || r.status === 404) { stop(r.message); return; }
+    else if (r.status === 403 || r.status === 404) { stop(said(r.message)); return; }
     fails = r.status === 200 || r.status === 204 ? 0 : fails + 1;
     $('offline').hidden = fails < 3;
-    if (!s && fails >= 3) { $('loading').firstChild.textContent = '연결되면 바로 열어 드릴게요'; }
+    if (!s && fails >= 3) { $('loading').firstChild.textContent = t('연결되면 바로 열어 드릴게요'); }
     later();
   }
   document.addEventListener('visibilitychange', function () { if (!document.hidden) { tick(); } });
@@ -280,7 +293,7 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
     if (s && parseInt(d.v, 10) < parseInt(s.v, 10)) { return; }
     var first = !s, before = s && s.game;
     s = d;
-    if (before && before.phase === 'ready' && !s.game && !s.closed) { toast('순서 정하기를 접었어요'); }
+    if (before && before.phase === 'ready' && !s.game && !s.closed) { toast(t('순서 정하기를 접었어요')); }
     if (first) { toApp({type: 'in'}); }
     if (first && s.game && s.game.phase === 'done') { hiddenGame = gameKey(); } // 들어오기 전에 끝난 게임
     if (s.closed) { drawClosed(); return; }
@@ -294,7 +307,7 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
     return call('POST', '/act', body).then(function (r) {
       if (r.status === 200) { apply(r.data); later(); }
       else if (r.status === 401 || r.status === 403 || r.status === 404) { tick(); }
-      else { toast(r.message || retryText); }
+      else { toast(said(r.message) || retryText); }
       return r.status === 200;
     });
   }
@@ -304,7 +317,7 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
   function join(body) {
     return call('POST', '/join', body).then(function (r) {
       if (r.status === 200) { apply(r.data); later(); }
-      else if (r.status === 404 || r.status === 403) { stop(r.message); }
+      else if (r.status === 404 || r.status === 403) { stop(said(r.message)); }
       return r;
     });
   }
@@ -312,14 +325,14 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
     e.preventDefault();
     var name = $('name').value.trim(), b = $('join').querySelector('button');
     // 한글을 조합하는 중에는 maxlength를 넘을 수 있다
-    if (!name) { $('joinError').textContent = '이름을 넣어 주세요'; return; }
-    if (Array.from(name).length > 8) { $('joinError').textContent = '이름은 8자까지예요'; return; }
+    if (!name) { $('joinError').textContent = t('이름을 넣어 주세요'); return; }
+    if (Array.from(name).length > 8) { $('joinError').textContent = t('이름은 8자까지예요'); return; }
     b.disabled = true;
     $('joinError').textContent = '';
     join({name: name}).then(function (r) {
       b.disabled = false;
       if (r.status === 409 && /끝난/.test(r.message)) { tick0(); }
-      else if (r.status !== 200) { $('joinError').textContent = r.message || retryText; }
+      else if (r.status !== 200) { $('joinError').textContent = said(r.message) || retryText; }
     });
   };
   function tick0() { view = ''; show('loading', false); tick(); }
@@ -335,8 +348,8 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
   }
   function removeButton(x) {
     if (!x.mine && !s.host) { return []; }
-    var b = el('button', '빼기', '', function () { b.disabled = true; act('remove', {id: x.id}).then(function () { b.disabled = false; }); });
-    b.setAttribute('aria-label', x.name + ' 빼기');
+    var b = el('button', t('빼기'), '', function () { b.disabled = true; act('remove', {id: x.id}).then(function () { b.disabled = false; }); });
+    b.setAttribute('aria-label', t('{song} 빼기', {song: x.name}));
     return [b];
   }
 
@@ -344,18 +357,18 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
     if (!s) { return; }
     var wait = s.songs.filter(function (x) { return !x.booked; }), booked = s.songs.filter(function (x) { return x.booked; });
     if (view === 'room') {
-      $('people').textContent = s.people.length + '명';
-      $('people').setAttribute('aria-label', '방에 있는 사람 ' + s.people.length + '명 보기');
+      $('people').textContent = t('{n}명', {n: s.people.length});
+      $('people').setAttribute('aria-label', t('방에 있는 사람 {n}명 보기', {n: s.people.length}));
       $('orderLine').hidden = !s.order.length;
-      $('orderLine').textContent = '순서: ' + s.order.join(' → ');
-      $('waitTitle').textContent = '예약할 곡 ' + wait.length + ' (TJ 번호)';
+      $('orderLine').textContent = t('순서: {names}', {names: s.order.join(' → ')});
+      $('waitTitle').textContent = t('예약할 곡 {n} (TJ 번호)', {n: wait.length});
       $('empty').hidden = s.songs.length > 0;
       $('waiting').replaceChildren.apply($('waiting'), wait.map(function (x) { return songRow(x, removeButton(x)); }));
       $('bookedBox').hidden = !booked.length;
-      $('bookedTitle').textContent = '예약한 곡 ' + booked.length;
+      $('bookedTitle').textContent = t('예약한 곡 {n}', {n: booked.length});
       $('booked').replaceChildren.apply($('booked'), booked.map(function (x) {
-        var b = el('button', '되돌리기', '', function () { act('book', {id: x.id, on: false}); });
-        b.setAttribute('aria-label', x.name + ' 되돌리기');
+        var b = el('button', t('되돌리기'), '', function () { act('book', {id: x.id, on: false}); });
+        b.setAttribute('aria-label', t('{song} 되돌리기', {song: x.name}));
         return songRow(x, [b]);
       }));
       $('bookBtn').disabled = !s.songs.length;
@@ -383,24 +396,24 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
   $('bookBtn').onclick = function () { go('book'); };
   document.querySelectorAll('.back').forEach(function (b) { b.onclick = home; });
   $('people').onclick = function () {
-    openSheet('방에 있는 사람', s.people.map(function (p) {
+    openSheet(t('방에 있는 사람'), s.people.map(function (p) {
       var row = el('div', null, 'row');
-      row.append(el('span', p.name + (p.id === s.me ? ' (나)' : '')));
+      row.append(el('span', p.name + (p.id === s.me ? ' ' + t('(나)') : '')));
       if (s.host && p.id !== s.me) {
-        row.append(el('button', '내보내기', '', function () {
-          confirmSheet(p.name + '님을 내보낼까요?', '다시 들어올 수 없어요', '내보내기', function () { act('kick', {to: p.id}); });
+        row.append(el('button', t('내보내기'), '', function () {
+          confirmSheet(t('{name}님을 내보낼까요?', {name: p.name}), t('다시 들어올 수 없어요'), t('내보내기'), function () { act('kick', {to: p.id}); });
         }));
       }
       return row;
     }));
   };
   $('end').onclick = function () {
-    confirmSheet('방을 닫을까요?', '모두에게 오늘 고른 곡 목록이 보이고, 더는 바꿀 수 없어요', '방 닫기', function () { act('end'); });
+    confirmSheet(t('방을 닫을까요?'), t('모두에게 오늘 고른 곡 목록이 보이고, 더는 바꿀 수 없어요'), t('방 닫기'), function () { act('end'); });
   };
 
   function openSheet(title, items) {
     $('sheetTitle').textContent = title;
-    $('sheetClose').textContent = '닫기';
+    $('sheetClose').textContent = t('닫기');
     $('sheetBody').replaceChildren.apply($('sheetBody'), items);
     $('sheet').hidden = false;
     $('sheetTitle').focus();
@@ -412,7 +425,7 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
   }
   function confirmSheet(title, text, yes, fn) {
     openSheet(title, [el('p', text, 'muted'), el('button', yes, 'primary', function () { closeSheet(); fn(); })]);
-    $('sheetClose').textContent = '취소';
+    $('sheetClose').textContent = t('취소');
   }
   $('sheetClose').onclick = closeSheet;
 
@@ -425,7 +438,7 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
     $('foundStatus').textContent = songs.length ? '' : none;
     $('again').hidden = true;
     rows = songs.map(function (x) {
-      var b = el('button', '넣기', '', function () {
+      var b = el('button', t('넣기'), '', function () {
         b.disabled = true;
         act('add', {songId: x.songId}).then(markFound);
       });
@@ -442,23 +455,23 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
     var have = {};
     s.songs.forEach(function (x) { have[x.songId] = true; });
     rows.forEach(function (r) {
-      var on = !!have[r.song.songId];
+      var on = !!have[r.song.songId], name = r.song.songName + ' ' + r.song.singerName;
       r.button.disabled = on;
-      r.button.textContent = on ? '넣음 ✓' : '넣기';
-      r.button.setAttribute('aria-label', r.song.songName + ' ' + r.song.singerName + (on ? ' 넣음' : ' 넣기'));
+      r.button.textContent = on ? t('넣음 ✓') : t('넣기');
+      r.button.setAttribute('aria-label', on ? t('{song} 넣음', {song: name}) : t('{song} 넣기', {song: name}));
     });
   }
   function find() {
     if (tab !== 'find') { return; }
-    var q = $('q').value.trim(), mine = ++turn, title = q ? '검색 결과' : '요즘 인기곡';
+    var q = $('q').value.trim(), mine = ++turn, title = q ? t('검색 결과') : t('요즘 인기곡');
     if (!q && popular) { drawFound(title, popular, ''); return; }
-    $('foundStatus').textContent = '불러오는 중이에요';
+    $('foundStatus').textContent = t('불러오는 중이에요');
     $('again').hidden = true;
     call('POST', '/songs', {q: q}).then(function (r) {
       if (r.status === 200 && !q) { popular = r.data.songs; }
       if (mine !== turn || tab !== 'find') { return; } // 그 사이 다른 말을 검색했다
-      if (r.status === 200) { drawFound(title, r.data.songs, '찾는 곡이 없어요'); return; }
-      drawFound(title, [], r.status === 429 ? retryText : '불러오지 못했어요');
+      if (r.status === 200) { drawFound(title, r.data.songs, t('찾는 곡이 없어요')); return; }
+      drawFound(title, [], r.status === 429 ? retryText : t('불러오지 못했어요'));
       $('again').hidden = false;
     });
   }
@@ -475,7 +488,7 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
     $('tabKeep').className = to === 'keep' ? 'primary' : '';
     $('q').hidden = to !== 'find';
     if (to === 'find') { find(); return; }
-    drawFound('내 보관함', keeps || [], '불러오는 중이에요');
+    drawFound(t('내 보관함'), keeps || [], t('불러오는 중이에요'));
     toApp({type: 'keeps'});
   }
   $('tabFind').onclick = function () { setTab('find'); };
@@ -483,7 +496,7 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
   // 앱이 부른다. 못 읽었으면 null
   window.onKeeps = function (songs) {
     keeps = songs || keeps;
-    if (tab === 'keep') { drawFound('내 보관함', keeps || [], songs ? '아직 담은 곡이 없어요' : '불러오지 못했어요'); }
+    if (tab === 'keep') { drawFound(t('내 보관함'), keeps || [], songs ? t('아직 담은 곡이 없어요') : t('불러오지 못했어요')); }
   };
   if (app) { $('tabs').hidden = false; $('tabFind').className = 'primary'; $('getApp').hidden = true; }
 
@@ -504,10 +517,10 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
   })();
   $('link').textContent = link; // 복사도 공유도 안 되는 브라우저에서 길게 눌러 고른다
   $('send').onclick = function () {
-    var text = '코노 방으로 들어와! 설치 없이 바로 돼 🎤';
+    var text = t('코노 방으로 들어와! 설치 없이 바로 돼 🎤');
     if (app) { toApp({type: 'share', text: text + '\n' + link}); }
     else if (navigator.share) { navigator.share({text: text, url: link}).catch(function () {}); }
-    else if (navigator.clipboard) { navigator.clipboard.writeText(link).then(function () { toast('링크를 복사했어요'); }, function () { toast(link); }); }
+    else if (navigator.clipboard) { navigator.clipboard.writeText(link).then(function () { toast(t('링크를 복사했어요')); }, function () { toast(link); }); }
     else { toast(link); }
   };
 
@@ -517,14 +530,14 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
   function hideGame() { hiddenGame = gameKey(); drawGame(); }
   function nameOf(id) {
     for (var i = 0; i < s.people.length; i++) { if (s.people[i].id === id) { return s.people[i].name; } }
-    return '나간 사람';
+    return '';
   }
   function has(list, id) { return (list || []).indexOf(id) >= 0; }
 
   $('orderBtn').onclick = function () { act('order').then(function (ok) { if (ok) { hiddenGame = ''; drawGame(); } }); };
   $('missionBtn').onclick = function () {
     var pick = function (to) { return function () { closeSheet(); act('mission', {to: to}); }; };
-    openSheet('누가 미션을 할까요?', [el('button', '아무나 🎲', 'primary', pick(0))].concat(s.people.map(function (p) { return el('button', p.name, '', pick(p.id)); })));
+    openSheet(t('누가 미션을 할까요?'), [el('button', t('아무나 🎲'), 'primary', pick(0))].concat(s.people.map(function (p) { return el('button', p.name, '', pick(p.id)); })));
   };
   $('gameBack').onclick = function () { hiddenGame = ''; drawnGame = ''; drawGame(); };
 
@@ -534,7 +547,7 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
     var open = g && hiddenGame !== gameKey() && !watching;
     $('game').hidden = !open;
     $('gameBack').hidden = !g || open || g.phase === 'done' || watching;
-    $('gameBack').textContent = g && g.kind === 'mission' ? g.targetName + '의 미션 보기 🎯' : '순서 정하기 하는 중! 나도 하기 🚦';
+    $('gameBack').textContent = g && g.kind === 'mission' ? t('{name}의 미션 보기 🎯', {name: g.targetName}) : t('순서 정하기 하는 중! 나도 하기 🚦');
     $('orderBtn').disabled = $('missionBtn').disabled = !!g && g.phase !== 'done';
     if (!g || g.kind !== 'order' || g.phase !== 'run' || played !== g.id || has(g.tapped, s.me)) { $('light').hidden = true; }
     if (!open) { drawnGame = ''; return; }
@@ -542,7 +555,7 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
     var fresh = drawnGame !== gameKey();
     drawnGame = gameKey();
     body.replaceChildren();
-    $('gameTitle').textContent = g.kind === 'mission' ? g.targetName + '의 미션 🎯' : g.phase === 'done' ? '이 순서로 불러요!' : '순서 정하기 🚦';
+    $('gameTitle').textContent = g.kind === 'mission' ? t('{name}의 미션 🎯', {name: g.targetName}) : g.phase === 'done' ? t('이 순서로 불러요!') : t('순서 정하기 🚦');
     if (fresh) {
       closeSheet();
       $('gameTitle').focus();
@@ -552,39 +565,39 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
     }
     if (g.kind === 'mission') { drawMission(g, add); return; }
     if (g.phase === 'ready') {
-      add(el('p', '빨간불이 초록불로 바뀌면 바로 탭! 빠른 사람부터 불러요.'));
+      add(el('p', t('빨간불이 초록불로 바뀌면 바로 탭! 빠른 사람부터 불러요.')));
       var chips = el('div', null, 'chips');
       s.people.forEach(function (p) { var on = has(g.ready, p.id); chips.append(el('span', p.name + (on ? ' ✓' : ''), on ? 'chip on' : 'chip')); });
       add(chips);
       if (iPlay) {
-        var start = el('button', g.ready.length < 2 ? '한 명 더 기다리는 중이에요' : g.ready.length + '명 시작!', 'primary', function () { act('start', {game: g.id}); });
+        var start = el('button', g.ready.length < 2 ? t('한 명 더 기다리는 중이에요') : t('{n}명 시작!', {n: g.ready.length}), 'primary', function () { act('start', {game: g.id}); });
         start.disabled = g.ready.length < 2;
         add(start);
       } else {
-        add(el('button', '나도 할래요', 'primary', function () { act('ready', {game: g.id, on: true}); }));
+        add(el('button', t('나도 할래요'), 'primary', function () { act('ready', {game: g.id, on: true}); }));
       }
-      add(el('button', '게임 말고 그냥 섞기', '', function () { act('shuffle', {game: g.id}); }));
-      add(el('button', '안 할래요', 'plain', function () { if (iPlay) { act('ready', {game: g.id, on: false}).then(hideGame); } else { hideGame(); } }));
+      add(el('button', t('게임 말고 그냥 섞기'), '', function () { act('shuffle', {game: g.id}); }));
+      add(el('button', t('안 할래요'), 'plain', function () { if (iPlay) { act('ready', {game: g.id, on: false}).then(hideGame); } else { hideGame(); } }));
     } else if (g.phase === 'run') {
       if (!has(g.tapped, s.me) && played !== g.id) { runLight(g); }
-      add(el('p', (myResult && myResult.id === g.id ? myResult.text + ' ' : '') + '다른 사람을 기다리는 중이에요 (' + g.tapped.length + '/' + g.ready.length + ')'));
+      add(el('p', (myResult && myResult.id === g.id ? myResult.text + ' ' : '') + t('다른 사람을 기다리는 중이에요 ({n}/{total})', {n: g.tapped.length, total: g.ready.length})));
     } else {
       var list = el('ol', null, 'ranks');
       var ranks = g.ranks || [];
       ranks.forEach(function (r, i) {
         var li = el('li');
-        li.append(el('b', i + 1), el('span', nameOf(r.person)), el('span', r.how === 'ok' ? seconds(r.ms) : r.how === 'early' ? '부정 출발 😂' : r.how === 'none' ? '못 눌렀어요' : '', 'muted'));
+        li.append(el('b', i + 1), el('span', nameOf(r.person) || t('나간 사람')), el('span', r.how === 'ok' ? seconds(r.ms) : r.how === 'early' ? t('부정 출발 😂') : r.how === 'none' ? t('못 눌렀어요') : '', 'muted'));
         list.append(li);
       });
       add(list);
       var last = ranks[ranks.length - 1];
-      if (last && ranks.length > 1 && nameOf(last.person) !== '나간 사람') {
-        add(el('button', '꼴등 ' + nameOf(last.person) + '에게 미션 🎯', '', function () { act('mission', {to: last.person, game: g.id}); }));
+      if (last && ranks.length > 1 && nameOf(last.person)) {
+        add(el('button', t('꼴등 {name}에게 미션 🎯', {name: nameOf(last.person)}), '', function () { act('mission', {to: last.person, game: g.id}); }));
       }
-      add(el('button', '확인', 'primary', hideGame));
+      add(el('button', t('확인'), 'primary', hideGame));
     }
   }
-  function seconds(ms) { return (ms / 1000).toFixed(2) + '초'; }
+  function seconds(ms) { return t('{n}초', {n: (ms / 1000).toFixed(2)}); }
 
   // 초록불까지의 시간은 모두 같고, 탭까지는 이 폰에서 잰다: 통신이 느려도 불리하지 않다
   var myResult = null;
@@ -592,13 +605,13 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
     played = g.id;
     var light = $('light'), goAt = 0;
     light.className = '';
-    light.replaceChildren(el('span', '기다려요…'), el('small', '초록불이 되면 탭! 내 화면만 보세요'));
+    light.replaceChildren(el('span', t('기다려요…')), el('small', t('초록불이 되면 탭! 내 화면만 보세요')));
     light.hidden = false;
     light.focus();
     var wait = setTimeout(function () {
       requestAnimationFrame(function () {
         light.className = 'go';
-        light.replaceChildren(el('span', '지금 탭!'));
+        light.replaceChildren(el('span', t('지금 탭!')));
         goAt = performance.now();
       });
     }, g.delayMs);
@@ -608,7 +621,7 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
       light.onpointerdown = light.onkeydown = null;
       clearTimeout(wait);
       var ms = goAt ? Math.round(performance.now() - goAt) : -1;
-      myResult = {id: g.id, text: ms < 0 ? '부정 출발 😂' : seconds(ms) + '!'};
+      myResult = {id: g.id, text: ms < 0 ? t('부정 출발 😂') : seconds(ms) + '!'};
       light.hidden = true;
       sendTap(g.id, ms, 3);
       if (s && s.game && s.game.id === g.id) { drawnGame = ''; drawGame(); }
@@ -625,25 +638,25 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
 
   function drawMission(g, add) {
     var mine = g.target === s.me, voted = has(g.voted, s.me);
-    add(el('p', g.text, 'mission card'));
+    add(el('p', said(g.text), 'mission card'));
     if (g.phase === 'done') {
-      var votes = g.yes + g.no ? ' (성공 ' + g.yes + ' · 실패 ' + g.no + ')' : '';
-      add(el('p', (g.ok ? '성공! 👏' : '실패 😈') + votes));
-      if (!g.ok) { add(el('p', '벌칙: ' + g.penalty, 'mission')); }
-      add(el('button', '확인', 'primary', hideGame));
+      var votes = g.yes + g.no ? ' ' + t('(성공 {yes} · 실패 {no})', {yes: g.yes, no: g.no}) : '';
+      add(el('p', (g.ok ? t('성공! 👏') : t('실패 😈')) + votes));
+      if (!g.ok) { add(el('p', t('벌칙: {penalty}', {penalty: said(g.penalty)}), 'mission')); }
+      add(el('button', t('확인'), 'primary', hideGame));
       return;
     }
-    if (mine) { add(el('p', '노래하면서 해 보세요! 끝나면 친구들이 투표해요.')); }
+    if (mine) { add(el('p', t('노래하면서 해 보세요! 끝나면 친구들이 투표해요.'))); }
     else {
-      add(el('p', voted ? '투표했어요. 다른 사람을 기다리는 중이에요.' : '노래가 끝나면 투표해 주세요.'));
+      add(el('p', voted ? t('투표했어요. 다른 사람을 기다리는 중이에요.') : t('노래가 끝나면 투표해 주세요.')));
       var two = el('div', null, 'two');
-      two.append(el('button', '성공 👏', '', function () { act('vote', {game: g.id, on: true}); }), el('button', '실패 😈', '', function () { act('vote', {game: g.id, on: false}); }));
+      two.append(el('button', t('성공 👏'), '', function () { act('vote', {game: g.id, on: true}); }), el('button', t('실패 😈'), '', function () { act('vote', {game: g.id, on: false}); }));
       add(two);
     }
-    if (g.voted.length) { add(el('button', '결과 보기 (' + g.voted.length + '명 투표함)', 'primary', function () { act('result', {game: g.id}); })); }
-    else { add(el('button', '다른 미션으로', '', function () { act('mission', {to: g.target, game: g.id}); })); }
-    add(el('button', '곡 목록 보기', '', hideGame));
-    add(el('button', '미션 그만하기', 'plain', function () { act('close', {game: g.id}); }));
+    if (g.voted.length) { add(el('button', t('결과 보기 ({n}명 투표함)', {n: g.voted.length}), 'primary', function () { act('result', {game: g.id}); })); }
+    else { add(el('button', t('다른 미션으로'), '', function () { act('mission', {to: g.target, game: g.id}); })); }
+    add(el('button', t('곡 목록 보기'), '', hideGame));
+    add(el('button', t('미션 그만하기'), 'plain', function () { act('close', {game: g.id}); }));
   }
 
   // ---- 오늘 우리 방 카드: 이 폰에서만 그리고 서버로 보내지 않는다. 방 코드와 링크는 넣지 않는다(공개로 올린다)
@@ -665,8 +678,8 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
     x.fillStyle = '#0E0F12';
     x.fillRect(0, 0, c.width, c.height);
     put(day, left, 130, 36, 400, '#8B93A1', 924);
-    put('오늘 우리 방 🎤', left, 222, 74, 800, '#F2F4F7', 924);
-    put((s.people.length > 1 ? s.people.length + '명이 고른 ' : '고른 노래 ') + s.songs.length + '곡', left, 318, 74, 800, '#F2F4F7', 924);
+    put(t('오늘 우리 방 🎤'), left, 222, 74, 800, '#F2F4F7', 924);
+    put(s.people.length > 1 ? t('{people}명이 고른 {n}곡', {people: s.people.length, n: s.songs.length}) : t('고른 노래 {n}곡', {n: s.songs.length}), left, 318, 74, 800, '#F2F4F7', 924);
     if (names.length) { put(names.join(' · '), left, 390, 38, 600, '#5CC8EC', 924); }
     var y = names.length ? 490 : 440;
     s.songs.slice(0, 6).forEach(function (song) {
@@ -678,9 +691,9 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
       x.fillRect(left, y + 34, right - left, 2);
       y += 104;
     });
-    if (s.songs.length > 6) { put('외 ' + (s.songs.length - 6) + '곡', left, y, 34, 400, '#8B93A1', 924); }
-    if (names.indexOf(s.order[0]) >= 0) { put('순서 정하기 1등 👑 ' + s.order[0], left, 1272, 36, 400, '#F2F4F7', 680); }
-    put('싱송생송', right, 1272, 42, 800, '#2BB3E0', 220, true);
+    if (s.songs.length > 6) { put(t('외 {n}곡', {n: s.songs.length - 6}), left, y, 34, 400, '#8B93A1', 924); }
+    if (names.indexOf(s.order[0]) >= 0) { put(t('순서 정하기 1등 👑 {name}', {name: s.order[0]}), left, 1272, 36, 400, '#F2F4F7', 680); }
+    put(t('싱송생송'), right, 1272, 42, 800, '#2BB3E0', 220, true);
     return c.toDataURL('image/png');
   }
 
@@ -689,39 +702,39 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
     img.id = 'cardImage';
     function drawImage() {
       img.src = cardImage(named);
-      img.alt = '오늘 우리 방 카드. 고른 노래 ' + s.songs.length + '곡' + (named ? ', 친구 이름 있음' : '');
+      img.alt = named ? t('오늘 우리 방 카드. 고른 노래 {n}곡, 친구 이름 있음', {n: s.songs.length}) : t('오늘 우리 방 카드. 고른 노래 {n}곡', {n: s.songs.length});
       var bytes = Uint8Array.from(atob(img.src.split(',')[1]), function (ch) { return ch.charCodeAt(0); });
       file = new File([bytes], 'singsong-room.png', {type: 'image/png'});
     }
     drawImage();
     var items = [img], canSend = app ? window.canShareCard : navigator.canShare && navigator.canShare({files: [file]});
     if (s.me) { // 자리가 없으면 이름을 받지 못했다
-      var toggle = el('button', '친구 이름 넣기', '', function () {
+      var toggle = el('button', t('친구 이름 넣기'), '', function () {
         named = !named;
         drawImage();
-        toggle.textContent = named ? '친구 이름 넣기 ✓' : '친구 이름 넣기';
+        toggle.textContent = named ? t('친구 이름 넣기 ✓') : t('친구 이름 넣기');
         toggle.setAttribute('aria-pressed', String(named));
       });
       toggle.setAttribute('aria-pressed', 'false');
       items.push(toggle);
     }
     if (canSend) {
-      items.push(el('button', '공유하기', 'primary', function () {
+      items.push(el('button', t('공유하기'), 'primary', function () {
         if (app) { toApp({type: 'card', image: img.src}); return; }
         navigator.share({files: [file]}).catch(function (e) {
-          if (e.name !== 'AbortError') { toast('공유하지 못했어요. 카드를 길게 눌러 저장해 주세요'); }
+          if (e.name !== 'AbortError') { toast(t('공유하지 못했어요. 카드를 길게 눌러 저장해 주세요')); }
         });
       }));
     } else if (!app) {
-      items.push(el('button', '이미지 저장', 'primary', function () {
+      items.push(el('button', t('이미지 저장'), 'primary', function () {
         var a = el('a');
         a.href = img.src;
         a.download = file.name;
         a.click();
       }));
     }
-    if (!app || !canSend) { items.push(el('p', '카드를 길게 눌러 저장할 수도 있어요', 'muted center')); } // 안드로이드 앱 안에서는 길게 눌러도 저장이 안 된다
-    openSheet('오늘 우리 방 카드', items);
+    if (!app || !canSend) { items.push(el('p', t('카드를 길게 눌러 저장할 수도 있어요'), 'muted center')); } // 안드로이드 앱 안에서는 길게 눌러도 저장이 안 된다
+    openSheet(t('오늘 우리 방 카드'), items);
   }
   $('cardBtn').onclick = $('closedCardBtn').onclick = openCard;
 
@@ -731,12 +744,12 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
     clearTimeout(timer);
     dropHistory();
     $('game').hidden = $('light').hidden = $('sheet').hidden = $('offline').hidden = true;
-    $('closedTitle').textContent = '오늘 고른 곡 ' + s.songs.length;
+    $('closedTitle').textContent = t('오늘 고른 곡 {n}', {n: s.songs.length});
     $('closedCardBtn').hidden = s.songs.length < 3;
     $('closedList').replaceChildren.apply($('closedList'), s.songs.map(function (x) {
       if (!app) { return songRow(x, []); }
-      var b = el('button', '담기', '', function () { b.disabled = true; toApp({type: 'keep', songId: x.songId}); });
-      b.setAttribute('aria-label', x.name + ' 보관함에 담기');
+      var b = el('button', t('담기'), '', function () { b.disabled = true; toApp({type: 'keep', songId: x.songId}); });
+      b.setAttribute('aria-label', t('{song} 보관함에 담기', {song: x.name}));
       b.dataset.song = x.songId;
       return songRow(x, [b]);
     }));
@@ -745,13 +758,13 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
   // 앱이 부른다
   window.onKept = function (songId, ok) {
     var b = document.querySelector('[data-song="' + Number(songId) + '"]');
-    if (b) { b.textContent = ok ? '담음 ✓' : '담기'; b.disabled = !!ok; }
+    if (b) { b.textContent = ok ? t('담음 ✓') : t('담기'); b.disabled = !!ok; }
   };
 
   // ---- 시작: 앱이 연 방 주인은 #host=… 로 자기 자리를 찾는다
 
   var host = /^#host=([0-9a-f]{32})$/.exec(location.hash);
-  history.replaceState(null, '', location.pathname);
+  history.replaceState(null, '', location.pathname + location.search);
   if (!host) { tick(); return; }
   (function enter() {
     join({hostKey: host[1]}).then(function (r) {
@@ -766,7 +779,7 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
 })();
 </script>
 {{else}}
-<main class="center" style="padding-top:20vh"><h1>없는 방이에요</h1><p class="muted" style="margin-top:12px">주소를 다시 확인하거나 방 연 친구에게 새 링크를 받아 주세요</p></main>
+<main class="center" style="padding-top:20vh"><h1>{{call .T "없는 방이에요"}}</h1><p class="muted" style="margin-top:12px">{{call .T "주소를 다시 확인하거나 방 연 친구에게 새 링크를 받아 주세요"}}</p></main>
 {{end}}
 </body>
 </html>
