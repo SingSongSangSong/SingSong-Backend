@@ -16,6 +16,10 @@ func ActivateDeviceToken(db *sql.DB, deviceToken string, memberId int64) {
 		return
 	}
 	ctx := context.Background()
+	// 한 폰은 지금 로그인한 회원의 알림만 받는다
+	if _, err := db.ExecContext(ctx, `update member_device_token set is_activate = false where device_token = $1 and member_id <> $2`, deviceToken, memberId); err != nil {
+		log.Printf("error - %s", err.Error())
+	}
 	exists, err := models.MemberDeviceTokens(
 		qm.Where("member_id = ?", memberId),
 		qm.And("device_token = ?", deviceToken),

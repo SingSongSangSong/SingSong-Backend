@@ -78,6 +78,11 @@ func main() {
 		os.Exit(0)
 	}
 
+	// k8s CronJob: `server push newsong|peer [--dry-run]` — 재방문 푸시를 한 번 보내고 종료한다.
+	if len(os.Args) > 1 && os.Args[1] == "push" {
+		os.Exit(handler.RunPushCommand(ctx, db, rdb, handler.FirebasePushSend(firebaseApp), os.Args[2:], time.Now()))
+	}
+
 	if conf.Env != conf.LocalMode && conf.AuthConfigInstance.SECRET_KEY == "" {
 		log.Fatal("SECRET_KEY is empty: refusing to start (JWTs would be forgeable)")
 	}
