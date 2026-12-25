@@ -86,6 +86,14 @@ func TestSignupFirstKeepListPublic(t *testing.T) {
 	}, 3*time.Second, 20*time.Millisecond)
 	assert.Equal(t, "th", lang)
 
+	c, rec = pkg.NewTestGinContext("POST", "/v2/member/login", `{"provider":"Anonymous","lang":"th"}`)
+	LoginV2(rdb, db)(c)
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Eventually(t, func() bool {
+		var n int
+		return db.QueryRow(`select count(*) from keep_list kl join member m using (member_id) where m.provider = 'Anonymous' and kl.keep_name = 'My playlist'`).Scan(&n) == nil && n == 1
+	}, 3*time.Second, 20*time.Millisecond, "a guest in a foreign app gets an English list name")
+
 	for email, extra := range map[string]string{"ko@test.com": `,"lang":"ko"`, "xx@test.com": `,"lang":"xx"`, "none@test.com": ""} {
 		login(email, extra)
 		nickname, list = first(email)

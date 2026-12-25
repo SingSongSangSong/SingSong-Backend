@@ -60,7 +60,11 @@ func LoginV2(rdb *redis.Client, db *sql.DB) func(c *gin.Context) {
 				pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
 				return
 			}
-			go CreatePlaylist(db, firstListName(m.Nickname.String), m.MemberID, false) // guests cannot publish
+			listName := firstListName(m.Nickname.String)
+			if appLang(loginRequest.Lang) != "" {
+				listName = firstListNameEn
+			}
+			go CreatePlaylist(db, listName, m.MemberID, false) // guests cannot publish
 			go ActivateDeviceToken(db, loginRequest.DeviceToken, m.MemberID, appLang(loginRequest.Lang))
 
 			accessTokenString, refreshTokenString, tokenErr := createAccessTokenAndRefreshTokenV2(c, rdb, &Claims{Email: "Anonymous@anonymous.com"}, "0", "Unknown", m.MemberID)

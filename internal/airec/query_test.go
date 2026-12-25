@@ -25,7 +25,7 @@ func TestParseWithGeminiDropsUnknownValues(t *testing.T) {
 		geminiReply(w, `{"genres":["발라드","없는장르"],"tags":["breakup","nope"],"gender":"male","difficulty":"medium"}`)
 	})
 	defer srv.Close()
-	q, err := ParseWithGemini(context.Background(), g, testVocab, "x")
+	q, err := ParseWithGemini(context.Background(), g, testVocab, "x", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +37,7 @@ func TestParseWithGeminiDropsUnknownValues(t *testing.T) {
 func TestParseWithGeminiBadYearRange(t *testing.T) {
 	g, srv := newTestGemini(func(w http.ResponseWriter, r *http.Request) { geminiReply(w, `{"year_from":2010,"year_to":2000}`) })
 	defer srv.Close()
-	q, _ := ParseWithGemini(context.Background(), g, testVocab, "x")
+	q, _ := ParseWithGemini(context.Background(), g, testVocab, "x", false)
 	if q.YearFrom != 0 || q.YearTo != 0 {
 		t.Fatalf("%+v", q)
 	}
@@ -47,7 +47,7 @@ func TestParseCachedFallsBackOn429(t *testing.T) {
 	rdb := pkg.NewTestRedis(t)
 	g, srv := newTestGemini(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(429) })
 	defer srv.Close()
-	q, path := ParseCached(context.Background(), rdb, g, nil, testVocab, "쉬운 발라드")
+	q, path := ParseCached(context.Background(), rdb, g, nil, testVocab, "쉬운 발라드", false)
 	if path != "fallback" || q.Difficulty != "easy" {
 		t.Fatalf("path=%s %+v", path, q)
 	}
@@ -64,8 +64,8 @@ func TestParseCachedUsesCache(t *testing.T) {
 		geminiReply(w, `{"genres":["발라드"]}`)
 	})
 	defer srv.Close()
-	_, p1 := ParseCached(context.Background(), rdb, g, nil, testVocab, "발라드  추천")
-	q, p2 := ParseCached(context.Background(), rdb, g, nil, testVocab, "발라드 추천 ")
+	_, p1 := ParseCached(context.Background(), rdb, g, nil, testVocab, "발라드  추천", false)
+	q, p2 := ParseCached(context.Background(), rdb, g, nil, testVocab, "발라드 추천 ", false)
 	if p1 != "gemini" || p2 != "cache" || n.Load() != 1 || !reflect.DeepEqual(q.Genres, []string{"발라드"}) {
 		t.Fatalf("%s %s %d %+v", p1, p2, n.Load(), q)
 	}
@@ -81,14 +81,14 @@ func TestParseCachedSlowGemini(t *testing.T) {
 	})
 	defer srv.Close()
 	start := time.Now()
-	_, path := ParseCached(context.Background(), rdb, g, nil, testVocab, "발라드")
+	_, path := ParseCached(context.Background(), rdb, g, nil, testVocab, "발라드", false)
 	if path != "fallback" || time.Since(start) > parseTimeout+200*time.Millisecond {
 		t.Fatalf("path=%s took %v", path, time.Since(start))
 	}
 }
 
 func TestParseCachedNilGemini(t *testing.T) {
-	_, path := ParseCached(context.Background(), nil, nil, nil, testVocab, "발라드")
+	_, path := ParseCached(context.Background(), nil, nil, nil, testVocab, "발라드", false)
 	if path != "fallback" {
 		t.Fatal(path)
 	}
@@ -110,7 +110,7 @@ func TestParseCachedResolvesGeminiArtists(t *testing.T) {
 		geminiReply(w, `{"artists":["mr.children","전혀없는가수"]}`)
 	})
 	defer srv.Close()
-	q, path := ParseCached(context.Background(), nil, g, db, testVocab, "미스터 칠드런")
+	q, path := ParseCached(context.Background(), nil, g, db, testVocab, "미스터 칠드런", false)
 	if path != "gemini" || !reflect.DeepEqual(q.Artists, []string{"Mr.Children"}) {
 		t.Fatalf("path=%s %+v", path, q)
 	}
@@ -123,7 +123,7 @@ func TestParseCachedLikeAndExcludeArtists(t *testing.T) {
 		geminiReply(w, `{"artists":["bigbang"],"like_artists":["bigbang"],"exclude_artists":["bigbang"]}`)
 	})
 	defer srv.Close()
-	q, _ := ParseCached(context.Background(), nil, g, db, testVocab, "빅뱅 좋아하는데 빅뱅은 아닌 비슷한 분위기")
+	q, _ := ParseCached(context.Background(), nil, g, db, testVocab, "빅뱅 좋아하는데 빅뱅은 아닌 비슷한 분위기", false)
 	if len(q.Artists) != 0 || !reflect.DeepEqual(q.LikeArtists, []string{"BIGBANG"}) || !reflect.DeepEqual(q.ExcludeArtists, []string{"bigbang", "BIGBANG"}) {
 		t.Fatalf("%+v", q)
 	}
@@ -140,7 +140,7 @@ func TestParseCachedNegatedLikeArtistIsExcluded(t *testing.T) {
 		geminiReply(w, `{"artists":["아이유"],"like_artists":["빅뱅"]}`)
 	})
 	defer srv.Close()
-	q, _ := ParseCached(context.Background(), nil, g, db, testVocab, "빅뱅 좋아하는데 빅뱅은 아닌 비슷한 노래 아이유도")
+	q, _ := ParseCached(context.Background(), nil, g, db, testVocab, "빅뱅 좋아하는데 빅뱅은 아닌 비슷한 노래 아이유도", false)
 	if !reflect.DeepEqual(q.ExcludeArtists, []string{"빅뱅"}) || !reflect.DeepEqual(q.LikeArtists, []string{"빅뱅"}) || !reflect.DeepEqual(q.Artists, []string{"아이유"}) {
 		t.Fatalf("%+v", q)
 	}
@@ -149,7 +149,7 @@ func TestParseCachedNegatedLikeArtistIsExcluded(t *testing.T) {
 		geminiReply(w, `{"artists":["IU"],"like_artists":["빅뱅"]}`)
 	})
 	defer srv2.Close()
-	q, _ = ParseCached(context.Background(), nil, g2, db, testVocab, "아이유랑 빅뱅 같은 노래 발라드 말고")
+	q, _ = ParseCached(context.Background(), nil, g2, db, testVocab, "아이유랑 빅뱅 같은 노래 발라드 말고", false)
 	if len(q.ExcludeArtists) != 0 {
 		t.Fatalf("%+v", q)
 	}
@@ -159,7 +159,7 @@ func TestParseCachedKeyVersion(t *testing.T) {
 	rdb := pkg.NewTestRedis(t)
 	g, srv := newTestGemini(func(w http.ResponseWriter, r *http.Request) { geminiReply(w, `{"exclude_artists":["x"]}`) })
 	defer srv.Close()
-	ParseCached(context.Background(), rdb, g, nil, testVocab, "x 말고")
+	ParseCached(context.Background(), rdb, g, nil, testVocab, "x 말고", false)
 	if keys, _ := rdb.Keys(context.Background(), "airec:q4:*").Result(); len(keys) != 1 {
 		t.Fatalf("keys=%v", keys)
 	}
@@ -173,7 +173,7 @@ func TestParseCachedResolvesSlashNames(t *testing.T) {
 		geminiReply(w, `{"artists":["iu"],"like_artists":["빅뱅"],"exclude_artists":["빅뱅"]}`)
 	})
 	defer srv.Close()
-	q, _ := ParseCached(context.Background(), nil, g, db, testVocab, "빅뱅 말고 비슷한 거랑 아이유")
+	q, _ := ParseCached(context.Background(), nil, g, db, testVocab, "빅뱅 말고 비슷한 거랑 아이유", false)
 	if !reflect.DeepEqual(q.LikeArtists, []string{"빅뱅/BIGBANG"}) || !reflect.DeepEqual(q.Artists, []string{"아이유/IU"}) {
 		t.Fatalf("%+v", q)
 	}
@@ -221,14 +221,32 @@ func TestParseCachedForeignQuestion(t *testing.T) {
 		geminiReply(w, `{"songs":[{"title":"봄날","artist":"방탄소년단"}],"artists":["BTS","Soonsoonhee"],"vocal":"high","year_from":2010,"year_to":2019}`)
 	})
 	defer srv.Close()
-	q, path := ParseCached(context.Background(), nil, g, db, testVocab, "bài hát nốt cao của BTS thập niên này")
+	q, path := ParseCached(context.Background(), nil, g, db, testVocab, "bài hát nốt cao của BTS thập niên này", true)
 	if want := (Query{Songs: []SongRef{{"봄날", "방탄소년단"}}, Artists: []string{"방탄소년단", "순순희"}, Vocal: "high", YearFrom: 2010, YearTo: 2019}); path != "gemini" || !reflect.DeepEqual(q, want) {
 		t.Fatalf("path=%s %+v", path, q)
 	}
 	if !strings.Contains(system, "Vietnamese") {
 		t.Fatal("the model is not told that the request may be in another language")
 	}
-	if ParseCached(context.Background(), nil, g, db, testVocab, "방탄 노래"); strings.Contains(system, "Vietnamese") {
+	// A Korean app user who types only "BTS" keeps the Korean rules: nothing in it says high notes or years.
+	q, _ = ParseCached(context.Background(), nil, g, db, testVocab, "BTS", false)
+	if strings.Contains(system, "Vietnamese") {
 		t.Fatal("the prompt for Korean questions changed")
+	}
+	if q.Vocal != "" || q.YearFrom != 0 {
+		t.Fatalf("made-up conditions kept: %+v", q)
+	}
+}
+
+// The two apps read the same words differently, so neither may get the other's cached answer.
+func TestParseCachedForeignCacheIsSeparate(t *testing.T) {
+	rdb := pkg.NewTestRedis(t)
+	g, srv := newTestGemini(func(w http.ResponseWriter, r *http.Request) { geminiReply(w, `{"vocal":"high"}`) })
+	defer srv.Close()
+	if q, _ := ParseCached(context.Background(), rdb, g, nil, testVocab, "BTS", true); q.Vocal != "high" {
+		t.Fatalf("%+v", q)
+	}
+	if q, path := ParseCached(context.Background(), rdb, g, nil, testVocab, "BTS", false); path != "gemini" || q.Vocal != "" {
+		t.Fatalf("path=%s %+v", path, q)
 	}
 }

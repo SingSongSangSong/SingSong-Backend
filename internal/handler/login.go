@@ -391,11 +391,13 @@ func generateRandomNickname(lang string) string {
 	return first[rand.Intn(len(first))] + " " + second[rand.Intn(len(second))]
 }
 
+const firstListNameEn = "My playlist"
+
 // firstListName is the name of the list a new member starts with.
 func firstListName(nickname string) string {
 	first, second, _ := strings.Cut(nickname, " ")
 	if slices.Contains(firstPartEn, first) && slices.Contains(secondPartEn, second) {
-		return "My playlist"
+		return firstListNameEn
 	}
 	return nickname + "의 플레이리스트"
 }

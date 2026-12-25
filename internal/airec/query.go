@@ -108,7 +108,7 @@ var querySchema = map[string]any{"type": "OBJECT", "properties": map[string]any{
 	"popular": map[string]any{"type": "BOOLEAN"}, "want_mr": map[string]any{"type": "BOOLEAN"}, "want_live": map[string]any{"type": "BOOLEAN"},
 }}
 
-func ParseWithGemini(ctx context.Context, g *Gemini, v Vocab, text string) (Query, error) {
+func ParseWithGemini(ctx context.Context, g *Gemini, v Vocab, text string, foreign bool) (Query, error) {
 	sys := "You turn a Korean karaoke song request into search conditions. Leave anything not stated empty. " +
 		"genres must come from: " + strings.Join(v.Genres, ", ") + ". countries must come from: " + strings.Join(v.Countries, ", ") +
 		". tags must come from: " + strings.Join(Tags, ", ") +
@@ -117,7 +117,7 @@ func ParseWithGemini(ctx context.Context, g *Gemini, v Vocab, text string) (Quer
 		"exclude_artists are singers to leave out (X 말고, X 빼고, X 제외, X 아닌). " +
 		"like_artists are singers used only as a reference for the vibe (X 같은, X 스타일, X 느낌, X 분위기, X랑 비슷한); do not also put them in artists. " +
 		"A singer can be in both like_artists and exclude_artists (X 좋아하는데 X 말고 비슷한)."
-	if !hangul.MatchString(text) {
+	if foreign {
 		sys += " This request may be in English, Vietnamese, Thai, Indonesian or another language; read it the same way. " +
 			"Keep song titles and singer names as written, or in their official Korean spelling."
 	}
@@ -175,10 +175,14 @@ func ParseWithGemini(ctx context.Context, g *Gemini, v Vocab, text string) (Quer
 const parseTimeout = 4 * time.Second
 
 // ParseCached returns path "cache", "gemini" or "fallback". Gemini failure is never an error.
-func ParseCached(ctx context.Context, rdb *redis.Client, g *Gemini, db *sql.DB, v Vocab, text string) (q Query, path string) {
+// foreign: the question is not Korean, so the Korean word rules do not apply.
+func ParseCached(ctx context.Context, rdb *redis.Client, g *Gemini, db *sql.DB, v Vocab, text string, foreign bool) (q Query, path string) {
 	text = Normalize(text)
 	sum := sha1.Sum([]byte(text))
 	key := "airec:q4:" + hex.EncodeToString(sum[:]) // q4: q3 entries were cached before checkAgainstText
+	if foreign {                                    // read by other rules
+		key += ":f"
+	}
 	if rdb != nil {
 		if b, err := rdb.Get(ctx, key).Bytes(); err == nil && json.Unmarshal(b, &q) == nil {
 			return q, "cache"
@@ -186,11 +190,13 @@ func ParseCached(ctx context.Context, rdb *redis.Client, g *Gemini, db *sql.DB, 
 	}
 	if g != nil {
 		gctx, cancel := context.WithTimeout(ctx, parseTimeout)
-		gq, err := ParseWithGemini(gctx, g, v, text)
+		gq, err := ParseWithGemini(gctx, g, v, text, foreign)
 		cancel()
 		if err == nil {
 			addNegatedArtists(&gq, text)
-			checkAgainstText(&gq, text)
+			if !foreign {
+				checkAgainstText(&gq, text)
+			}
 			resolveQueryArtists(ctx, db, &gq)
 			if b, err := json.Marshal(gq); err == nil && rdb != nil {
 				rdb.Set(ctx, key, b, 24*time.Hour) // cache errors are ignored
@@ -224,11 +230,8 @@ var (
 
 // checkAgainstText keeps Gemini to what the sentence says (flash-lite made up years, vocal range and a song on 3 of 8
 // cached prod queries, and missed "여자" in "여자발리드"): it fills a gender the sentence names and drops years, vocal
-// range and songs the sentence gives no word for. The words are Korean, so other languages are left as Gemini read them.
+// range and songs the sentence gives no word for.
 func checkAgainstText(q *Query, text string) {
-	if !hangul.MatchString(text) {
-		return
-	}
 	has := func(words []string) bool {
 		return slices.ContainsFunc(words, func(w string) bool { return strings.Contains(text, w) })
 	}

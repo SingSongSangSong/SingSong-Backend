@@ -196,7 +196,7 @@ func SendNotification(db *sql.DB, firebaseApp *firebase.App, notificationMessage
 			br, err := client.SendEachForMulticast(ctx, message)
 			if err != nil {
 				log.Printf("error sending notifications - %s", err.Error())
-				return
+				continue // 다른 언어로 받을 사람까지 못 받으면 안 된다
 			}
 			if br.FailureCount > 0 {
 				var failedTokens []string

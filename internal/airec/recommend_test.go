@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"io"
 	"math"
 	"math/rand"
 	"net/http"
@@ -983,4 +984,43 @@ func TestRecommendSeedSongByEnglishName(t *testing.T) {
 		require.GreaterOrEqual(t, i, 0, reply)
 		assert.Equal(t, "봄날과 비슷", res.Songs[i].Reasons[0], reply)
 	}
+}
+
+// A question in Hangul is read by the Korean rules even in a foreign app.
+func TestRecommendForeignOnlyWithoutHangul(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	for _, c := range []struct {
+		text    string
+		foreign bool
+		want    bool
+	}{{"high songs", true, true}, {"high songs", false, false}, {"노래", true, false}} {
+		var system string
+		g, srv := newTestGemini(func(w http.ResponseWriter, r *http.Request) {
+			b, _ := io.ReadAll(r.Body)
+			if strings.Contains(string(b), "karaoke") {
+				system = string(b)
+			}
+			geminiReply(w, `{}`)
+		})
+		_, err := Recommend(context.Background(), deps(db, g), User{Foreign: c.foreign}, c.text)
+		srv.Close()
+		require.NoError(t, err)
+		assert.Equal(t, c.want, strings.Contains(system, "Vietnamese"), "%+v", c)
+	}
+}
+
+// "Spring Day" must not settle for a lookalike title when it is the official English name of a song.
+func TestSeedPrefersExactEnglishName(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	spring := addSong(t, db, tsong{name: "봄날", artist: "방탄소년단", genre: "발라드", tj: 5, likes: 1})
+	addSong(t, db, tsong{name: "Spring Day's Rain", artist: "딴가수", genre: "발라드", tj: 5, likes: 9})
+	mustExec(t, db, `insert into song_foreign_name (song_info_id, name_en, artist_en) values ($1, 'Spring Day', 'BTS')`, spring)
+	seeds, err := addSeedCandidates(context.Background(), db, pool{}, Query{Songs: []SongRef{{"Spring Day", ""}}})
+	require.NoError(t, err)
+	assert.Equal(t, []string{DedupeKey("봄날", "방탄소년단")}, seeds)
+
+	addSong(t, db, tsong{name: "Spring Day", artist: "팝가수", genre: "팝송", tj: 5}) // the title itself still comes first
+	seeds, err = addSeedCandidates(context.Background(), db, pool{}, Query{Songs: []SongRef{{"Spring Day", ""}}})
+	require.NoError(t, err)
+	assert.Equal(t, []string{DedupeKey("Spring Day", "팝가수")}, seeds)
 }
