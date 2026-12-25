@@ -143,8 +143,8 @@ func Withdraw(db *sql.DB, redis *redis.Client) gin.HandlerFunc {
 			return
 		}
 
-		// 이 회원이 연 코노 방과 적어 둔 키를 지운다. 회원 행은 남으므로 직접 지운다
-		for _, query := range []string{`delete from room where host_member_id = $1`, `delete from member_song_key where member_id = $1`} {
+		// 이 회원이 연 코노 방, 적어 둔 키, 광고 수신 동의를 지운다. 회원 행은 남으므로 직접 지운다
+		for _, query := range []string{`delete from room where host_member_id = $1`, `delete from member_song_key where member_id = $1`, `delete from member_marketing_consent where member_id = $1`} {
 			if _, err := db.ExecContext(c.Request.Context(), query, memberId); err != nil {
 				pkg.SendToSentryWithStack(c, err)
 				pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
@@ -187,26 +187,38 @@ func Withdraw(db *sql.DB, redis *redis.Client) gin.HandlerFunc {
 	}
 }
 
+type LogoutRequest struct {
+	RefreshToken string `json:"refreshToken"`
+	DeviceToken  string `json:"deviceToken"` // 옛 앱은 보내지 않는다
+}
+
 // Logout godoc
 // @Summary      멤버 회원 로그아웃
 // @Description  멤버 회원 로그아웃
 // @Tags         Member
 // @Accept       json
 // @Produce      json
-// @Param        refreshToken   body      WithdrawRequest  true  "refreshToken"
+// @Param        request   body      LogoutRequest  true  "refreshToken, deviceToken(선택)"
 // @Success      200 {object} pkg.BaseResponseStruct{} "성공"
 // @Router       /v1/member/logout [post]
 // @Security BearerAuth
-func Logout(redis *redis.Client) gin.HandlerFunc {
+func Logout(db *sql.DB, redis *redis.Client) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		withdrawRequest := &WithdrawRequest{}
-		if err := c.ShouldBindJSON(&withdrawRequest); err != nil {
+		logoutRequest := &LogoutRequest{}
+		if err := c.ShouldBindJSON(&logoutRequest); err != nil {
 			pkg.BaseResponse(c, http.StatusBadRequest, "error - "+err.Error(), nil)
 			return
 		}
 
+		// 로그아웃한 폰으로는 알림을 보내지 않는다. 실패해도 로그아웃은 막지 않는다
+		if logoutRequest.DeviceToken != "" {
+			if _, err := db.ExecContext(c.Request.Context(), `update member_device_token set is_activate = false where member_id = $1 and device_token = $2`, c.GetInt64("memberId"), logoutRequest.DeviceToken); err != nil {
+				pkg.SendToSentryWithStack(c, err)
+			}
+		}
+
 		// Delete redis
-		_, err := redis.Del(c, withdrawRequest.RefreshToken).Result()
+		_, err := redis.Del(c, logoutRequest.RefreshToken).Result()
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)

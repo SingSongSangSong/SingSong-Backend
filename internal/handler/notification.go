@@ -12,8 +12,10 @@ import (
 	"github.com/volatiletech/sqlboiler/v4/queries/qm"
 	"log"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -201,6 +203,54 @@ func SendNotification(db *sql.DB, firebaseApp *firebase.App, notificationMessage
 			}
 			fmt.Printf("List of tokens that caused failures: %v\n", failedTokens)
 		}
+	}
+}
+
+// FirebasePushSend: PushSend의 실제 구현. app이 nil이면 nil. 토큰은 로그에 남기지 않는다.
+func FirebasePushSend(app *firebase.App) PushSend {
+	if app == nil {
+		return nil
+	}
+	// 클라이언트는 처음 보낼 때 만든다: 잘못된 인자·dry-run은 firebase 문제와 상관없이 돌아야 한다.
+	newClient := sync.OnceValues(func() (*messaging.Client, error) { return app.Messaging(context.Background()) })
+	return func(ctx context.Context, tokens []string, title, body string, data map[string]string) (int, error) {
+		now := pushClock()
+		expiry := pushExpiry(now)
+		ttl := expiry.Sub(now)
+		if ttl <= 0 {
+			return len(tokens), fmt.Errorf("push expired: past 21:00 KST")
+		}
+		client, err := newClient()
+		if err != nil {
+			return len(tokens), fmt.Errorf("messaging client: %w", err)
+		}
+		const batchSize = 500
+		failed := 0
+		for start := 0; start < len(tokens); start += batchSize {
+			br, err := client.SendEachForMulticast(ctx, &messaging.MulticastMessage{
+				Notification: &messaging.Notification{Title: title, Body: body},
+				Data:         data,
+				Android: &messaging.AndroidConfig{
+					Priority:     "high",
+					TTL:          &ttl,
+					Notification: &messaging.AndroidNotification{Sound: "default", ChannelID: "default-channel-id"},
+				},
+				APNS: &messaging.APNSConfig{
+					Headers: map[string]string{"apns-priority": "10", "apns-expiration": strconv.FormatInt(expiry.Unix(), 10)},
+					Payload: &messaging.APNSPayload{Aps: &messaging.Aps{Alert: &messaging.ApsAlert{Title: title, Body: body}}},
+				},
+				Tokens: tokens[start:min(start+batchSize, len(tokens))],
+			})
+			if err != nil {
+				return failed + len(tokens) - start, err
+			}
+			failed += br.FailureCount
+			// 배치마다 첫 실패 이유만. 토큰은 남기지 않는다.
+			if i := slices.IndexFunc(br.Responses, func(r *messaging.SendResponse) bool { return !r.Success }); i >= 0 {
+				log.Printf("push: %d failed, first: %v", br.FailureCount, br.Responses[i].Error)
+			}
+		}
+		return failed, nil
 	}
 }
 
@@ -519,6 +569,7 @@ func ListNotifications(db *sql.DB) gin.HandlerFunc {
 		notifications, err := models.NotificationHistories(
 			qm.Where("member_id = ?", memberId),
 			qm.And("notification_history_id < ?", cursorInt),
+			qm.And("kind is null"), // 광고 알림은 알림함에서 뺀다
 			qm.OrderBy("notification_history_id desc"),
 			qm.Limit(sizeInt),
 		).All(c.Request.Context(), db)
