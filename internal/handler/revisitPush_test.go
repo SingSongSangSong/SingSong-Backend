@@ -620,6 +620,7 @@ func TestFirebasePushSend(t *testing.T) {
 	})
 	app, err := firebase.NewApp(context.Background(), &firebase.Config{ProjectID: "p"}, option.WithHTTPClient(&http.Client{Transport: rt}))
 	require.NoError(t, err)
+	setPushClock(t, pushNoon)
 
 	tokens := []string{"bad0"}
 	for i := 1; i <= 500; i++ {
@@ -637,9 +638,43 @@ func TestFirebasePushSend(t *testing.T) {
 	assert.JSONEq(t, `{
 		"data": {"kind": "NEW_SONG"},
 		"notification": {"title": "title", "body": "body"},
-		"android": {"priority": "high", "notification": {"sound": "default", "channel_id": "default-channel-id"}},
-		"apns": {"headers": {"apns-priority": "10"}, "payload": {"aps": {"alert": {"title": "title", "body": "body"}}}}
+		"android": {"priority": "high", "ttl": "30600s", "notification": {"sound": "default", "channel_id": "default-channel-id"}},
+		"apns": {"headers": {"apns-priority": "10", "apns-expiration": "`+strconv.FormatInt(time.Date(2026, 12, 24, 21, 0, 0, 0, konoKST).Unix(), 10)+`"}, "payload": {"aps": {"alert": {"title": "title", "body": "body"}}}}
 	}`, string(got))
+}
+
+func setPushClock(t *testing.T, now time.Time) {
+	t.Helper()
+	old := pushClock
+	pushClock = func() time.Time { return now }
+	t.Cleanup(func() { pushClock = old })
+}
+
+// 광고는 그날 21:00 KST에 만료된다(꺼진 폰이 밤에 받지 않게).
+func TestPushExpiry(t *testing.T) {
+	at := func(h, m int) time.Time { return time.Date(2026, 12, 24, h, m, 0, 0, konoKST) }
+	nine := at(21, 0)
+	assert.Equal(t, nine, pushExpiry(at(12, 30)))
+	assert.Equal(t, nine, pushExpiry(at(20, 59)))
+	assert.False(t, pushExpiry(nine).After(nine))
+	assert.Equal(t, nine, pushExpiry(at(12, 30).UTC()))
+}
+
+// 21:00 KST가 지나면 FCM에 닿지 않고 전부 실패로 돌려준다.
+func TestFirebasePushSendAfterNine(t *testing.T) {
+	called := false
+	rt := roundTrip(func(r *http.Request) (*http.Response, error) {
+		called = true
+		return nil, errors.New("must not send")
+	})
+	app, err := firebase.NewApp(context.Background(), &firebase.Config{ProjectID: "p"}, option.WithHTTPClient(&http.Client{Transport: rt}))
+	require.NoError(t, err)
+	setPushClock(t, time.Date(2026, 12, 24, 21, 0, 0, 0, konoKST))
+
+	failed, err := FirebasePushSend(app)(context.Background(), []string{"a", "b"}, "t", "b", nil)
+	assert.ErrorContains(t, err, "21:00")
+	assert.Equal(t, 2, failed)
+	assert.False(t, called)
 }
 
 func TestRunPushCommandExitCodes(t *testing.T) {

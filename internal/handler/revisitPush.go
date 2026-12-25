@@ -91,6 +91,15 @@ func pushHourAllowed(now time.Time) bool {
 	return h >= 8 && h < 21
 }
 
+// pushClock: FirebasePushSend가 만료 시각을 잴 때 쓰는 시계(테스트에서 바꾼다).
+var pushClock = time.Now
+
+// pushExpiry: 광고 푸시가 만료되는 시각 = now가 속한 KST 날짜의 21:00. FCM은 못 받은 메시지를 4주까지 들고 있어 밤에 닿을 수 있다.
+func pushExpiry(now time.Time) time.Time {
+	d := now.In(konoKST)
+	return time.Date(d.Year(), d.Month(), d.Day(), 21, 0, 0, 0, konoKST)
+}
+
 // claimPush: 보내기 전에 기록 행을 먼저 쓴다(보내다 죽으면 그날은 못 받는 쪽). 주는 월 0시 KST부터.
 func claimPush(ctx context.Context, db *sql.DB, memberID int64, kind string, now time.Time, title, body string, songID int64) (bool, string, error) {
 	day := now.In(konoKST)

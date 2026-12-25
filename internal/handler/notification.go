@@ -214,6 +214,12 @@ func FirebasePushSend(app *firebase.App) PushSend {
 	// 클라이언트는 처음 보낼 때 만든다: 잘못된 인자·dry-run은 firebase 문제와 상관없이 돌아야 한다.
 	newClient := sync.OnceValues(func() (*messaging.Client, error) { return app.Messaging(context.Background()) })
 	return func(ctx context.Context, tokens []string, title, body string, data map[string]string) (int, error) {
+		now := pushClock()
+		expiry := pushExpiry(now)
+		ttl := expiry.Sub(now)
+		if ttl <= 0 {
+			return len(tokens), fmt.Errorf("push expired: past 21:00 KST")
+		}
 		client, err := newClient()
 		if err != nil {
 			return len(tokens), fmt.Errorf("messaging client: %w", err)
@@ -226,10 +232,11 @@ func FirebasePushSend(app *firebase.App) PushSend {
 				Data:         data,
 				Android: &messaging.AndroidConfig{
 					Priority:     "high",
+					TTL:          &ttl,
 					Notification: &messaging.AndroidNotification{Sound: "default", ChannelID: "default-channel-id"},
 				},
 				APNS: &messaging.APNSConfig{
-					Headers: map[string]string{"apns-priority": "10"},
+					Headers: map[string]string{"apns-priority": "10", "apns-expiration": strconv.FormatInt(expiry.Unix(), 10)},
 					Payload: &messaging.APNSPayload{Aps: &messaging.Aps{Alert: &messaging.ApsAlert{Title: title, Body: body}}},
 				},
 				Tokens: tokens[start:min(start+batchSize, len(tokens))],
