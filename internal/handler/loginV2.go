@@ -24,7 +24,8 @@ type LoginV2Request struct {
 	Provider    string `json:"provider"`
 	DeviceToken string `json:"deviceToken"`
 	// The app told the new member that the first keep list starts public. Absent = old app, which says nothing: private.
-	PublicKeepList bool `json:"publicKeepList"`
+	PublicKeepList bool   `json:"publicKeepList"`
+	Lang           string `json:"lang"` // the app's language, see appLang
 }
 
 type LoginV2Response struct {
@@ -59,8 +60,12 @@ func LoginV2(rdb *redis.Client, db *sql.DB) func(c *gin.Context) {
 				pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
 				return
 			}
-			go CreatePlaylist(db, m.Nickname.String+null.StringFrom("의 플레이리스트").String, m.MemberID, false) // guests cannot publish
-			go ActivateDeviceToken(db, loginRequest.DeviceToken, m.MemberID)
+			listName := firstListName(m.Nickname.String)
+			if appLang(loginRequest.Lang) != "" {
+				listName = firstListNameEn
+			}
+			go CreatePlaylist(db, listName, m.MemberID, false) // guests cannot publish
+			go ActivateDeviceToken(db, loginRequest.DeviceToken, m.MemberID, appLang(loginRequest.Lang))
 
 			accessTokenString, refreshTokenString, tokenErr := createAccessTokenAndRefreshTokenV2(c, rdb, &Claims{Email: "Anonymous@anonymous.com"}, "0", "Unknown", m.MemberID)
 			if tokenErr != nil {
@@ -103,8 +108,8 @@ func LoginV2(rdb *redis.Client, db *sql.DB) func(c *gin.Context) {
 				pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
 				return
 			}
-			go CreatePlaylist(db, m.Nickname.String+null.StringFrom("의 플레이리스트").String, m.MemberID, loginRequest.PublicKeepList)
-			go ActivateDeviceToken(db, loginRequest.DeviceToken, m.MemberID)
+			go CreatePlaylist(db, firstListName(m.Nickname.String), m.MemberID, loginRequest.PublicKeepList)
+			go ActivateDeviceToken(db, loginRequest.DeviceToken, m.MemberID, appLang(loginRequest.Lang))
 
 			accessTokenString, refreshTokenString, tokenErr := createAccessTokenAndRefreshTokenV2(c, rdb, payload, "0", "Unknown", m.MemberID)
 
@@ -126,7 +131,7 @@ func LoginV2(rdb *redis.Client, db *sql.DB) func(c *gin.Context) {
 		}
 
 		accessTokenString, refreshTokenString, tokenErr := createAccessTokenAndRefreshTokenV2(c, rdb, payload, strconv.Itoa(m.Birthyear.Int), m.Gender.String, m.MemberID)
-		go ActivateDeviceToken(db, loginRequest.DeviceToken, m.MemberID)
+		go ActivateDeviceToken(db, loginRequest.DeviceToken, m.MemberID, appLang(loginRequest.Lang))
 
 		if tokenErr != nil {
 			pkg.SendToSentryWithStack(c, tokenErr)
@@ -197,7 +202,7 @@ func LoginV2ExtraInfoRequired(db *sql.DB) func(c *gin.Context) {
 
 func joinV2(c *gin.Context, payload *Claims, loginRequest *LoginV2Request, m *models.Member, db *sql.DB) (*models.Member, error) {
 	// 랜덤 닉네임
-	nickname := generateRandomNickname()
+	nickname := generateRandomNickname(appLang(loginRequest.Lang))
 	nullNickname := null.StringFrom(nickname)
 	m = &models.Member{Provider: loginRequest.Provider, Email: payload.Email, Nickname: nullNickname}
 	err := m.Insert(c.Request.Context(), db, boil.Infer())

@@ -230,6 +230,41 @@ func TestRunNewSongPushCopy(t *testing.T) {
 	})
 }
 
+// The member's last used phone decides the language; the ad mark and the way to opt out stay.
+func TestRevisitPushLang(t *testing.T) {
+	now := pushNoon
+	t.Run("new song", func(t *testing.T) {
+		db := pkg.NewTestPG(t)
+		m, _ := addPushMember(t, db)
+		_, err := db.Exec(`update member_device_token set updated_at = now() - interval '1 day' where member_id = $1`, m)
+		require.NoError(t, err)
+		ActivateDeviceToken(db, "phone", m, "en")
+		addKeep(t, db, m, addSong(t, db, "봄날", "방탄소년단", 1, nil, now.AddDate(-1, 0, 0), false))
+		song := addSong(t, db, "여름날", "방탄소년단", 12345, now.Add(-time.Hour), now.AddDate(0, 0, -1), false)
+		_, err = db.Exec(`insert into song_foreign_name (song_info_id, name_roman, artist_en) values ($1, 'yeoreumnal', 'BTS')`, song)
+		require.NoError(t, err)
+
+		var calls []sentPush
+		_, err = RunNewSongPush(context.Background(), db, fakeSend(&calls, 0, nil), now, false)
+		require.NoError(t, err)
+		require.Len(t, calls, 1)
+		assert.Equal(t, "(광고) New BTS song on TJ", calls[0].title)
+		assert.Equal(t, "'yeoreumnal' TJ 12345 · Opt out: Settings > Song reminders", calls[0].body)
+	})
+	t.Run("chart", func(t *testing.T) {
+		db, rdb, m, _ := peerFixture(t, peerEvening)
+		_, err := db.Exec(`update member_device_token set lang = 'en' where member_id = $1`, m)
+		require.NoError(t, err)
+		var calls []sentPush
+		_, err = RunPeerChartPush(context.Background(), db, rdb, fakeSend(&calls, 0, nil), peerEvening, false)
+		require.NoError(t, err)
+		require.Len(t, calls, 1)
+		assert.Equal(t, "(광고) SingSong chart for your age: #1", calls[0].title)
+		assert.Contains(t, calls[0].body, "'곡1'", "a song without a foreign name keeps its own")
+		assert.Contains(t, calls[0].body, "Opt out: Settings > Song reminders")
+	})
+}
+
 func TestRunNewSongPushIgnoresOldAndBackfill(t *testing.T) {
 	db := pkg.NewTestPG(t)
 	now := pushNoon

@@ -6,7 +6,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -145,4 +149,27 @@ func TestAiRecommendLimited(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	assert.Equal(t, 5, n)
+}
+
+// Released apps send no lang: a Korean member asking for "BTS" must not switch to the foreign prompt.
+func TestAiRecommendAppLang(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	id := addTestMember(t, db)
+	for body, want := range map[string]bool{`{"userInput":"BTS","lang":"th"}`: true, `{"userInput":"BTS","lang":"ko"}`: false, `{"userInput":"BTS"}`: false} {
+		var foreign atomic.Bool
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if b, _ := io.ReadAll(r.Body); strings.Contains(string(b), "Vietnamese") {
+				foreign.Store(true)
+			}
+			w.WriteHeader(http.StatusTooManyRequests)
+		}))
+		c, rec := pkg.NewTestGinContext("POST", "/x", body)
+		c.Set("memberId", id)
+		c.Set("gender", "MALE")
+		c.Set("birthYear", "1990")
+		FunctionCallingWithTypesRecommedation(db, nil, airec.Deps{DB: db, Gemini: &airec.Gemini{Key: "k", BaseURL: srv.URL, Model: "m", EmbedModel: "e", HTTP: srv.Client()}})(c)
+		srv.Close()
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Equal(t, want, foreign.Load(), body)
+	}
 }

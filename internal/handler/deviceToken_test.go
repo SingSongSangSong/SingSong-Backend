@@ -21,14 +21,14 @@ func TestActivateDeviceTokenTakesOverPhone(t *testing.T) {
 	db := pkg.NewTestPG(t)
 	a, b := addProviderMember(t, db, "kakao"), addProviderMember(t, db, "kakao")
 
-	ActivateDeviceToken(db, "t1", a)
-	ActivateDeviceToken(db, "t2", a) // another phone of A stays on
-	ActivateDeviceToken(db, "t1", b)
+	ActivateDeviceToken(db, "t1", a, "")
+	ActivateDeviceToken(db, "t2", a, "") // another phone of A stays on
+	ActivateDeviceToken(db, "t1", b, "")
 	assert.False(t, tokenActive(t, db, a, "t1"))
 	assert.True(t, tokenActive(t, db, a, "t2"))
 	assert.True(t, tokenActive(t, db, b, "t1"))
 
-	ActivateDeviceToken(db, "t1", a) // A logs in again on the same phone
+	ActivateDeviceToken(db, "t1", a, "") // A logs in again on the same phone
 	assert.True(t, tokenActive(t, db, a, "t1"))
 	assert.False(t, tokenActive(t, db, b, "t1"))
 }
@@ -36,9 +36,9 @@ func TestActivateDeviceTokenTakesOverPhone(t *testing.T) {
 func TestLogoutTurnsOffDeviceToken(t *testing.T) {
 	db, rdb := pkg.NewTestPG(t), pkg.NewTestRedis(t)
 	a, b := addProviderMember(t, db, "kakao"), addProviderMember(t, db, "kakao")
-	ActivateDeviceToken(db, "t1", a)
-	ActivateDeviceToken(db, "t2", a)
-	ActivateDeviceToken(db, "t3", b)
+	ActivateDeviceToken(db, "t1", a, "")
+	ActivateDeviceToken(db, "t2", a, "")
+	ActivateDeviceToken(db, "t3", b, "")
 
 	logout := func(body string) {
 		t.Helper()
@@ -62,4 +62,40 @@ func TestLogoutTurnsOffDeviceToken(t *testing.T) {
 
 	db.Close() // failing to turn the token off must not block logout
 	logout(`{"refreshToken":"r","deviceToken":"t2"}`)
+}
+
+func tokenLang(t *testing.T, db *sql.DB, member int64, token string) string {
+	t.Helper()
+	var lang sql.NullString
+	require.NoError(t, db.QueryRow(`select lang from member_device_token where member_id = $1 and device_token = $2`, member, token).Scan(&lang))
+	return lang.String
+}
+
+func TestDeviceTokenLang(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	a, b := addProviderMember(t, db, "kakao"), addProviderMember(t, db, "kakao")
+	ActivateDeviceToken(db, "t1", a, "th")
+	ActivateDeviceToken(db, "t2", b, "")
+	assert.Equal(t, "th", tokenLang(t, db, a, "t1"))
+	assert.Equal(t, "", tokenLang(t, db, b, "t2"))
+	ActivateDeviceToken(db, "t1", a, "") // logging in again from an old, Korean-only app
+	assert.Equal(t, "", tokenLang(t, db, a, "t1"))
+
+	put := func(body string) int {
+		t.Helper()
+		c, rec := pkg.NewTestGinContext("PUT", "/api/v1/member/lang", body)
+		c.Set("memberId", a)
+		PutMemberLang(db)(c)
+		return rec.Code
+	}
+	assert.Equal(t, http.StatusOK, put(`{"deviceToken":"t1","lang":"vi"}`))
+	assert.Equal(t, "vi", tokenLang(t, db, a, "t1"))
+	assert.Equal(t, http.StatusOK, put(`{"deviceToken":"t2","lang":"vi"}`))
+	assert.Equal(t, "", tokenLang(t, db, b, "t2"), "another member's phone is not touched")
+	for _, bad := range []string{`{"deviceToken":"t1","lang":"xx"}`, `{"deviceToken":"t1"}`, `{"lang":"en"}`, `{`} {
+		assert.Equal(t, http.StatusBadRequest, put(bad), bad)
+	}
+	assert.Equal(t, "vi", tokenLang(t, db, a, "t1"))
+	assert.Equal(t, http.StatusOK, put(`{"deviceToken":"t1","lang":"ko"}`))
+	assert.Equal(t, "", tokenLang(t, db, a, "t1"))
 }

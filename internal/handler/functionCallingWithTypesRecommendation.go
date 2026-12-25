@@ -110,7 +110,7 @@ func FunctionCallingWithTypesRecommedation(db *sql.DB, rdb *redis.Client, deps a
 		start := time.Now()
 		d := deps
 		d.Rand = rand.New(rand.NewSource(start.UnixNano())) // *rand.Rand is not goroutine-safe
-		res, err := airec.Recommend(c.Request.Context(), d, airec.User{MemberID: memberId.(int64), Gender: g, BirthYear: year}, text)
+		res, err := airec.Recommend(c.Request.Context(), d, airec.User{MemberID: memberId.(int64), Gender: g, BirthYear: year, Foreign: appLang(llmRequest.Lang) != ""}, text)
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)

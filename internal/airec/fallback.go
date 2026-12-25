@@ -319,7 +319,14 @@ func resolveArtists(ctx context.Context, db *sql.DB, names []string) []string {
 	}
 	var out []string
 	for _, n := range names {
-		name, _, ok := lookupArtist(ctx, db, n)
+		name, exact, ok := lookupArtist(ctx, db, n)
+		if !exact && n != "" && !hangul.MatchString(n) { // "SOONSOONHEE" is filed as 순순희; a lookalike name must not win over it
+			if db.QueryRowContext(ctx, `select s.artist_name from song_foreign_name f join song_info s using (song_info_id)
+				where lower(f.artist_en) = lower($1) and s.deleted_at is null
+				group by 1 order by sum(coalesce(s.melon_likes, 0)) desc, 1 limit 1`, n).Scan(&name) == nil {
+				ok = true
+			}
+		}
 		if !ok && n != "" { // prod files singers as "빅뱅/BIGBANG" and trigrams miss Hangul: match one "/" part exactly
 			ok = db.QueryRowContext(ctx, `select artist_name from song_info where deleted_at is null
 				and exists (select 1 from unnest(string_to_array(lower(artist_name), '/')) p where trim(p) = lower($1))

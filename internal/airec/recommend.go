@@ -30,6 +30,7 @@ type User struct {
 	MemberID  int64
 	Gender    string
 	BirthYear int
+	Foreign   bool // the app is shown in another language
 }
 
 func (u User) anonymous() bool {
@@ -110,7 +111,10 @@ func Recommend(ctx context.Context, d Deps, u User, text string) (Result, error)
 		wg   sync.WaitGroup
 	)
 	wg.Add(2)
-	go func() { defer wg.Done(); q, path = ParseCached(ctx, d.RDB, d.Gemini, d.DB, v, text) }()
+	go func() {
+		defer wg.Done()
+		q, path = ParseCached(ctx, d.RDB, d.Gemini, d.DB, v, text, u.Foreign && !hangul.MatchString(text))
+	}()
 	go func() { defer wg.Done(); vec = queryVector(ctx, d, text) }()
 	wg.Wait()
 

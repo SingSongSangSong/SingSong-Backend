@@ -50,6 +50,15 @@ func TestWeeklyPlaylists(t *testing.T) {
 	assert.Equal(t, 4, got[0].SongCount) // deleted song excluded
 	assert.Equal(t, []string{"http://1", "http://3", "http://4"}, got[0].Covers)
 	assert.Equal(t, "지난주", got[1].Title)
+	assert.Equal(t, [2]string{"", ""}, [2]string{got[0].TitleEn, got[0].DescriptionEn})
+	_, err = db.Exec(`update weekly_playlist set title_en = 'This week', description_en = 'Hello' where title = '이번주'`)
+	require.NoError(t, err)
+	got, err = WeeklyPlaylists(ctx, db, "2026-12-21")
+	require.NoError(t, err)
+	assert.Equal(t, [2]string{"This week", "Hello"}, [2]string{got[0].TitleEn, got[0].DescriptionEn})
+	one, err := WeeklyPlaylist(ctx, db, got[0].PlaylistID, "2026-12-21")
+	require.NoError(t, err)
+	assert.Equal(t, [2]string{"This week", "Hello"}, [2]string{one.TitleEn, one.DescriptionEn})
 
 	for i := 0; i < 13; i++ {
 		addPlaylist(t, db, fmt.Sprintf("옛날%d", i), fmt.Sprintf("2025-01-%02d", i+1))

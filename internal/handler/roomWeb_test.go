@@ -2,12 +2,15 @@ package handler
 
 import (
 	"database/sql"
+	_ "embed"
 	"encoding/json"
 	"fmt"
+	"html"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -99,6 +102,7 @@ type seenRoom struct {
 		SongID int64 `json:"songId"`
 		Number int
 		Name   string
+		Singer string
 		By     string
 		Mine   bool
 		Booked bool
@@ -487,4 +491,120 @@ func TestNewRoomCode(t *testing.T) {
 		require.False(t, seen[c], c)
 		seen[c] = true
 	}
+}
+
+var (
+	hangulText = regexp.MustCompile(`[가-힣]`)
+	textSlot   = regexp.MustCompile(`\{\w+`)
+)
+
+// Everything the page can show is in room_text.json, in all four languages with the same slots.
+func TestRoomText(t *testing.T) {
+	slots := func(s string) []string {
+		got := textSlot.FindAllString(s, -1)
+		slices.Sort(got)
+		return slices.Compact(got)
+	}
+	for _, lang := range singLangs {
+		require.Len(t, roomText[lang], len(roomText["en"]), lang)
+		for ko, text := range roomText[lang] {
+			assert.NotEmpty(t, text, "%s %s", lang, ko)
+			assert.NotRegexp(t, hangulText, text, "%s %s", lang, ko)
+			assert.Equal(t, slots(ko), slots(text), "%s %s", lang, ko)
+		}
+	}
+
+	assert.NotRegexp(t, `[\s,(]t = `, roomHTML, "a variable named t hides the function t")
+	used := map[string]bool{}
+	page := roomHTML
+	for _, re := range []string{`call \.T "((?:[^"\\]|\\.)*)"`, "call \\.T `([^`]*)`", `\bt\('([^']*)'`} {
+		for _, m := range regexp.MustCompile(re).FindAllStringSubmatch(page, -1) {
+			used[m[1]] = true
+		}
+		page = regexp.MustCompile(re).ReplaceAllString(page, "")
+	}
+	page = strings.ReplaceAll(page, "/끝난/.test(r.message)", "") // 서버의 말을 그대로 본다
+	for _, line := range strings.Split(page, "\n") {
+		code := regexp.MustCompile(`(^|\s)//.*`).ReplaceAllString(line, "")
+		assert.NotRegexp(t, hangulText, code, "written on the page without t()")
+	}
+
+	number := regexp.MustCompile(`%d`)
+	for _, src := range []string{roomSource, roomWebSource} {
+		src = regexp.MustCompile(`(?m)//.*$`).ReplaceAllString(src, "")
+		for _, m := range regexp.MustCompile(`"([^"\n]*[가-힣][^"\n]*)"`).FindAllStringSubmatch(src, -1) {
+			if m[1] != "2006년 1월 2일" {
+				used[number.ReplaceAllString(m[1], "{n}")] = true
+			}
+		}
+	}
+	used[webRetryText] = true
+	for ko := range used {
+		if hangulText.MatchString(ko) {
+			assert.Contains(t, roomText["en"], ko)
+		}
+	}
+	for ko := range roomText["en"] {
+		assert.True(t, used[ko], "nobody says %q", ko)
+	}
+}
+
+//go:embed room.go
+var roomSource string
+
+//go:embed roomWeb.go
+var roomWebSource string
+
+func TestRoomPageLang(t *testing.T) {
+	e := newRoomEnv(t, pkg.NewTestRedis(t))
+	for _, tc := range []struct{ query, header, html, title string }{
+		{"", "", "ko", "선우의 코노 방"}, // 카카오톡 미리보기
+		{"", "ko-KR,ko;q=0.9,en;q=0.8", "ko", "선우의 코노 방"},
+		{"", "en-US,ko;q=0.5", "en", ""},
+		{"", "ja-JP", "en", ""},
+		{"?lang=th", "ko-KR", "th", ""},
+		{"?lang=ko", "en-US", "ko", "선우의 코노 방"},
+		{"?lang=xx", "vi", "vi", ""},
+	} {
+		req := httptest.NewRequest("GET", "/api/room/"+e.code+tc.query, nil)
+		req.Header.Set("Accept-Language", tc.header)
+		rec := httptest.NewRecorder()
+		e.r.ServeHTTP(rec, req)
+		body := rec.Body.String()
+		assert.Contains(t, body, `<html lang="`+tc.html+`">`, tc)
+		if tc.title == "" {
+			tc.title = strings.Replace(roomText[tc.html]["{name}의 코노 방"], "{name}", "선우", 1)
+		}
+		_, title, _ := strings.Cut(body, "<title>")
+		title, _, _ = strings.Cut(title, "</title>")
+		assert.Equal(t, tc.title, html.UnescapeString(title), tc)
+	}
+}
+
+// The songs of a room are saved as they are filed; a page in another language gets the names it can read.
+func TestRoomSongNamesByLang(t *testing.T) {
+	e := newRoomEnv(t, pkg.NewTestRedis(t))
+	known := addSong(t, e.db, "봄날", "방탄소년단", 46562, nil, roomNow, false)
+	plain := addSong(t, e.db, "이름없음", "가수", 2, nil, roomNow, false)
+	_, err := e.db.Exec(`insert into song_foreign_name (song_info_id, name_en, name_roman, artist_en) values ($1, 'Spring Day', 'bomnal', 'BTS')`, known)
+	require.NoError(t, err)
+	p := e.phone(1)
+	p.join("Ann")
+	p.add(known)
+	code, _, room := p.post("act?lang=en", fmt.Sprintf(`{"type":"add","songId":%d}`, plain))
+	require.Equal(t, 200, code)
+	names := func(r seenRoom) (out []string) {
+		for _, s := range r.Songs {
+			out = append(out, s.Name+"|"+s.Singer)
+		}
+		return out
+	}
+	assert.Equal(t, []string{"Spring Day|BTS · 봄날 (bomnal)", "이름없음|가수"}, names(room))
+	_, _, room = p.post("act", `{"type":"order"}`)
+	assert.Equal(t, []string{"봄날|방탄소년단", "이름없음|가수"}, names(room), "old pages and Korean pages")
+
+	found := p.call("POST", e.code+"/songs?lang=th", `{"q":"봄날"}`).Body.String()
+	assert.Contains(t, found, `"songName":"Spring Day"`)
+	assert.Contains(t, found, `"singerName":"BTS · 봄날 (bomnal)"`)
+	assert.Contains(t, p.call("POST", e.code+"/songs", `{"q":"봄날"}`).Body.String(), `"songName":"봄날"`)
 }

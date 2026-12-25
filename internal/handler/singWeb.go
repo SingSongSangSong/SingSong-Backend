@@ -46,13 +46,13 @@ var (
 	singCardPNG []byte
 
 	singPage = template.Must(template.New("sing").Parse(singHTML))
-	singText = loadSingText()
+	singText = loadPageText(singTextJSON)
 )
 
-// loadSingText turns {문구: {언어: 글}} into {언어: {문구: 글}}.
-func loadSingText() map[string]map[string]string {
+// loadPageText turns {문구: {언어: 글}} into {언어: {문구: 글}}.
+func loadPageText(raw []byte) map[string]map[string]string {
 	var byKey map[string]map[string]string
-	if err := json.Unmarshal(singTextJSON, &byKey); err != nil {
+	if err := json.Unmarshal(raw, &byKey); err != nil {
 		panic(err) // 빌드에 든 파일이라 테스트에서 드러난다
 	}
 	out := map[string]map[string]string{}
@@ -68,9 +68,15 @@ func loadSingText() map[string]map[string]string {
 }
 
 // singLang is ?lang=, else the first language of the browser that we have, else English.
-func singLang(c *gin.Context) string {
-	if lang := c.Query("lang"); slices.Contains(singLangs, lang) {
+func singLang(c *gin.Context) string { return pageLang(c, singLangs, "en") }
+
+// pageLang picks from langs. none is for a request that names no language, as a link preview does.
+func pageLang(c *gin.Context, langs []string, none string) string {
+	if lang := c.Query("lang"); slices.Contains(langs, lang) {
 		return lang
+	}
+	if c.GetHeader("Accept-Language") == "" {
+		return none
 	}
 	for _, part := range strings.Split(c.GetHeader("Accept-Language"), ",") {
 		tag, _, _ := strings.Cut(strings.TrimSpace(part), ";")
@@ -78,11 +84,19 @@ func singLang(c *gin.Context) string {
 		if lang == "in" { // 옛 안드로이드의 인도네시아어
 			lang = "id"
 		}
-		if slices.Contains(singLangs, lang) {
+		if slices.Contains(langs, lang) {
 			return lang
 		}
 	}
 	return "en"
+}
+
+// appLang is the language an app sent: one of singLangs, or empty for Korean and for old apps that send none.
+func appLang(lang string) string {
+	if slices.Contains(singLangs, lang) {
+		return lang
+	}
+	return ""
 }
 
 type singLink struct {

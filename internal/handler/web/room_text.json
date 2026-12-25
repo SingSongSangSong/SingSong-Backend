@@ -1,0 +1,1004 @@
+{
+ "{name}의 코노 방": {
+  "en": "{name}'s karaoke room",
+  "vi": "Phòng karaoke của {name}",
+  "th": "ห้องคาราโอเกะของ {name}",
+  "id": "Ruang karaoke {name}"
+ },
+ "설치 없이 들어와서 같이 곡을 골라요": {
+  "en": "Join without installing anything and pick songs together",
+  "vi": "Vào ngay không cần cài đặt, cùng nhau chọn bài",
+  "th": "เข้าได้เลยไม่ต้องติดตั้ง มาเลือกเพลงด้วยกัน",
+  "id": "Masuk tanpa instal dan pilih lagu bareng"
+ },
+ "싱송생송 코노 방": {
+  "en": "SingSong karaoke room",
+  "vi": "Phòng karaoke SingSong",
+  "th": "ห้องคาราโอเกะ SingSong",
+  "id": "Ruang karaoke SingSong"
+ },
+ "연결이 끊겼어요. 다시 연결하는 중이에요": {
+  "en": "Connection lost. Reconnecting…",
+  "vi": "Mất kết nối. Đang kết nối lại…",
+  "th": "การเชื่อมต่อหลุด กำลังเชื่อมต่อใหม่…",
+  "id": "Koneksi terputus. Menyambung lagi…"
+ },
+ "불러오는 중이에요": {
+  "en": "Loading…",
+  "vi": "Đang tải…",
+  "th": "กำลังโหลด…",
+  "id": "Memuat…"
+ },
+ "싱송생송": {
+  "en": "SingSong",
+  "vi": "SingSong",
+  "th": "SingSong",
+  "id": "SingSong"
+ },
+ "이름 (8자까지)": {
+  "en": "Name (up to 8 letters)",
+  "vi": "Tên (tối đa 8 ký tự)",
+  "th": "ชื่อ (ไม่เกิน 8 ตัวอักษร)",
+  "id": "Nama (maks. 8 huruf)"
+ },
+ "이름": {
+  "en": "Name",
+  "vi": "Tên",
+  "th": "ชื่อ",
+  "id": "Nama"
+ },
+ "들어가기": {
+  "en": "Join",
+  "vi": "Vào phòng",
+  "th": "เข้าห้อง",
+  "id": "Masuk"
+ },
+ "이름은 이 방 사람에게 보여요. 함께한 사람이 \"오늘 우리 방\" 카드에 넣어 공유할 수도 있어요": {
+  "en": "People in this room see your name. They may also put it on the \"Our room today\" card and share it",
+  "vi": "Mọi người trong phòng sẽ thấy tên bạn. Họ cũng có thể đưa tên vào thẻ \"Phòng của chúng mình hôm nay\" để chia sẻ",
+  "th": "คนในห้องนี้จะเห็นชื่อคุณ และอาจใส่ชื่อในการ์ด \"ห้องของเราวันนี้\" แล้วแชร์ได้",
+  "id": "Orang di ruang ini melihat namamu. Mereka juga bisa menaruhnya di kartu \"Ruang kita hari ini\" lalu membagikannya"
+ },
+ "초대": {
+  "en": "Invite",
+  "vi": "Mời",
+  "th": "เชิญ",
+  "id": "Undang"
+ },
+ "순서 정하기 🚦": {
+  "en": "Sing order 🚦",
+  "vi": "Ai hát trước? 🚦",
+  "th": "ใครร้องก่อน 🚦",
+  "id": "Siapa duluan? 🚦"
+ },
+ "미션 뽑기 🎯": {
+  "en": "Mission 🎯",
+  "vi": "Rút thử thách 🎯",
+  "th": "สุ่มภารกิจ 🎯",
+  "id": "Ambil misi 🎯"
+ },
+ "부를 곡을 쭉 넣어 두면 한 번에 예약할 수 있어요": {
+  "en": "Add the songs you want to sing, then queue them all on the machine",
+  "vi": "Thêm sẵn các bài muốn hát rồi đặt một lượt trên máy",
+  "th": "เพิ่มเพลงที่อยากร้องไว้ แล้วจองทีเดียวที่เครื่อง",
+  "id": "Tambahkan lagu yang mau dinyanyikan, lalu antrekan sekaligus di mesin"
+ },
+ "오늘 우리 방 카드 🎤": {
+  "en": "Our room today card 🎤",
+  "vi": "Thẻ phòng hôm nay 🎤",
+  "th": "การ์ดห้องของเราวันนี้ 🎤",
+  "id": "Kartu ruang kita hari ini 🎤"
+ },
+ "오늘 우리 방 카드": {
+  "en": "Our room today card",
+  "vi": "Thẻ phòng hôm nay",
+  "th": "การ์ดห้องของเราวันนี้",
+  "id": "Kartu ruang kita hari ini"
+ },
+ "오늘 우리 방 🎤": {
+  "en": "Our room today 🎤",
+  "vi": "Phòng hôm nay 🎤",
+  "th": "ห้องของเราวันนี้ 🎤",
+  "id": "Ruang kita hari ini 🎤"
+ },
+ "방 닫기": {
+  "en": "Close room",
+  "vi": "Đóng phòng",
+  "th": "ปิดห้อง",
+  "id": "Tutup ruang"
+ },
+ "곡 넣기": {
+  "en": "Add songs",
+  "vi": "Thêm bài",
+  "th": "เพิ่มเพลง",
+  "id": "Tambah lagu"
+ },
+ "번호 보고 예약": {
+  "en": "Enter numbers",
+  "vi": "Đặt bài theo số",
+  "th": "จองด้วยหมายเลข",
+  "id": "Antre pakai nomor"
+ },
+ "다 넣었어요": {
+  "en": "Done",
+  "vi": "Xong",
+  "th": "เสร็จแล้ว",
+  "id": "Selesai"
+ },
+ "찾기": {
+  "en": "Search",
+  "vi": "Tìm",
+  "th": "ค้นหา",
+  "id": "Cari"
+ },
+ "내 보관함": {
+  "en": "My lists",
+  "vi": "Danh sách của tôi",
+  "th": "ลิสต์ของฉัน",
+  "id": "Daftarku"
+ },
+ "노래 제목이나 가수": {
+  "en": "Song or artist",
+  "vi": "Tên bài hoặc ca sĩ",
+  "th": "ชื่อเพลงหรือศิลปิน",
+  "id": "Judul lagu atau penyanyi"
+ },
+ "다시": {
+  "en": "Try again",
+  "vi": "Thử lại",
+  "th": "ลองใหม่",
+  "id": "Coba lagi"
+ },
+ "닫기": {
+  "en": "Close",
+  "vi": "Đóng",
+  "th": "ปิด",
+  "id": "Tutup"
+ },
+ "TJ 노래방 번호예요. 리모컨에 누르고, 누른 줄을 탭하세요": {
+  "en": "These are TJ machine numbers. Enter one on the remote, then tap its line here",
+  "vi": "Đây là mã bài của máy TJ. Bấm mã trên điều khiển rồi chạm vào dòng đó",
+  "th": "นี่คือหมายเลขของเครื่อง TJ กดที่รีโมต แล้วแตะบรรทัดนั้นที่นี่",
+  "id": "Ini nomor mesin TJ. Tekan di remote, lalu ketuk barisnya di sini"
+ },
+ "예약할 곡이 없어요": {
+  "en": "No songs to queue",
+  "vi": "Chưa có bài để đặt",
+  "th": "ยังไม่มีเพลงให้จอง",
+  "id": "Belum ada lagu untuk diantrekan"
+ },
+ "친구 부르기": {
+  "en": "Invite friends",
+  "vi": "Mời bạn bè",
+  "th": "ชวนเพื่อน",
+  "id": "Undang teman"
+ },
+ "카메라로 찍으면 설치 없이 들어와요": {
+  "en": "Scan with a camera to join, no install needed",
+  "vi": "Quét bằng camera để vào, không cần cài đặt",
+  "th": "สแกนด้วยกล้องแล้วเข้าได้เลย ไม่ต้องติดตั้ง",
+  "id": "Pindai dengan kamera untuk masuk, tanpa instal"
+ },
+ "방 QR 코드": {
+  "en": "Room QR code",
+  "vi": "Mã QR của phòng",
+  "th": "คิวอาร์โค้ดของห้อง",
+  "id": "Kode QR ruang"
+ },
+ "앱에서는 이 코드로 들어와요": {
+  "en": "In the app, join with this code",
+  "vi": "Trong ứng dụng, vào bằng mã này",
+  "th": "ในแอป ให้เข้าด้วยรหัสนี้",
+  "id": "Di aplikasi, masuk dengan kode ini"
+ },
+ "링크 보내기": {
+  "en": "Send link",
+  "vi": "Gửi liên kết",
+  "th": "ส่งลิงก์",
+  "id": "Kirim tautan"
+ },
+ "방으로 가기": {
+  "en": "Go to the room",
+  "vi": "Vào phòng",
+  "th": "ไปที่ห้อง",
+  "id": "Ke ruang"
+ },
+ "{name}의 코노 방이 끝났어요": {
+  "en": "{name}'s karaoke room has ended",
+  "vi": "Phòng karaoke của {name} đã kết thúc",
+  "th": "ห้องคาราโอเกะของ {name} จบแล้ว",
+  "id": "Ruang karaoke {name} sudah selesai"
+ },
+ "앱에서 이 곡들을 보관함에 담을 수 있어요": {
+  "en": "You can save these songs to a list in the app",
+  "vi": "Bạn có thể lưu các bài này trong ứng dụng",
+  "th": "บันทึกเพลงเหล่านี้ลงลิสต์ได้ในแอป",
+  "id": "Kamu bisa menyimpan lagu-lagu ini di aplikasi"
+ },
+ "싱송생송 받기": {
+  "en": "Get SingSong",
+  "vi": "Tải SingSong",
+  "th": "ดาวน์โหลด SingSong",
+  "id": "Unduh SingSong"
+ },
+ "앱을 받은 뒤 놀이터의 \"코드로 들어가기\"에 {code}를 넣으면 이 목록이 다시 열려요. 7일 동안 볼 수 있어요.": {
+  "en": "In the app, go to Play, tap \"Join with a code\" and enter {code} to open this list again. It stays for 7 days.",
+  "vi": "Trong ứng dụng, vào Giải trí, chọn \"Vào bằng mã\" và nhập {code} để mở lại danh sách này. Xem được trong 7 ngày.",
+  "th": "ในแอป ไปที่ เล่น แตะ \"เข้าด้วยรหัส\" แล้วใส่ {code} เพื่อเปิดรายการนี้อีกครั้ง ดูได้ 7 วัน",
+  "id": "Di aplikasi, buka Main, ketuk \"Masuk dengan kode\" lalu isi {code} untuk membuka daftar ini lagi. Bisa dilihat selama 7 hari."
+ },
+ "없는 방이에요": {
+  "en": "This room doesn't exist",
+  "vi": "Phòng này không tồn tại",
+  "th": "ไม่มีห้องนี้",
+  "id": "Ruang ini tidak ada"
+ },
+ "주소를 다시 확인하거나 방 연 친구에게 새 링크를 받아 주세요": {
+  "en": "Check the address, or ask the friend who opened the room for a new link",
+  "vi": "Hãy kiểm tra lại địa chỉ hoặc xin liên kết mới từ bạn đã mở phòng",
+  "th": "ตรวจสอบที่อยู่อีกครั้ง หรือขอลิงก์ใหม่จากเพื่อนที่เปิดห้อง",
+  "id": "Periksa alamatnya, atau minta tautan baru ke teman yang membuka ruang"
+ },
+ "잠시 후 다시 시도해 주세요": {
+  "en": "Please try again in a moment",
+  "vi": "Vui lòng thử lại sau giây lát",
+  "th": "ลองใหม่อีกครั้งในอีกสักครู่",
+  "id": "Coba lagi sebentar lagi"
+ },
+ "연결되면 바로 열어 드릴게요": {
+  "en": "It will open as soon as you're back online",
+  "vi": "Phòng sẽ mở ngay khi có kết nối",
+  "th": "จะเปิดทันทีเมื่อเชื่อมต่อได้",
+  "id": "Akan terbuka begitu kamu online lagi"
+ },
+ "순서 정하기를 접었어요": {
+  "en": "The game was closed",
+  "vi": "Đã dừng trò chơi",
+  "th": "ปิดเกมแล้ว",
+  "id": "Permainan ditutup"
+ },
+ "이름을 넣어 주세요": {
+  "en": "Enter a name",
+  "vi": "Hãy nhập tên",
+  "th": "ใส่ชื่อก่อน",
+  "id": "Isi nama dulu"
+ },
+ "이름은 8자까지예요": {
+  "en": "Names can be up to 8 letters",
+  "vi": "Tên tối đa 8 ký tự",
+  "th": "ชื่อยาวได้ไม่เกิน 8 ตัวอักษร",
+  "id": "Nama maksimal 8 huruf"
+ },
+ "빼기": {
+  "en": "Remove",
+  "vi": "Bỏ",
+  "th": "เอาออก",
+  "id": "Hapus"
+ },
+ "{song} 빼기": {
+  "en": "Remove {song}",
+  "vi": "Bỏ {song}",
+  "th": "เอา {song} ออก",
+  "id": "Hapus {song}"
+ },
+ "{n}명": {
+  "en": "{n} {n|person|people}",
+  "vi": "{n} người",
+  "th": "{n} คน",
+  "id": "{n} orang"
+ },
+ "방에 있는 사람 {n}명 보기": {
+  "en": "See the {n} {n|person|people} in the room",
+  "vi": "Xem {n} người trong phòng",
+  "th": "ดูคนในห้อง {n} คน",
+  "id": "Lihat {n} orang di ruang"
+ },
+ "순서: {names}": {
+  "en": "Order: {names}",
+  "vi": "Thứ tự: {names}",
+  "th": "ลำดับ: {names}",
+  "id": "Urutan: {names}"
+ },
+ "예약할 곡 {n} (TJ 번호)": {
+  "en": "{n} to queue (TJ numbers)",
+  "vi": "{n} bài cần đặt (mã TJ)",
+  "th": "รอจอง {n} เพลง (หมายเลข TJ)",
+  "id": "{n} lagu belum diantrekan (nomor TJ)"
+ },
+ "예약한 곡 {n}": {
+  "en": "{n} queued",
+  "vi": "{n} bài đã đặt",
+  "th": "จองแล้ว {n} เพลง",
+  "id": "{n} lagu sudah diantrekan"
+ },
+ "되돌리기": {
+  "en": "Undo",
+  "vi": "Hoàn tác",
+  "th": "ยกเลิก",
+  "id": "Batalkan"
+ },
+ "{song} 되돌리기": {
+  "en": "Undo {song}",
+  "vi": "Hoàn tác {song}",
+  "th": "ยกเลิก {song}",
+  "id": "Batalkan {song}"
+ },
+ "방에 있는 사람": {
+  "en": "People in the room",
+  "vi": "Người trong phòng",
+  "th": "คนในห้อง",
+  "id": "Orang di ruang"
+ },
+ "(나)": {
+  "en": "(me)",
+  "vi": "(tôi)",
+  "th": "(ฉัน)",
+  "id": "(saya)"
+ },
+ "내보내기": {
+  "en": "Remove",
+  "vi": "Mời ra",
+  "th": "ให้ออก",
+  "id": "Keluarkan"
+ },
+ "{name}님을 내보낼까요?": {
+  "en": "Remove {name}?",
+  "vi": "Mời {name} ra khỏi phòng?",
+  "th": "ให้ {name} ออกจากห้องไหม",
+  "id": "Keluarkan {name}?"
+ },
+ "다시 들어올 수 없어요": {
+  "en": "They won't be able to come back",
+  "vi": "Người này sẽ không vào lại được",
+  "th": "จะกลับเข้ามาไม่ได้อีก",
+  "id": "Orang ini tidak bisa masuk lagi"
+ },
+ "방을 닫을까요?": {
+  "en": "Close the room?",
+  "vi": "Đóng phòng?",
+  "th": "ปิดห้องไหม",
+  "id": "Tutup ruang?"
+ },
+ "모두에게 오늘 고른 곡 목록이 보이고, 더는 바꿀 수 없어요": {
+  "en": "Everyone will see today's song list, and it can't be changed anymore",
+  "vi": "Mọi người sẽ thấy danh sách bài hôm nay và không thể thay đổi nữa",
+  "th": "ทุกคนจะเห็นรายการเพลงวันนี้ และแก้ไขไม่ได้อีก",
+  "id": "Semua orang akan melihat daftar lagu hari ini dan tidak bisa diubah lagi"
+ },
+ "취소": {
+  "en": "Cancel",
+  "vi": "Hủy",
+  "th": "ยกเลิก",
+  "id": "Batal"
+ },
+ "넣기": {
+  "en": "Add",
+  "vi": "Thêm",
+  "th": "เพิ่ม",
+  "id": "Tambah"
+ },
+ "넣음 ✓": {
+  "en": "Added ✓",
+  "vi": "Đã thêm ✓",
+  "th": "เพิ่มแล้ว ✓",
+  "id": "Ditambah ✓"
+ },
+ "{song} 넣음": {
+  "en": "{song} added",
+  "vi": "Đã thêm {song}",
+  "th": "เพิ่ม {song} แล้ว",
+  "id": "{song} sudah ditambah"
+ },
+ "{song} 넣기": {
+  "en": "Add {song}",
+  "vi": "Thêm {song}",
+  "th": "เพิ่ม {song}",
+  "id": "Tambah {song}"
+ },
+ "검색 결과": {
+  "en": "Results",
+  "vi": "Kết quả",
+  "th": "ผลการค้นหา",
+  "id": "Hasil"
+ },
+ "요즘 인기곡": {
+  "en": "Popular now",
+  "vi": "Đang thịnh hành",
+  "th": "ฮิตตอนนี้",
+  "id": "Populer sekarang"
+ },
+ "찾는 곡이 없어요": {
+  "en": "No songs found",
+  "vi": "Không tìm thấy bài nào",
+  "th": "ไม่พบเพลง",
+  "id": "Lagu tidak ditemukan"
+ },
+ "불러오지 못했어요": {
+  "en": "Couldn't load",
+  "vi": "Không tải được",
+  "th": "โหลดไม่สำเร็จ",
+  "id": "Gagal memuat"
+ },
+ "아직 담은 곡이 없어요": {
+  "en": "No saved songs yet",
+  "vi": "Chưa lưu bài nào",
+  "th": "ยังไม่มีเพลงที่บันทึก",
+  "id": "Belum ada lagu tersimpan"
+ },
+ "코노 방으로 들어와! 설치 없이 바로 돼 🎤": {
+  "en": "Join my karaoke room! No install needed 🎤",
+  "vi": "Vào phòng karaoke của mình nhé! Không cần cài đặt 🎤",
+  "th": "เข้ามาห้องคาราโอเกะของเราสิ ไม่ต้องติดตั้ง 🎤",
+  "id": "Masuk ke ruang karaokeku! Tanpa instal 🎤"
+ },
+ "링크를 복사했어요": {
+  "en": "Link copied",
+  "vi": "Đã sao chép liên kết",
+  "th": "คัดลอกลิงก์แล้ว",
+  "id": "Tautan disalin"
+ },
+ "나간 사람": {
+  "en": "Someone who left",
+  "vi": "Người đã rời phòng",
+  "th": "คนที่ออกไปแล้ว",
+  "id": "Orang yang sudah keluar"
+ },
+ "누가 미션을 할까요?": {
+  "en": "Who does the mission?",
+  "vi": "Ai làm thử thách?",
+  "th": "ใครจะทำภารกิจ",
+  "id": "Siapa yang menjalankan misi?"
+ },
+ "아무나 🎲": {
+  "en": "Anyone 🎲",
+  "vi": "Ai cũng được 🎲",
+  "th": "ใครก็ได้ 🎲",
+  "id": "Siapa saja 🎲"
+ },
+ "{name}의 미션 보기 🎯": {
+  "en": "See {name}'s mission 🎯",
+  "vi": "Xem thử thách của {name} 🎯",
+  "th": "ดูภารกิจของ {name} 🎯",
+  "id": "Lihat misi {name} 🎯"
+ },
+ "{name}의 미션 🎯": {
+  "en": "{name}'s mission 🎯",
+  "vi": "Thử thách của {name} 🎯",
+  "th": "ภารกิจของ {name} 🎯",
+  "id": "Misi {name} 🎯"
+ },
+ "순서 정하기 하는 중! 나도 하기 🚦": {
+  "en": "Game on! Join in 🚦",
+  "vi": "Đang chơi! Tham gia 🚦",
+  "th": "กำลังเล่นอยู่ ร่วมด้วย 🚦",
+  "id": "Sedang main! Ikut 🚦"
+ },
+ "이 순서로 불러요!": {
+  "en": "Sing in this order!",
+  "vi": "Hát theo thứ tự này!",
+  "th": "ร้องตามลำดับนี้",
+  "id": "Nyanyi sesuai urutan ini!"
+ },
+ "빨간불이 초록불로 바뀌면 바로 탭! 빠른 사람부터 불러요.": {
+  "en": "Tap as soon as red turns green! The fastest sings first.",
+  "vi": "Chạm ngay khi đèn đỏ chuyển xanh! Ai nhanh nhất hát trước.",
+  "th": "แตะทันทีที่ไฟแดงเปลี่ยนเป็นเขียว คนเร็วที่สุดร้องก่อน",
+  "id": "Ketuk begitu merah jadi hijau! Yang tercepat nyanyi duluan."
+ },
+ "한 명 더 기다리는 중이에요": {
+  "en": "Waiting for one more person",
+  "vi": "Đang chờ thêm một người",
+  "th": "รออีกหนึ่งคน",
+  "id": "Menunggu satu orang lagi"
+ },
+ "{n}명 시작!": {
+  "en": "Start with {n}!",
+  "vi": "Bắt đầu với {n} người!",
+  "th": "เริ่ม {n} คน!",
+  "id": "Mulai dengan {n} orang!"
+ },
+ "나도 할래요": {
+  "en": "I'm in",
+  "vi": "Tôi chơi",
+  "th": "เล่นด้วย",
+  "id": "Aku ikut"
+ },
+ "게임 말고 그냥 섞기": {
+  "en": "Skip the game, just shuffle",
+  "vi": "Không chơi, xáo ngẫu nhiên",
+  "th": "ไม่เล่นเกม สุ่มเลย",
+  "id": "Tanpa permainan, acak saja"
+ },
+ "안 할래요": {
+  "en": "Not me",
+  "vi": "Tôi không chơi",
+  "th": "ไม่เล่น",
+  "id": "Aku tidak ikut"
+ },
+ "다른 사람을 기다리는 중이에요 ({n}/{total})": {
+  "en": "Waiting for the others ({n}/{total})",
+  "vi": "Đang chờ người khác ({n}/{total})",
+  "th": "รอคนอื่นอยู่ ({n}/{total})",
+  "id": "Menunggu yang lain ({n}/{total})"
+ },
+ "부정 출발 😂": {
+  "en": "Too early 😂",
+  "vi": "Bấm sớm quá 😂",
+  "th": "ออกตัวก่อน 😂",
+  "id": "Terlalu cepat 😂"
+ },
+ "못 눌렀어요": {
+  "en": "Didn't tap",
+  "vi": "Không bấm",
+  "th": "ไม่ได้แตะ",
+  "id": "Tidak mengetuk"
+ },
+ "꼴등 {name}에게 미션 🎯": {
+  "en": "Mission for {name}, who came last 🎯",
+  "vi": "Thử thách cho {name} về cuối 🎯",
+  "th": "ภารกิจให้ {name} ที่ได้ที่โหล่ 🎯",
+  "id": "Misi untuk {name} yang terakhir 🎯"
+ },
+ "확인": {
+  "en": "OK",
+  "vi": "OK",
+  "th": "ตกลง",
+  "id": "OK"
+ },
+ "{n}초": {
+  "en": "{n}s",
+  "vi": "{n} giây",
+  "th": "{n} วินาที",
+  "id": "{n} detik"
+ },
+ "기다려요…": {
+  "en": "Wait…",
+  "vi": "Chờ nhé…",
+  "th": "รอก่อน…",
+  "id": "Tunggu…"
+ },
+ "초록불이 되면 탭! 내 화면만 보세요": {
+  "en": "Tap when it turns green! Watch only your own screen",
+  "vi": "Chạm khi đèn xanh! Chỉ nhìn màn hình của bạn",
+  "th": "แตะเมื่อเป็นสีเขียว ดูแค่หน้าจอของคุณ",
+  "id": "Ketuk saat hijau! Lihat layarmu sendiri saja"
+ },
+ "지금 탭!": {
+  "en": "Tap now!",
+  "vi": "Chạm ngay!",
+  "th": "แตะเลย!",
+  "id": "Ketuk sekarang!"
+ },
+ "(성공 {yes} · 실패 {no})": {
+  "en": "(Yes {yes} · No {no})",
+  "vi": "(Đạt {yes} · Trượt {no})",
+  "th": "(ผ่าน {yes} · ไม่ผ่าน {no})",
+  "id": "(Berhasil {yes} · Gagal {no})"
+ },
+ "성공! 👏": {
+  "en": "They did it! 👏",
+  "vi": "Thành công! 👏",
+  "th": "สำเร็จ! 👏",
+  "id": "Berhasil! 👏"
+ },
+ "성공 👏": {
+  "en": "They did it 👏",
+  "vi": "Đạt 👏",
+  "th": "ผ่าน 👏",
+  "id": "Berhasil 👏"
+ },
+ "실패 😈": {
+  "en": "Failed 😈",
+  "vi": "Trượt 😈",
+  "th": "ไม่ผ่าน 😈",
+  "id": "Gagal 😈"
+ },
+ "벌칙: {penalty}": {
+  "en": "Penalty: {penalty}",
+  "vi": "Hình phạt: {penalty}",
+  "th": "บทลงโทษ: {penalty}",
+  "id": "Hukuman: {penalty}"
+ },
+ "노래하면서 해 보세요! 끝나면 친구들이 투표해요.": {
+  "en": "Do it while you sing! Your friends vote when you finish.",
+  "vi": "Vừa hát vừa làm nhé! Hát xong bạn bè sẽ bỏ phiếu.",
+  "th": "ทำไปร้องไปเลย ร้องจบแล้วเพื่อนๆ จะโหวต",
+  "id": "Lakukan sambil bernyanyi! Setelah selesai, teman-teman memberi suara."
+ },
+ "투표했어요. 다른 사람을 기다리는 중이에요.": {
+  "en": "You voted. Waiting for the others.",
+  "vi": "Đã bỏ phiếu. Đang chờ người khác.",
+  "th": "โหวตแล้ว รอคนอื่นอยู่",
+  "id": "Kamu sudah memilih. Menunggu yang lain."
+ },
+ "노래가 끝나면 투표해 주세요.": {
+  "en": "Vote when the song ends.",
+  "vi": "Hãy bỏ phiếu khi bài hát kết thúc.",
+  "th": "โหวตเมื่อเพลงจบ",
+  "id": "Beri suara setelah lagu selesai."
+ },
+ "결과 보기 ({n}명 투표함)": {
+  "en": "See the result ({n} {n|vote|votes})",
+  "vi": "Xem kết quả ({n} phiếu)",
+  "th": "ดูผล (โหวตแล้ว {n} คน)",
+  "id": "Lihat hasil ({n} suara)"
+ },
+ "다른 미션으로": {
+  "en": "Another mission",
+  "vi": "Thử thách khác",
+  "th": "เปลี่ยนภารกิจ",
+  "id": "Misi lain"
+ },
+ "곡 목록 보기": {
+  "en": "Back to the songs",
+  "vi": "Xem danh sách bài",
+  "th": "ดูรายการเพลง",
+  "id": "Lihat daftar lagu"
+ },
+ "미션 그만하기": {
+  "en": "Stop the mission",
+  "vi": "Dừng thử thách",
+  "th": "เลิกทำภารกิจ",
+  "id": "Hentikan misi"
+ },
+ "{people}명이 고른 {n}곡": {
+  "en": "{n} {n|song|songs} by {people} people",
+  "vi": "{people} người chọn {n} bài",
+  "th": "{n} เพลงจาก {people} คน",
+  "id": "{n} lagu dari {people} orang"
+ },
+ "고른 노래 {n}곡": {
+  "en": "{n} {n|song|songs} picked",
+  "vi": "{n} bài đã chọn",
+  "th": "เลือกแล้ว {n} เพลง",
+  "id": "{n} lagu pilihan"
+ },
+ "외 {n}곡": {
+  "en": "and {n} more",
+  "vi": "và {n} bài khác",
+  "th": "และอีก {n} เพลง",
+  "id": "dan {n} lagu lain"
+ },
+ "순서 정하기 1등 👑 {name}": {
+  "en": "Sings first 👑 {name}",
+  "vi": "Hát đầu tiên 👑 {name}",
+  "th": "ร้องคนแรก 👑 {name}",
+  "id": "Nyanyi pertama 👑 {name}"
+ },
+ "오늘 우리 방 카드. 고른 노래 {n}곡": {
+  "en": "Our room today card. {n} {n|song|songs}",
+  "vi": "Thẻ phòng hôm nay. {n} bài",
+  "th": "การ์ดห้องของเราวันนี้ {n} เพลง",
+  "id": "Kartu ruang kita hari ini. {n} lagu"
+ },
+ "오늘 우리 방 카드. 고른 노래 {n}곡, 친구 이름 있음": {
+  "en": "Our room today card. {n} {n|song|songs}, with names",
+  "vi": "Thẻ phòng hôm nay. {n} bài, có tên bạn bè",
+  "th": "การ์ดห้องของเราวันนี้ {n} เพลง มีชื่อเพื่อน",
+  "id": "Kartu ruang kita hari ini. {n} lagu, dengan nama teman"
+ },
+ "친구 이름 넣기": {
+  "en": "Add friends' names",
+  "vi": "Thêm tên bạn bè",
+  "th": "ใส่ชื่อเพื่อน",
+  "id": "Tambah nama teman"
+ },
+ "친구 이름 넣기 ✓": {
+  "en": "Add friends' names ✓",
+  "vi": "Thêm tên bạn bè ✓",
+  "th": "ใส่ชื่อเพื่อน ✓",
+  "id": "Tambah nama teman ✓"
+ },
+ "공유하기": {
+  "en": "Share",
+  "vi": "Chia sẻ",
+  "th": "แชร์",
+  "id": "Bagikan"
+ },
+ "공유하지 못했어요. 카드를 길게 눌러 저장해 주세요": {
+  "en": "Couldn't share. Press and hold the card to save it",
+  "vi": "Không chia sẻ được. Nhấn giữ thẻ để lưu",
+  "th": "แชร์ไม่สำเร็จ กดค้างที่การ์ดเพื่อบันทึก",
+  "id": "Gagal membagikan. Tekan lama kartunya untuk menyimpan"
+ },
+ "이미지 저장": {
+  "en": "Save image",
+  "vi": "Lưu ảnh",
+  "th": "บันทึกรูป",
+  "id": "Simpan gambar"
+ },
+ "카드를 길게 눌러 저장할 수도 있어요": {
+  "en": "You can also press and hold the card to save it",
+  "vi": "Bạn cũng có thể nhấn giữ thẻ để lưu",
+  "th": "กดค้างที่การ์ดเพื่อบันทึกก็ได้",
+  "id": "Kamu juga bisa menekan lama kartunya untuk menyimpan"
+ },
+ "오늘 고른 곡 {n}": {
+  "en": "{n} {n|song|songs} picked today",
+  "vi": "{n} bài đã chọn hôm nay",
+  "th": "วันนี้เลือก {n} เพลง",
+  "id": "{n} lagu pilihan hari ini"
+ },
+ "담기": {
+  "en": "Save",
+  "vi": "Lưu",
+  "th": "บันทึก",
+  "id": "Simpan"
+ },
+ "담음 ✓": {
+  "en": "Saved ✓",
+  "vi": "Đã lưu ✓",
+  "th": "บันทึกแล้ว ✓",
+  "id": "Tersimpan ✓"
+ },
+ "{song} 보관함에 담기": {
+  "en": "Save {song} to a list",
+  "vi": "Lưu {song} vào danh sách",
+  "th": "บันทึก {song} ลงลิสต์",
+  "id": "Simpan {song} ke daftar"
+ },
+ "끝난 방이에요": {
+  "en": "This room has ended",
+  "vi": "Phòng này đã kết thúc",
+  "th": "ห้องนี้จบแล้ว",
+  "id": "Ruang ini sudah selesai"
+ },
+ "이름을 넣고 들어와 주세요": {
+  "en": "Enter your name to join",
+  "vi": "Hãy nhập tên để vào",
+  "th": "ใส่ชื่อเพื่อเข้าห้อง",
+  "id": "Isi namamu untuk masuk"
+ },
+ "이 방에는 들어갈 수 없어요": {
+  "en": "You can't join this room",
+  "vi": "Bạn không thể vào phòng này",
+  "th": "คุณเข้าห้องนี้ไม่ได้",
+  "id": "Kamu tidak bisa masuk ke ruang ini"
+ },
+ "천천히 눌러 주세요": {
+  "en": "Slow down a little",
+  "vi": "Hãy bấm chậm lại",
+  "th": "กดช้าลงหน่อย",
+  "id": "Pelan-pelan ya"
+ },
+ "없는 노래예요": {
+  "en": "This song isn't available",
+  "vi": "Không có bài này",
+  "th": "ไม่มีเพลงนี้",
+  "id": "Lagu ini tidak ada"
+ },
+ "방 연 사람만 할 수 있어요": {
+  "en": "Only the person who opened the room can do that",
+  "vi": "Chỉ người mở phòng mới làm được",
+  "th": "เฉพาะคนที่เปิดห้องเท่านั้นที่ทำได้",
+  "id": "Hanya yang membuka ruang yang bisa melakukannya"
+ },
+ "검색어가 너무 길어요": {
+  "en": "That search is too long",
+  "vi": "Từ khóa quá dài",
+  "th": "คำค้นหายาวเกินไป",
+  "id": "Pencarian terlalu panjang"
+ },
+ "방이 꽉 찼어요 ({n}명)": {
+  "en": "The room is full ({n} people)",
+  "vi": "Phòng đã đầy ({n} người)",
+  "th": "ห้องเต็มแล้ว ({n} คน)",
+  "id": "Ruang penuh ({n} orang)"
+ },
+ "미션이 끝나면 할 수 있어요": {
+  "en": "You can do that after the mission",
+  "vi": "Bạn có thể làm sau khi xong thử thách",
+  "th": "ทำได้หลังภารกิจจบ",
+  "id": "Bisa dilakukan setelah misi selesai"
+ },
+ "순서 정하기가 끝나면 할 수 있어요": {
+  "en": "You can do that after the game",
+  "vi": "Bạn có thể làm sau khi xong trò chơi",
+  "th": "ทำได้หลังเกมจบ",
+  "id": "Bisa dilakukan setelah permainan selesai"
+ },
+ "이미 있어요": {
+  "en": "It's already in the list",
+  "vi": "Bài này đã có rồi",
+  "th": "มีอยู่แล้ว",
+  "id": "Sudah ada di daftar"
+ },
+ "{n}곡까지 넣을 수 있어요": {
+  "en": "You can add up to {n} songs",
+  "vi": "Thêm được tối đa {n} bài",
+  "th": "เพิ่มได้สูงสุด {n} เพลง",
+  "id": "Maksimal {n} lagu"
+ },
+ "내가 넣은 곡만 뺄 수 있어요": {
+  "en": "You can only remove songs you added",
+  "vi": "Bạn chỉ bỏ được bài mình đã thêm",
+  "th": "เอาออกได้เฉพาะเพลงที่คุณเพิ่ม",
+  "id": "Kamu hanya bisa menghapus lagu yang kamu tambahkan"
+ },
+ "잘못된 요청이에요": {
+  "en": "Something went wrong",
+  "vi": "Đã có lỗi xảy ra",
+  "th": "เกิดข้อผิดพลาด",
+  "id": "Terjadi kesalahan"
+ },
+ "2명부터 할 수 있어요": {
+  "en": "You need at least 2 people",
+  "vi": "Cần ít nhất 2 người",
+  "th": "ต้องมีอย่างน้อย 2 คน",
+  "id": "Butuh minimal 2 orang"
+ },
+ "미션을 받은 사람은 투표할 수 없어요": {
+  "en": "You can't vote on your own mission",
+  "vi": "Bạn không thể bỏ phiếu cho thử thách của mình",
+  "th": "โหวตภารกิจของตัวเองไม่ได้",
+  "id": "Kamu tidak bisa memilih untuk misimu sendiri"
+ },
+ "방에 없는 사람이에요": {
+  "en": "That person isn't in the room",
+  "vi": "Người này không có trong phòng",
+  "th": "คนนี้ไม่อยู่ในห้อง",
+  "id": "Orang itu tidak ada di ruang"
+ },
+ "후렴은 옆 사람 보면서 부르기": {
+  "en": "Sing the chorus looking at the person next to you",
+  "vi": "Hát điệp khúc trong khi nhìn người bên cạnh",
+  "th": "ร้องท่อนฮุกโดยมองคนข้างๆ",
+  "id": "Nyanyikan reff sambil menatap orang di sebelahmu"
+ },
+ "1절은 앉아서, 2절은 일어나서 부르기": {
+  "en": "First verse sitting, second verse standing",
+  "vi": "Lời 1 ngồi hát, lời 2 đứng hát",
+  "th": "ท่อนแรกนั่งร้อง ท่อนสองยืนร้อง",
+  "id": "Bait pertama duduk, bait kedua berdiri"
+ },
+ "두 키 올려서 부르기": {
+  "en": "Sing it 2 keys higher",
+  "vi": "Hát cao hơn 2 tông",
+  "th": "ร้องสูงขึ้น 2 คีย์",
+  "id": "Nyanyi 2 nada lebih tinggi"
+ },
+ "두 키 내려서 부르기": {
+  "en": "Sing it 2 keys lower",
+  "vi": "Hát thấp hơn 2 tông",
+  "th": "ร้องต่ำลง 2 คีย์",
+  "id": "Nyanyi 2 nada lebih rendah"
+ },
+ "후렴마다 마이크 잡는 손 바꾸기": {
+  "en": "Switch the mic to your other hand at every chorus",
+  "vi": "Đổi tay cầm mic ở mỗi điệp khúc",
+  "th": "สลับมือถือไมค์ทุกท่อนฮุก",
+  "id": "Ganti tangan yang memegang mik di setiap reff"
+ },
+ "한 소절씩 옆 사람과 번갈아 부르기": {
+  "en": "Take turns with the person next to you, line by line",
+  "vi": "Hát luân phiên từng câu với người bên cạnh",
+  "th": "ร้องสลับกับคนข้างๆ ทีละท่อน",
+  "id": "Bergantian per baris dengan orang di sebelahmu"
+ },
+ "눈 감고 1절 부르기": {
+  "en": "Sing the first verse with your eyes closed",
+  "vi": "Nhắm mắt hát lời 1",
+  "th": "หลับตาร้องท่อนแรก",
+  "id": "Nyanyikan bait pertama dengan mata tertutup"
+ },
+ "뮤지컬 배우처럼 부르기": {
+  "en": "Sing like a musical actor",
+  "vi": "Hát như diễn viên nhạc kịch",
+  "th": "ร้องแบบนักแสดงละครเพลง",
+  "id": "Nyanyi seperti aktor musikal"
+ },
+ "트로트처럼 꺾어서 부르기": {
+  "en": "Sing it trot style, bending every note",
+  "vi": "Hát kiểu trot, luyến láy từng nốt",
+  "th": "ร้องแบบเพลงทรอต เอื้อนทุกโน้ต",
+  "id": "Nyanyi gaya trot dengan cengkok"
+ },
+ "1절은 속삭이듯이 부르기": {
+  "en": "Whisper the first verse",
+  "vi": "Hát thì thầm lời 1",
+  "th": "ร้องท่อนแรกแบบกระซิบ",
+  "id": "Bisikkan bait pertama"
+ },
+ "후렴에서 모두 따라 부르게 만들기": {
+  "en": "Get everyone singing along at the chorus",
+  "vi": "Khiến mọi người hát theo ở điệp khúc",
+  "th": "ทำให้ทุกคนร้องตามท่อนฮุก",
+  "id": "Ajak semua orang ikut menyanyikan reff"
+ },
+ "간주 동안 콘서트 온 가수처럼 인사하기": {
+  "en": "Greet the crowd like a star during the instrumental",
+  "vi": "Chào khán giả như ca sĩ ở đoạn nhạc dạo",
+  "th": "ทักทายแฟนๆ เหมือนอยู่คอนเสิร์ตช่วงดนตรีคั่น",
+  "id": "Sapa penonton seperti bintang konser saat jeda musik"
+ },
+ "마지막 소절 최대한 길게 끌기": {
+  "en": "Hold the last line as long as you can",
+  "vi": "Ngân câu cuối lâu nhất có thể",
+  "th": "ลากเสียงท่อนสุดท้ายให้ยาวที่สุด",
+  "id": "Tahan baris terakhir selama mungkin"
+ },
+ "노래가 끝나면 1위 수상 소감 말하기": {
+  "en": "Give a \"we're No. 1\" speech when the song ends",
+  "vi": "Phát biểu nhận giải nhất khi hát xong",
+  "th": "กล่าวขอบคุณแบบได้รางวัลที่ 1 เมื่อร้องจบ",
+  "id": "Beri pidato juara 1 setelah lagu selesai"
+ },
+ "후렴 내내 박수 치면서 부르기": {
+  "en": "Clap all through the chorus",
+  "vi": "Vỗ tay suốt điệp khúc",
+  "th": "ปรบมือตลอดท่อนฮุก",
+  "id": "Bertepuk tangan sepanjang reff"
+ },
+ "로봇처럼 움직이면서 부르기": {
+  "en": "Move like a robot while you sing",
+  "vi": "Vừa hát vừa cử động như robot",
+  "th": "ร้องพร้อมขยับตัวแบบหุ่นยนต์",
+  "id": "Nyanyi sambil bergerak seperti robot"
+ },
+ "가사 한 군데를 친구 이름으로 바꿔 부르기": {
+  "en": "Put a friend's name in the lyrics once",
+  "vi": "Thay một chỗ trong lời bằng tên bạn mình",
+  "th": "เปลี่ยนเนื้อเพลงหนึ่งจุดเป็นชื่อเพื่อน",
+  "id": "Ganti satu bagian lirik dengan nama teman"
+ },
+ "끝까지 웃지 않고 부르기": {
+  "en": "Sing to the end without laughing",
+  "vi": "Hát đến hết mà không cười",
+  "th": "ร้องจนจบโดยไม่หัวเราะ",
+  "id": "Nyanyi sampai selesai tanpa tertawa"
+ },
+ "뮤직비디오 주인공처럼 표정 연기하기": {
+  "en": "Act like the star of the music video",
+  "vi": "Diễn cảm xúc như nhân vật chính trong MV",
+  "th": "แสดงสีหน้าเหมือนตัวเอกในเอ็มวี",
+  "id": "Berakting seperti bintang video musik"
+ },
+ "아나운서처럼 곡을 소개하고 시작하기": {
+  "en": "Introduce the song like a TV host first",
+  "vi": "Giới thiệu bài hát như MC trước khi hát",
+  "th": "แนะนำเพลงแบบพิธีกรก่อนเริ่มร้อง",
+  "id": "Perkenalkan lagunya seperti pembawa acara dulu"
+ },
+ "음료수 쏘기": {
+  "en": "Buy everyone a soft drink",
+  "vi": "Mời mọi người nước ngọt",
+  "th": "เลี้ยงน้ำอัดลมทุกคน",
+  "id": "Traktir minuman ringan"
+ },
+ "옆 사람 선곡 부르기": {
+  "en": "Sing a song the person next to you picks",
+  "vi": "Hát bài người bên cạnh chọn",
+  "th": "ร้องเพลงที่คนข้างๆ เลือก",
+  "id": "Nyanyikan lagu pilihan orang di sebelahmu"
+ },
+ "다음 곡 바로 부르기": {
+  "en": "Sing the next song too",
+  "vi": "Hát luôn bài tiếp theo",
+  "th": "ร้องเพลงถัดไปด้วย",
+  "id": "Langsung nyanyikan lagu berikutnya"
+ },
+ "고음 곡 도전": {
+  "en": "Try a song with high notes",
+  "vi": "Thử một bài nốt cao",
+  "th": "ลองร้องเพลงเสียงสูง",
+  "id": "Coba lagu bernada tinggi"
+ },
+ "춤추며 1절 부르기": {
+  "en": "Dance through the first verse",
+  "vi": "Vừa nhảy vừa hát lời 1",
+  "th": "เต้นไปร้องท่อนแรกไป",
+  "id": "Menari sambil menyanyikan bait pertama"
+ },
+ "애교 한 번": {
+  "en": "Do something cute",
+  "vi": "Làm điệu dễ thương một lần",
+  "th": "ทำท่าน่ารักหนึ่งครั้ง",
+  "id": "Bergaya imut sekali"
+ },
+ "트로트 한 곡": {
+  "en": "Sing one trot song",
+  "vi": "Hát một bài trot",
+  "th": "ร้องเพลงทรอตหนึ่งเพลง",
+  "id": "Nyanyikan satu lagu trot"
+ }
+}

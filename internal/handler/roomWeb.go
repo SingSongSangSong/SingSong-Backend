@@ -44,6 +44,7 @@ const (
 
 var (
 	roomKeyRe  = regexp.MustCompile(`^[0-9a-f]{32}$`)
+	roomSlotRe = regexp.MustCompile(`\{\w+\}`)
 	roomCodeRe = regexp.MustCompile(`^[2-9A-HJKMNP-Z]{6}$`)
 )
 
@@ -312,10 +313,45 @@ func (r *roomRow) seated(c *gin.Context) bool {
 	return r != nil && r.state.person(roomKeyOf(c)) != nil
 }
 
-func writeRoom(c *gin.Context, r *roomRow, me int, now time.Time) {
+func writeRoom(c *gin.Context, db *sql.DB, r *roomRow, me int, now time.Time) {
+	ids := make([]int64, len(r.state.Songs))
+	for i, s := range r.state.Songs {
+		ids[i] = s.SongID
+	}
+	names := roomNames(c, db, ids)
+	for i := range r.state.Songs { // 저장한 뒤라 보이는 이름만 바뀐다
+		s := &r.state.Songs[i]
+		s.Name, s.Singer = names(s.SongID, s.Name, s.Singer)
+	}
 	v := r.state.view(me, r.closed(now))
 	v["v"] = r.seen(now)
 	pkg.BaseResponse(c, http.StatusOK, "success", v)
+}
+
+// roomNames gives a song's names for the page's language: "Spring Day", "BTS · 봄날 (bomnal)".
+// When they cannot be read the room still opens, with the names the machine shows.
+func roomNames(c *gin.Context, db *sql.DB, ids []int64) func(id int64, name, singer string) (string, string) {
+	var found map[int64]ForeignName
+	if appLang(c.Query("lang")) != "" && len(ids) > 0 {
+		var err error
+		if found, err = foreignNames(c.Request.Context(), db, ids); err != nil {
+			webReport(c, err)
+		}
+	}
+	return func(id int64, name, singer string) (string, string) {
+		f, ok := found[id]
+		if !ok {
+			return name, singer
+		}
+		title, sub := singTitle(name, f.NameEn, f.NameRoman)
+		if f.ArtistEn != "" {
+			singer = f.ArtistEn
+		}
+		if sub != "" {
+			singer += " · " + sub
+		}
+		return title, singer
+	}
 }
 
 // roomRefuse writes a refusal as text the page shows; anything else is our error.
@@ -352,7 +388,7 @@ func RoomStateGet(db *sql.DB, rdb *redis.Client, now func() time.Time) gin.Handl
 			c.Status(http.StatusNoContent)
 			return
 		}
-		writeRoom(c, r, me, at)
+		writeRoom(c, db, r, me, at)
 	}
 }
 
@@ -405,7 +441,7 @@ func RoomJoin(db *sql.DB, rdb *redis.Client, now func() time.Time) gin.HandlerFu
 		if fresh {
 			setRoomCookie(c, key)
 		}
-		writeRoom(c, r, me, at)
+		writeRoom(c, db, r, me, at)
 	}
 }
 
@@ -457,7 +493,7 @@ func RoomAct(db *sql.DB, rdb *redis.Client, now func() time.Time) gin.HandlerFun
 			roomRefuse(c, err)
 			return
 		}
-		writeRoom(c, r, me, at)
+		writeRoom(c, db, r, me, at)
 	}
 }
 
@@ -500,6 +536,14 @@ func RoomSongs(db *sql.DB, rdb *redis.Client, now func() time.Time) gin.HandlerF
 			webFail(c, err)
 			return
 		}
+		ids := make([]int64, len(songs))
+		for i, s := range songs {
+			ids[i] = s.SongID
+		}
+		names := roomNames(c, db, ids)
+		for i := range songs {
+			songs[i].SongName, songs[i].SingerName = names(songs[i].SongID, songs[i].SongName, songs[i].SingerName)
+		}
 		pkg.BaseResponse(c, http.StatusOK, "success", gin.H{"songs": songs})
 	}
 }
@@ -510,30 +554,49 @@ var (
 	//go:embed web/qrcode.js
 	qrcodeJS string
 
+	//go:embed web/room_text.json
+	roomTextJSON []byte
+
+	roomText = loadPageText(roomTextJSON) // 열쇠가 한국어라 한국어는 없다
 	roomPage = template.Must(template.New("room").Parse(roomHTML))
 )
 
 // RoomPage is the one page everyone uses, in a browser or inside the app.
 func RoomPage(db *sql.DB, rdb *redis.Client, now func() time.Time) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		at := now()
+		at, lang := now(), pageLang(c, append([]string{"ko"}, singLangs...), "ko")
+		if lang == "ko" {
+			lang = ""
+		}
+		say := func(ko string, name ...string) string {
+			if text := roomText[lang][ko]; text != "" {
+				ko = text
+			}
+			if len(name) > 0 {
+				ko = roomSlotRe.ReplaceAllLiteralString(ko, name[0])
+			}
+			return ko
+		}
 		r, err := loadRoom(c.Request.Context(), db, c.Param("code"), at, "")
 		if err != nil {
 			webReport(c, err)
-			c.String(http.StatusInternalServerError, webRetryText)
+			c.String(http.StatusInternalServerError, say(webRetryText))
 			return
 		}
 		if !r.seated(c) && guessing(c, rdb, at) {
-			c.String(http.StatusTooManyRequests, webRetryText)
+			c.String(http.StatusTooManyRequests, say(webRetryText))
 			return
 		}
-		status, data := http.StatusOK, gin.H{"Found": r != nil, "QR": template.JS(qrcodeJS)}
+		status, data := http.StatusOK, gin.H{"Found": r != nil, "QR": template.JS(qrcodeJS), "Lang": lang, "Words": roomText[lang], "T": say}
 		if r == nil {
 			roomCount(c, rdb, roomMissKey(c, at), 2*time.Minute)
 			status = http.StatusNotFound
 		} else {
 			data["Host"], data["Code"] = r.state.People[0].Name, r.code
 			data["Date"] = r.openedAt.In(konoKST).Format("2006년 1월 2일")
+			if lang != "" {
+				data["Date"] = r.openedAt.In(konoKST).Format(time.DateOnly) // 화면이 그 언어로 바꾼다
+			}
 			if roomKeyOf(c) == "" {
 				setRoomCookie(c, newRoomKey()) // 미리 준다: 들어가기 응답이 끊겨 다시 눌러도 같은 사람이다
 			}
