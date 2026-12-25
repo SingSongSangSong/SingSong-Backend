@@ -23,6 +23,8 @@ type LoginV2Request struct {
 	IdToken     string `json:"idToken"`
 	Provider    string `json:"provider"`
 	DeviceToken string `json:"deviceToken"`
+	// The app told the new member that the first keep list starts public. Absent = old app, which says nothing: private.
+	PublicKeepList bool `json:"publicKeepList"`
 }
 
 type LoginV2Response struct {
@@ -57,7 +59,7 @@ func LoginV2(rdb *redis.Client, db *sql.DB) func(c *gin.Context) {
 				pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
 				return
 			}
-			go CreatePlaylist(db, m.Nickname.String+null.StringFrom("의 플레이리스트").String, m.MemberID)
+			go CreatePlaylist(db, m.Nickname.String+null.StringFrom("의 플레이리스트").String, m.MemberID, false) // guests cannot publish
 			go ActivateDeviceToken(db, loginRequest.DeviceToken, m.MemberID)
 
 			accessTokenString, refreshTokenString, tokenErr := createAccessTokenAndRefreshTokenV2(c, rdb, &Claims{Email: "Anonymous@anonymous.com"}, "0", "Unknown", m.MemberID)
@@ -101,7 +103,7 @@ func LoginV2(rdb *redis.Client, db *sql.DB) func(c *gin.Context) {
 				pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
 				return
 			}
-			go CreatePlaylist(db, m.Nickname.String+null.StringFrom("의 플레이리스트").String, m.MemberID)
+			go CreatePlaylist(db, m.Nickname.String+null.StringFrom("의 플레이리스트").String, m.MemberID, loginRequest.PublicKeepList)
 			go ActivateDeviceToken(db, loginRequest.DeviceToken, m.MemberID)
 
 			accessTokenString, refreshTokenString, tokenErr := createAccessTokenAndRefreshTokenV2(c, rdb, payload, "0", "Unknown", m.MemberID)
