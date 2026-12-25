@@ -3,9 +3,11 @@ package airec
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // SimilarToSet picks n songs like the seed set (explore "next", keep-list rows): nearest to the seeds' mean embedding,
@@ -106,6 +108,81 @@ func SimilarToSet(ctx context.Context, d Deps, u User, seeds, exclude []int64, n
 		}
 		drop()
 	}
+}
+
+// SimilarToSong lists up to 100 songs like one song, nearest first, the same for every member. The list is cached for
+// a day so the pages of one scroll never overlap; without Redis it is just computed again.
+func SimilarToSong(ctx context.Context, d Deps, songID int64) ([]int64, error) {
+	key := "airec:similar:" + strconv.FormatInt(songID, 10)
+	if d.RDB != nil {
+		var ids []int64
+		if b, err := d.RDB.Get(ctx, key).Bytes(); err == nil && json.Unmarshal(b, &ids) == nil {
+			return ids, nil
+		}
+	}
+	ids, err := similarToSong(ctx, d, songID)
+	if err != nil {
+		return nil, err
+	}
+	if b, err := json.Marshal(ids); err == nil && d.RDB != nil {
+		d.RDB.Set(ctx, key, b, 24*time.Hour)
+	}
+	return ids, nil
+}
+
+// similarToSong: a song without an embedding starts with its artist's 3 best-liked songs and goes by the artist's songs.
+// With no embedding or genre on any of them there is nothing to go by, and it returns no song rather than random hits.
+func similarToSong(ctx context.Context, d Deps, songID int64) ([]int64, error) {
+	var title, artist string
+	var embedded, basis bool
+	err := d.DB.QueryRowContext(ctx, `select s.song_name, s.artist_name, e.song_info_id is not null, coalesce(s.genre,'') <> ''
+		from song_info s left join song_embedding e using (song_info_id) where s.song_info_id = $1 and s.deleted_at is null`, songID).
+		Scan(&title, &artist, &embedded, &basis)
+	if err == sql.ErrNoRows {
+		return []int64{}, nil
+	} else if err != nil {
+		return nil, err
+	}
+	out, seeds := []int64{}, []int64{songID}
+	seen := map[string]bool{DedupeKey(title, artist): true} // other numbers of the same song
+	if !embedded {
+		var id int64
+		var name string
+		var ok bool
+		if err := scan(ctx, d.DB, `select s.song_info_id, s.song_name, coalesce(s.genre,'') <> '' or e.song_info_id is not null
+			from song_info s left join song_embedding e using (song_info_id)
+			where s.artist_name = $3 and s.deleted_at is null`+mrLive+`
+			order by coalesce(s.melon_likes,0) desc, coalesce(s.tj_score,0) + s.popularity desc, s.song_info_id limit 30`,
+			[]any{false, false, artist}, func() []any { return []any{&id, &name, &ok} }, func() {
+				if k := DedupeKey(name, artist); !seen[k] {
+					seen[k] = true
+					seeds = append(seeds, id)
+					basis = basis || ok
+					if len(out) < 3 {
+						out = append(out, id)
+					}
+				}
+			}); err != nil {
+			return nil, err
+		}
+		if !basis {
+			return []int64{}, nil
+		}
+	}
+	// Two rounds: asking for 100 at once pulls in genre fill that outranks some of the nearest songs.
+	for _, n := range []int{10, 100} {
+		songs, err := SimilarToSet(ctx, d, User{}, seeds, out, n-len(out))
+		if err != nil {
+			return nil, err
+		}
+		for _, s := range songs {
+			if k := DedupeKey(s.Title, s.Artist); !seen[k] {
+				seen[k] = true
+				out = append(out, s.SongInfoID)
+			}
+		}
+	}
+	return out, nil
 }
 
 // mostCommon returns the most frequent key, ties broken alphabetically so the result is stable.

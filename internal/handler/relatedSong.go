@@ -1,33 +1,22 @@
 package handler
 
 import (
+	"SingSong-Server/internal/airec"
 	"SingSong-Server/internal/pkg"
 	"database/sql"
-	"fmt"
 	"github.com/gin-gonic/gin"
 	"net/http"
+	"slices"
 	"strconv"
+	"time"
 )
 
-type relatedSong struct {
-	SongNumber        int    `json:"songNumber"`
-	SongName          string `json:"songName"`
-	SingerName        string `json:"singerName"`
-	Album             string `json:"album"`
-	IsKeep            bool   `json:"isKeep"`
-	SongInfoId        int64  `json:"songId"`
-	IsMr              bool   `json:"isMr"`
-	IsLive            bool   `json:"isLive"`
-	MelonLink         string `json:"melonLink"`
-	LyricsYoutubeLink string `json:"lyricsYoutubeLink"`
-	TJYoutubeLink     string `json:"tjYoutubeLink"`
-	LyricsVideoID     string `json:"lyricsVideoId"`
-	TJVideoID         string `json:"tjVideoId"`
-}
+// Released apps ask for a failed page again at once, about 15 times a second; a slow failure keeps that off a struggling DB.
+const relatedFailDelay = 2 * time.Second
 
 type relatedSongResponse struct {
-	Songs    []relatedSong `json:"songs"`
-	NextPage int           `json:"nextPage"`
+	Songs    []AiSongResponse `json:"songs"`
+	NextPage int              `json:"nextPage"`
 }
 
 var (
@@ -37,8 +26,8 @@ var (
 )
 
 // RelatedSong godoc
-// @Summary      연관된 노래들을 조회합니다
-// @Description  연관된 노래들과 다음 페이지 번호를 함께 조회합니다. 노래 상세 화면에 첫 진입했을 경우 page 번호는 1입니다. 무한스크롤을 진행한다면 응답에 포함되어 오는 nextPage를 다음번에 포함하여 보내면 됩니다. nextPage는 1씩 증가합니다. 더이상 노래가 없을 경우, 응답에는 빈 배열과 함께 nextPage는 1로 반환됩니다.
+// @Summary      비슷한 노래들을 조회합니다
+// @Description  곡과 비슷한 노래를 가까운 순으로 100곡까지 나눠 돌려줍니다. 더 없으면 빈 배열과 nextPage 1입니다. 내가 "몰라요"한 곡은 빠집니다. 비슷한 곡을 고를 근거가 없는 곡은 처음부터 빈 배열입니다.
 // @Tags         Songs
 // @Accept       json
 // @Produce      json
@@ -47,53 +36,53 @@ var (
 // @Param        size query int false "한번에 조회할 노래 개수. 입력하지 않는다면 기본값인 20개씩 조회"
 // @Success      200 {object} pkg.BaseResponseStruct{data=relatedSongResponse} "성공"
 // @Router       /v1/songs/{songId}/related [get]
+// @Router       /v2/songs/{songId}/related [get]
 // @Security BearerAuth
-func RelatedSong(db *sql.DB) gin.HandlerFunc {
+func RelatedSong(db *sql.DB, deps airec.Deps) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		songInfoId := c.Param("songId")
-		if songInfoId == "" {
-			pkg.BaseResponse(c, http.StatusBadRequest, "error - cannot find songId in path variable", nil)
+		songID, err := strconv.ParseInt(c.Param("songId"), 10, 64)
+		if err != nil {
+			pkg.BaseResponse(c, http.StatusBadRequest, "error - invalid songId", nil)
 			return
 		}
-
-		value, exists := c.Get("memberId")
-		if !exists {
-			pkg.SendToSentryWithStack(c, fmt.Errorf("memberId not found in context"))
-			pkg.BaseResponse(c, http.StatusInternalServerError, "error - memberId not found", nil)
-			return
-		}
-
-		if _, ok := value.(int64); !ok {
-			pkg.SendToSentryWithStack(c, fmt.Errorf("memberId found in context is invalid type"))
-			pkg.BaseResponse(c, http.StatusInternalServerError, "error - memberId not type int64", nil)
-			return
-		}
-
-		sizeStr := c.DefaultQuery("size", defaultSize)
-		sizeInt, err := strconv.Atoi(sizeStr)
-		if err != nil || sizeInt < 0 {
+		size, err := strconv.Atoi(c.DefaultQuery("size", defaultSize))
+		if err != nil || size < 0 || size > maximumSongSize {
 			pkg.BaseResponse(c, http.StatusBadRequest, "error - invalid size parameter", nil)
 			return
 		}
-
-		pageStr := c.DefaultQuery("page", defaultPage)
-		pageInt, err := strconv.Atoi(pageStr)
-		if err != nil || pageInt < 0 {
-			pkg.BaseResponse(c, http.StatusBadRequest, "error - invalid size parameter", nil)
+		page, err := strconv.Atoi(c.DefaultQuery("page", defaultPage))
+		if err != nil || page < 0 {
+			pkg.BaseResponse(c, http.StatusBadRequest, "error - invalid page parameter", nil)
 			return
 		}
-
-		vectorSize := sizeInt * pageInt
-		if vectorSize > maximumSongSize && vectorSize-sizeInt >= maximumSongSize {
-			pkg.BaseResponse(c, http.StatusBadRequest, "error - related song data limit is 100", nil)
+		ctx, memberID := c.Request.Context(), c.GetInt64("memberId")
+		res := relatedSongResponse{Songs: []AiSongResponse{}, NextPage: 1}
+		ids, err := airec.SimilarToSong(ctx, deps, songID)
+		var unknown []int64
+		if err == nil {
+			unknown, err = unknownSongIDs(ctx, db, memberID)
+		}
+		if err == nil {
+			ids = slices.DeleteFunc(ids, func(id int64) bool { return slices.Contains(unknown, id) })
+			from := min(min(max(page-1, 0), len(ids))*size, len(ids)) // inner min: a huge page must not overflow
+			if ids = ids[from:min(from+size, len(ids))]; len(ids) > 0 {
+				ranked := make([]airec.Scored, len(ids))
+				for i, id := range ids {
+					ranked[i].SongInfoID = id
+				}
+				res.NextPage = max(page, 1) + 1
+				res.Songs, err = fillAiSongs(ctx, db, memberID, ranked)
+			}
+		}
+		if err != nil {
+			pkg.SendToSentryWithStack(c, err)
+			select {
+			case <-ctx.Done():
+			case <-time.After(relatedFailDelay):
+			}
+			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
 			return
 		}
-
-		if _, err := strconv.Atoi(songInfoId); err != nil {
-			pkg.BaseResponse(c, http.StatusBadRequest, "error - invalid songInfoId", nil)
-			return
-		}
-		// shortcut: 벡터 DB를 지워 늘 빈 목록, 연관곡을 다시 만들 때 채운다
-		pkg.BaseResponse(c, http.StatusOK, "ok", relatedSongResponse{[]relatedSong{}, 1})
+		pkg.BaseResponse(c, http.StatusOK, "ok", res)
 	}
 }

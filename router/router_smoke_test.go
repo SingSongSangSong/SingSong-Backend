@@ -67,7 +67,7 @@ var smokeReqs = []smokeReq{
 	{method: "GET", path: "/api/v1/songs/sung", want200: true, list: true},
 	{method: "GET", path: "/api/v1/songs/1/reviews"},
 	{needsRows: true, method: "PUT", path: "/api/v1/songs/1/reviews", body: `{"songReviewOptionId":1}`},
-	{method: "GET", path: "/api/v1/songs/1/related", check: requireEmptySongs},
+	{method: "GET", path: "/api/v1/songs/1/related", check: requireRelated},
 	{method: "GET", path: "/api/v1/songs/new", list: true},
 	{method: "GET", path: "/api/v1/song-review-options", list: true},
 	{method: "GET", path: "/api/v2/search/" + kw + "?page=1&size=10", list: true},
@@ -129,8 +129,14 @@ func requireHomeFallback(t *testing.T, data []byte) {
 	}
 }
 
-func requireEmptySongs(t *testing.T, data []byte) {
-	require.JSONEq(t, `{"songs":[],"nextPage":1}`, string(data))
+func requireRelated(t *testing.T, data []byte) {
+	var d struct {
+		Songs    []json.RawMessage
+		NextPage int
+	}
+	require.NoError(t, json.Unmarshal(data, &d))
+	require.NotNil(t, d.Songs)
+	require.Contains(t, []int{1, 2}, d.NextPage)
 }
 
 // 시각 필드가 +09:00으로 직렬화되는지(time.Local이 KST인지) 확인한다.
