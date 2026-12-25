@@ -152,6 +152,12 @@ func addSeedCandidates(ctx context.Context, db *sql.DB, p pool, q Query) ([]stri
 		err := db.QueryRowContext(ctx, `select song_info_id, song_name, artist_name from song_info
 			where deleted_at is null and ($1::text = '' or similarity(song_name, $1) > 0.3) and ($2::text = '' or similarity(artist_name, $2) > 0.3)
 			order by similarity(song_name, $1) + similarity(artist_name, $2) desc, coalesce(melon_likes,0) desc, coalesce(tj_score,0) desc limit 1`, ref.Title, ref.Artist).Scan(&seedID, &title, &artist)
+		if err == sql.ErrNoRows && ref.Title != "" { // "Spring Day" is filed as 봄날
+			err = db.QueryRowContext(ctx, `select s.song_info_id, s.song_name, s.artist_name from song_foreign_name f join song_info s using (song_info_id)
+				where s.deleted_at is null and lower(replace(f.name_en, ' ', '')) = lower(replace($1, ' ', ''))
+				and ($2 = '' or lower(f.artist_en) = lower($2) or similarity(s.artist_name, $2) > 0.3)
+				order by coalesce(s.melon_likes, 0) desc, s.song_info_id limit 1`, ref.Title, ref.Artist).Scan(&seedID, &title, &artist)
+		}
 		if err == sql.ErrNoRows || ref.Title == "" && ref.Artist == "" {
 			continue
 		} else if err != nil {

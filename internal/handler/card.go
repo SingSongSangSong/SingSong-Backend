@@ -194,6 +194,18 @@ var cardAITimeout = 8 * time.Second // var so tests can shorten it
 const cardSystem = "너는 노래방 취향 카드에 붙일 별명을 짓는 작가야. 한국어로, 장난스럽고 칭찬하는 말투로 써. " +
 	"비꼬기, 외모 언급, 노래 실력 깎아내리기는 절대 하지 마. 별명은 12자 이내, 한 줄 소개는 40자 이내로."
 
+// cardLangs is what the AI is told to write in for an app that is not in Korean.
+var cardLangs = map[string]string{"en": "English", "vi": "Vietnamese", "th": "Thai", "id": "Indonesian"}
+
+func cardSystemIn(lang string) string {
+	if lang == "" {
+		return cardSystem
+	}
+	return "You write the nickname on someone's karaoke taste card. Write in " + cardLangs[lang] + " only, playful and complimentary. " +
+		"Never be sarcastic, never mention looks, never put down their singing. " +
+		"The nickname is at most 20 characters, the one-line intro at most 60 characters."
+}
+
 var cardSchema = map[string]any{
 	"type": "object",
 	"properties": map[string]any{
@@ -262,13 +274,17 @@ func cardPrompt(s CardStats) string {
 	return b.String()
 }
 
-func validCardLine(l cardLine) bool {
+func validCardLine(l cardLine, lang string) bool {
+	maxName, maxLine := 12, 40
+	if lang != "" { // the same words take more letters
+		maxName, maxLine = 24, 70
+	}
 	n, o := strings.TrimSpace(l.Nickname), strings.TrimSpace(l.OneLine)
-	return n != "" && o != "" && utf8.RuneCountInString(n) <= 12 && utf8.RuneCountInString(o) <= 40
+	return n != "" && o != "" && utf8.RuneCountInString(n) <= maxName && utf8.RuneCountInString(o) <= maxLine
 }
 
 // cardLineFor returns the AI line (cached, once per KST day) or the rule line; any AI/Redis failure goes to Sentry.
-func cardLineFor(c *gin.Context, rdb *redis.Client, gem *airec.Gemini, now time.Time, memberID int64, s CardStats) cardLine {
+func cardLineFor(c *gin.Context, rdb *redis.Client, gem *airec.Gemini, now time.Time, memberID int64, s CardStats, lang string) cardLine {
 	rn, ro := ruleNickname(s)
 	rule := cardLine{rn, ro}
 	if gem == nil {
@@ -276,6 +292,9 @@ func cardLineFor(c *gin.Context, rdb *redis.Client, gem *airec.Gemini, now time.
 	}
 	ctx := c.Request.Context()
 	prefix := fmt.Sprintf("card:%d:", memberID)
+	if lang != "" {
+		prefix += lang + ":"
+	}
 	cacheKey, dayKey, lastKey := prefix+cardHash(s), prefix+"day:"+game.KSTDate(now), prefix+"last"
 	fail := func(err error) cardLine { pkg.SendToSentryWithStack(c, err); return rule }
 
@@ -313,7 +332,7 @@ func cardLineFor(c *gin.Context, rdb *redis.Client, gem *airec.Gemini, now time.
 
 	aiCtx, cancel := context.WithTimeout(ctx, cardAITimeout)
 	defer cancel()
-	out, err := gem.GenerateJSON(aiCtx, cardSystem, cardPrompt(s), cardSchema)
+	out, err := gem.GenerateJSON(aiCtx, cardSystemIn(lang), cardPrompt(s), cardSchema)
 	if err != nil {
 		return fail(err)
 	}
@@ -321,7 +340,7 @@ func cardLineFor(c *gin.Context, rdb *redis.Client, gem *airec.Gemini, now time.
 	if err := json.Unmarshal(out, &l); err != nil {
 		return fail(err)
 	}
-	if !validCardLine(l) {
+	if !validCardLine(l, lang) {
 		return fail(errors.New("card nickname: AI output failed validation"))
 	}
 	l.Nickname, l.OneLine = strings.TrimSpace(l.Nickname), strings.TrimSpace(l.OneLine)
@@ -341,6 +360,7 @@ func cardLineFor(c *gin.Context, rdb *redis.Client, gem *airec.Gemini, now time.
 // @Tags         Card
 // @Produce      json
 // @Security     BearerAuth
+// @Param        lang  query  string  false  "별명과 한 줄의 언어: en, vi, th, id. 없으면 한국어. 규칙 별명은 늘 한국어"
 // @Success      200 {object} MyCardResponse
 // @Router       /api/v1/me/card [get]
 func MyCard(db *sql.DB, rdb *redis.Client, gem *airec.Gemini, now func() time.Time) gin.HandlerFunc {
@@ -358,7 +378,7 @@ func MyCard(db *sql.DB, rdb *redis.Client, gem *airec.Gemini, now func() time.Ti
 		}
 		resp := MyCardResponse{CardStats: stats}
 		if stats.Ready {
-			l := cardLineFor(c, rdb, gem, now(), memberID, stats)
+			l := cardLineFor(c, rdb, gem, now(), memberID, stats, appLang(c.Query("lang")))
 			resp.Nickname, resp.OneLine = l.Nickname, l.OneLine
 		}
 		pkg.BaseResponse(c, http.StatusOK, "success", resp)

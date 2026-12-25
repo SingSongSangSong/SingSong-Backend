@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"reflect"
 	"strings"
@@ -204,5 +205,30 @@ func TestCheckAgainstText(t *testing.T) {
 		if !reflect.DeepEqual(q, c.want) {
 			t.Errorf("%s: got %+v want %+v", c.name, q, c.want)
 		}
+	}
+}
+
+// The rules in checkAgainstText look for Korean words, so they say nothing about a question without Hangul.
+func TestParseCachedForeignQuestion(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	mustExec(t, db, `insert into song_info (song_name, artist_name, song_number, melon_likes) values ('봄날','방탄소년단',1,9), ('불타오르네','방탄소년단',2,1), ('x','BT''S',3,0)`)
+	mustExec(t, db, `insert into song_foreign_name (song_info_id, name_en, artist_en) select song_info_id, case song_name when '봄날' then 'Spring Day' else '' end, 'BTS' from song_info where artist_name = '방탄소년단'`)
+	mustExec(t, db, `with s as (insert into song_info (song_name, artist_name, song_number) values ('서면역에서','순순희',4) returning song_info_id) insert into song_foreign_name (song_info_id, artist_en) select song_info_id, 'SOONSOONHEE' from s`)
+	var system string
+	g, srv := newTestGemini(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		system = string(b)
+		geminiReply(w, `{"songs":[{"title":"봄날","artist":"방탄소년단"}],"artists":["BTS","Soonsoonhee"],"vocal":"high","year_from":2010,"year_to":2019}`)
+	})
+	defer srv.Close()
+	q, path := ParseCached(context.Background(), nil, g, db, testVocab, "bài hát nốt cao của BTS thập niên này")
+	if want := (Query{Songs: []SongRef{{"봄날", "방탄소년단"}}, Artists: []string{"방탄소년단", "순순희"}, Vocal: "high", YearFrom: 2010, YearTo: 2019}); path != "gemini" || !reflect.DeepEqual(q, want) {
+		t.Fatalf("path=%s %+v", path, q)
+	}
+	if !strings.Contains(system, "Vietnamese") {
+		t.Fatal("the model is not told that the request may be in another language")
+	}
+	if ParseCached(context.Background(), nil, g, db, testVocab, "방탄 노래"); strings.Contains(system, "Vietnamese") {
+		t.Fatal("the prompt for Korean questions changed")
 	}
 }

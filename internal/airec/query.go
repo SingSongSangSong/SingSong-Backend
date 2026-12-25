@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"log"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -116,6 +117,10 @@ func ParseWithGemini(ctx context.Context, g *Gemini, v Vocab, text string) (Quer
 		"exclude_artists are singers to leave out (X 말고, X 빼고, X 제외, X 아닌). " +
 		"like_artists are singers used only as a reference for the vibe (X 같은, X 스타일, X 느낌, X 분위기, X랑 비슷한); do not also put them in artists. " +
 		"A singer can be in both like_artists and exclude_artists (X 좋아하는데 X 말고 비슷한)."
+	if !hangul.MatchString(text) {
+		sys += " This request may be in English, Vietnamese, Thai, Indonesian or another language; read it the same way. " +
+			"Keep song titles and singer names as written, or in their official Korean spelling."
+	}
 	raw, err := g.GenerateJSON(ctx, sys, text, querySchema)
 	if err != nil {
 		return Query{}, err
@@ -209,6 +214,8 @@ func addNegatedArtists(q *Query, text string) {
 	}
 }
 
+var hangul = regexp.MustCompile(`[가-힣ㄱ-ㅎㅏ-ㅣ]`)
+
 var (
 	eraWords   = []string{"년대", "요즘", "최신", "최근", "옛날", "예전", "추억", "올해", "작년"}
 	vocalWords = []string{"고음", "저음", "지르", "높은", "낮은", "샤우팅", "터지", "음역", "하이톤", "베이스"}
@@ -217,8 +224,11 @@ var (
 
 // checkAgainstText keeps Gemini to what the sentence says (flash-lite made up years, vocal range and a song on 3 of 8
 // cached prod queries, and missed "여자" in "여자발리드"): it fills a gender the sentence names and drops years, vocal
-// range and songs the sentence gives no word for.
+// range and songs the sentence gives no word for. The words are Korean, so other languages are left as Gemini read them.
 func checkAgainstText(q *Query, text string) {
+	if !hangul.MatchString(text) {
+		return
+	}
 	has := func(words []string) bool {
 		return slices.ContainsFunc(words, func(w string) bool { return strings.Contains(text, w) })
 	}

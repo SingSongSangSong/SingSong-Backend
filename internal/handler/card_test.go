@@ -325,3 +325,31 @@ func TestMyCardFailedAICallsOncePerDay(t *testing.T) {
 	}
 	assert.Equal(t, int32(1), f.calls.Load())
 }
+
+func TestMyCardLang(t *testing.T) {
+	db, rdb := pkg.NewTestPG(t), pkg.NewTestRedis(t)
+	m, _, _, _ := seedCard(t, db)
+	call := func(gem *airec.Gemini, query string) MyCardResponse {
+		t.Helper()
+		c, rec := pkg.NewTestGinContext("GET", "/api/v1/me/card"+query, "")
+		memberCtx(m)(c)
+		MyCard(db, rdb, gem, cardNow)(c)
+		var out struct{ Data MyCardResponse }
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
+		return out.Data
+	}
+	ko, koCalls := newCardGemini(t, 200, cardGoodReply, 0)
+	long := `{"nickname":"` + strings.Repeat("a", 24) + `","oneLine":"` + strings.Repeat("b", 70) + `"}`
+	th, thCalls := newCardGemini(t, 200, long, 0)
+	assert.Equal(t, "새벽 감성 발라더", call(ko, "").Nickname)
+	assert.Equal(t, strings.Repeat("a", 24), call(th, "?lang=th").Nickname, "the Korean card of the same day does not get in the way")
+	assert.Equal(t, strings.Repeat("a", 24), call(th, "?lang=th").Nickname)
+	assert.Equal(t, "새벽 감성 발라더", call(ko, "?lang=ko").Nickname)
+	assert.Equal(t, [2]int32{1, 1}, [2]int32{koCalls.calls.Load(), thCalls.calls.Load()})
+	assert.Contains(t, thCalls.bodies[0], "Thai")
+	assert.Contains(t, koCalls.bodies[0], "한국어로")
+	require.Positive(t, rdb.Exists(t.Context(), fmt.Sprintf("card:%d:last", m)).Val(), "the Korean keys stay as they were")
+
+	over, _ := newCardGemini(t, 200, `{"nickname":"`+strings.Repeat("a", 25)+`","oneLine":"b"}`, 0)
+	assert.Equal(t, "감성 발라더", call(over, "?lang=vi").Nickname, "the app translates the rule name")
+}

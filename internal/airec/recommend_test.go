@@ -966,3 +966,21 @@ func TestRecommendMemberPopShare(t *testing.T) {
 	require.Len(t, res.Songs, 20)
 	assert.Equal(t, 6, foreignCount(res), "%v", titlesOf(res))
 }
+
+func TestRecommendSeedSongByEnglishName(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	seed := addSong(t, db, tsong{name: "봄날", artist: "방탄소년단", genre: "발라드", gender: "남성", tj: 5, likes: 9})
+	near := addSong(t, db, tsong{name: "소야곡", artist: "이문세", genre: "발라드", gender: "남성", tj: 5})
+	mustExec(t, db, `insert into song_foreign_name (song_info_id, name_en, artist_en) values ($1, 'Spring Day', 'BTS')`, seed)
+	addEmb(t, db, seed, axisVec(0, 1, 0))
+	addEmb(t, db, near, axisVec(0, 1, 0.2))
+	for _, reply := range []string{`{"songs":[{"title":"Spring Day","artist":"BTS"}]}`, `{"songs":[{"title":"spring day","artist":""}]}`, `{"songs":[{"title":"Spring Day","artist":"방탄소년단"}]}`} {
+		g, stop := fakeGemini(reply, 0)
+		res, err := Recommend(context.Background(), deps(db, g), User{}, "songs like Spring Day")
+		stop()
+		require.NoError(t, err)
+		i := slices.IndexFunc(res.Songs, func(s Scored) bool { return s.Title == "소야곡" })
+		require.GreaterOrEqual(t, i, 0, reply)
+		assert.Equal(t, "봄날과 비슷", res.Songs[i].Reasons[0], reply)
+	}
+}
