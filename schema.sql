@@ -216,8 +216,13 @@ create table notification_history (
     is_read boolean default false,
     created_at timestamptz default now(),
     updated_at timestamptz default now(),
-    deleted_at timestamptz
+    deleted_at timestamptz,
+    kind varchar(20),
+    sent_on date
 );
+
+create unique index notification_history_push_once
+    on notification_history (member_id, kind, sent_on) where kind is not null;
 
 create trigger notification_history_set_updated_at before update on notification_history
     for each row execute function set_updated_at();
@@ -436,6 +441,7 @@ create table song_info (
     artist_name_chosung varchar(255) default '',
     popularity real not null default 0,
     tagged_at timestamptz,
+    inserted_at timestamptz default now(),
     unique (song_number, song_name, artist_name)
 );
 
@@ -662,4 +668,12 @@ create table if not exists member_song_key (
     song_key smallint not null check (song_key between -6 and 6),
     updated_at timestamptz not null default now(),
     primary key (member_id, song_info_id)
+);
+
+-- 광고성 정보(홍보 푸시) 수신 동의. agreed_at은 마지막으로 false에서 true가 된(처음 동의 포함) 시각. 탈퇴하면 지운다.
+create table if not exists member_marketing_consent (
+    member_id bigint primary key references member(member_id) on delete cascade,
+    agreed boolean not null,
+    agreed_at timestamptz,
+    updated_at timestamptz not null default now()
 );

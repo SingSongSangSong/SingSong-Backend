@@ -203,6 +203,22 @@ func GetChartV2(rdb *redis.Client) gin.HandlerFunc {
 	}
 }
 
+// chartAgeGroup: 나이 → 차트 연령 칸.
+func chartAgeGroup(age int) string {
+	switch {
+	case age >= 10 && age < 20:
+		return "10"
+	case age >= 20 && age < 30:
+		return "20"
+	case age >= 30 && age < 40:
+		return "30"
+	case age >= 40:
+		return "40+"
+	default:
+		return "ALL"
+	}
+}
+
 func createUserKey(gender any, birthYear any) (string, string) {
 	// 유저의 성별과 연령대로 KEY 만들기
 	genderStr, ok := gender.(string)
@@ -230,20 +246,7 @@ func createUserKey(gender any, birthYear any) (string, string) {
 	currentYear := time.Now().Year()
 	age := currentYear - birthYearInt + 1
 
-	// 연령대 분류
-	var ageGroup string
-	switch {
-	case age >= 10 && age < 20:
-		ageGroup = "10"
-	case age >= 20 && age < 30:
-		ageGroup = "20"
-	case age >= 30 && age < 40:
-		ageGroup = "30"
-	case age >= 40:
-		ageGroup = "40+"
-	default:
-		ageGroup = "ALL"
-	}
+	ageGroup := chartAgeGroup(age)
 
 	// UserKey 생성 (예시: 성별_연령대)
 	userKey := fmt.Sprintf("%s_%s", genderStr, ageGroup)
