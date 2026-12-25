@@ -244,6 +244,7 @@ func SetupRouter(db *sql.DB, rdb *redis.Client, firebaseApp *firebase.App) *gin.
 		songs.GET("/unknown", middleware.AuthMiddleware(db), handler.ListUnknown(db))
 		songs.GET("/sung", middleware.AuthMiddleware(db), handler.ListSung(db))
 		songs.POST("/sung", middleware.AuthMiddleware(db), handler.AddSung(db))
+		songs.POST("/names", middleware.AuthMiddleware(db), handler.SongForeignNames(db))
 		songs.DELETE("/sung/:sungId", middleware.AuthMiddleware(db), handler.DeleteSung(db))
 		songs.PUT("/:songId/my-key", middleware.AuthMiddleware(db), handler.PutMyKey(db))
 		songs.POST("/:songId/unknown", middleware.AuthMiddleware(db), handler.MarkUnknown(db))
