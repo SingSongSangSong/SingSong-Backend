@@ -340,9 +340,9 @@ html:not([lang="ko"]) body { word-break: normal; }
   // ---- 방
 
   function songRow(x, buttons) {
-    var li = el('li'), t = el('div', null, 'text');
-    t.append(el('div', x.name), el('div', x.singer + (x.by ? ' · ' + x.by : ''), 'muted'));
-    li.append(el('span', x.number, 'no'), t);
+    var li = el('li'), box = el('div', null, 'text');
+    box.append(el('div', x.name), el('div', x.singer + (x.by ? ' · ' + x.by : ''), 'muted'));
+    li.append(el('span', x.number, 'no'), box);
     buttons.forEach(function (b) { li.append(b); });
     return li;
   }
@@ -378,10 +378,10 @@ html:not([lang="ko"]) body { word-break: normal; }
     if (view === 'book') {
       $('bookEmpty').hidden = s.songs.length > 0;
       $('numbers').replaceChildren.apply($('numbers'), wait.concat(booked).map(function (x) {
-        var li = el('li'), t = el('span', null, 'text');
+        var li = el('li'), box = el('span', null, 'text');
         var b = el('button', null, '', function () { b.disabled = true; act('book', {id: x.id, on: !x.booked}).then(function () { b.disabled = false; }); });
-        t.append(el('div', (x.booked ? '✓ ' : '') + x.name), el('div', x.singer, 'muted'));
-        b.append(el('span', x.number, 'no'), t);
+        box.append(el('div', (x.booked ? '✓ ' : '') + x.name), el('div', x.singer, 'muted'));
+        b.append(el('span', x.number, 'no'), box);
         b.setAttribute('aria-pressed', String(x.booked));
         li.append(b);
         return li;
@@ -442,9 +442,9 @@ html:not([lang="ko"]) body { word-break: normal; }
         b.disabled = true;
         act('add', {songId: x.songId}).then(markFound);
       });
-      var li = el('li'), t = el('div', null, 'text');
-      t.append(el('div', x.songName), el('div', x.singerName, 'muted'));
-      li.append(t, b);
+      var li = el('li'), box = el('div', null, 'text');
+      box.append(el('div', x.songName), el('div', x.singerName, 'muted'));
+      li.append(box, b);
       return {song: x, button: b, li: li};
     });
     $('found').replaceChildren.apply($('found'), rows.map(function (r) { return r.li; }));
@@ -669,10 +669,10 @@ html:not([lang="ko"]) body { word-break: normal; }
       x.font = weight + ' ' + size + 'px -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif';
       x.fillStyle = color;
       x.textAlign = toRight ? 'right' : 'left';
-      var all = Array.from(text), t = text;
-      while (all.length && x.measureText(t).width > max) { all.pop(); t = all.join('').trim() + '…'; }
-      x.fillText(t, at, y);
-      return x.measureText(t).width;
+      var all = Array.from(text), cut = text;
+      while (all.length && x.measureText(cut).width > max) { all.pop(); cut = all.join('').trim() + '…'; }
+      x.fillText(cut, at, y);
+      return x.measureText(cut).width;
     }
     var names = withNames ? s.people.map(function (p) { return p.name; }) : [];
     x.fillStyle = '#0E0F12';

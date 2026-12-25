@@ -514,6 +514,7 @@ func TestRoomText(t *testing.T) {
 		}
 	}
 
+	assert.NotRegexp(t, `[\s,(]t = `, roomHTML, "a variable named t hides the function t")
 	used := map[string]bool{}
 	page := roomHTML
 	for _, re := range []string{`call \.T "((?:[^"\\]|\\.)*)"`, "call \\.T `([^`]*)`", `\bt\('([^']*)'`} {

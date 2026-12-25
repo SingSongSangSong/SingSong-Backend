@@ -66,13 +66,13 @@
   "id": "Undang"
  },
  "순서 정하기 🚦": {
-  "en": "Who sings first? 🚦",
+  "en": "Sing order 🚦",
   "vi": "Ai hát trước? 🚦",
   "th": "ใครร้องก่อน 🚦",
   "id": "Siapa duluan? 🚦"
  },
  "미션 뽑기 🎯": {
-  "en": "Draw a mission 🎯",
+  "en": "Mission 🎯",
   "vi": "Rút thử thách 🎯",
   "th": "สุ่มภารกิจ 🎯",
   "id": "Ambil misi 🎯"
@@ -114,7 +114,7 @@
   "id": "Tambah lagu"
  },
  "번호 보고 예약": {
-  "en": "Queue by number",
+  "en": "Enter numbers",
   "vi": "Đặt bài theo số",
   "th": "จองด้วยหมายเลข",
   "id": "Antre pakai nomor"
@@ -660,10 +660,10 @@
   "id": "dan {n} lagu lain"
  },
  "순서 정하기 1등 👑 {name}": {
-  "en": "Fastest tap 👑 {name}",
-  "vi": "Nhanh nhất 👑 {name}",
-  "th": "แตะเร็วที่สุด 👑 {name}",
-  "id": "Ketukan tercepat 👑 {name}"
+  "en": "Sings first 👑 {name}",
+  "vi": "Hát đầu tiên 👑 {name}",
+  "th": "ร้องคนแรก 👑 {name}",
+  "id": "Nyanyi pertama 👑 {name}"
  },
  "오늘 우리 방 카드. 고른 노래 {n}곡": {
   "en": "Our room today card. {n} {n|song|songs}",
