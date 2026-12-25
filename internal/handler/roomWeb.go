@@ -68,6 +68,7 @@ type roomRow struct {
 	hostKey  string
 	state    roomState
 	version  int
+	openedAt time.Time
 	closesAt time.Time
 }
 
@@ -90,8 +91,8 @@ func loadRoom(ctx context.Context, q interface {
 		return nil, nil
 	}
 	r, raw := &roomRow{code: code}, []byte{}
-	err := q.QueryRowContext(ctx, `select room_id, host_key, state, version, closes_at from room where code = $1 and closes_at > $2 `+lock,
-		code, now.AddDate(0, 0, -roomListDays)).Scan(&r.id, &r.hostKey, &raw, &r.version, &r.closesAt)
+	err := q.QueryRowContext(ctx, `select room_id, host_key, state, version, created_at, closes_at from room where code = $1 and closes_at > $2 `+lock,
+		code, now.AddDate(0, 0, -roomListDays)).Scan(&r.id, &r.hostKey, &raw, &r.version, &r.openedAt, &r.closesAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -532,6 +533,7 @@ func RoomPage(db *sql.DB, rdb *redis.Client, now func() time.Time) gin.HandlerFu
 			status = http.StatusNotFound
 		} else {
 			data["Host"], data["Code"] = r.state.People[0].Name, r.code
+			data["Date"] = r.openedAt.In(konoKST).Format("2006년 1월 2일")
 			if roomKeyOf(c) == "" {
 				setRoomCookie(c, newRoomKey()) // 미리 준다: 들어가기 응답이 끊겨 다시 눌러도 같은 사람이다
 			}

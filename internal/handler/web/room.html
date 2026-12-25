@@ -65,6 +65,7 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
 #offline { position: sticky; top: 0; z-index: 4; padding: 8px 16px; background: #5A3A00; text-align: center; font-size: 14px; }
 #qr { background: #fff; border-radius: 16px; padding: 8px; width: min(100%, 280px); margin: 0 auto; }
 #qr svg { display: block; width: 100%; height: auto; }
+#cardImage { display: block; max-width: 100%; max-height: 58vh; margin: 0 auto; border: 1px solid #3A3F49; border-radius: 16px; }
 .code { font-size: 34px; font-weight: 700; letter-spacing: .12em; font-variant-numeric: tabular-nums; }
 </style>
 </head>
@@ -80,7 +81,7 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
     <input id="name" autocomplete="off" maxlength="8" placeholder="이름 (8자까지)" aria-label="이름">
     <p id="joinError" class="error" role="alert"></p>
     <button class="primary">들어가기</button>
-    <p class="muted">이름은 이 방 사람에게만 보여요</p>
+    <p class="muted">이름은 이 방 사람에게 보여요. 함께한 사람이 "오늘 우리 방" 카드에 넣어 공유할 수도 있어요</p>
   </form>
 
   <section id="room" hidden>
@@ -99,6 +100,7 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
     <p id="empty" class="muted">부를 곡을 쭉 넣어 두면 한 번에 예약할 수 있어요</p>
     <ul id="waiting" class="list"></ul>
     <details id="bookedBox" hidden><summary id="bookedTitle"></summary><ul id="booked" class="list"></ul></details>
+    <button id="cardBtn" style="width:100%;margin-top:24px" hidden>오늘 우리 방 카드 🎤</button>
     <button id="end" class="plain" style="margin-top:24px" hidden>방 닫기</button>
     <div class="bar"><div class="two"><button id="addBtn" class="primary">곡 넣기</button><button id="bookBtn">번호 보고 예약</button></div></div>
   </section>
@@ -136,6 +138,7 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
   <section id="closed" class="stack" hidden>
     <h1 tabindex="-1">{{.Host}}의 코노 방이 끝났어요</h1>
     <h2 id="closedTitle"></h2>
+    <button id="closedCardBtn" class="primary" hidden>오늘 우리 방 카드 🎤</button>
     <ul id="closedList" class="list"></ul>
     <div id="getApp" class="card stack">
       <p>앱에서 이 곡들을 보관함에 담을 수 있어요</p>
@@ -161,6 +164,7 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
 <script>{{.QR}}</script>
 <script>
 (function () {
+  var day = {{.Date}};
   var code = {{.Code}}, base = '/api/room/' + code, link = location.origin + base;
   var app = window.ReactNativeWebView;
   var $ = function (id) { return document.getElementById(id); };
@@ -237,6 +241,7 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
   function go(id) { push(id); show(id); draw(); }
   function home() { if (history.state && history.state.view) { history.back(); } else { show('room'); draw(); } }
   window.onpopstate = function (e) {
+    if (s && s.closed && over()) { closeOver(); }
     if (!s || s.closed) { return; }
     if (!selfBack && over()) { closeOver(); }
     selfBack = false;
@@ -354,6 +359,7 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
         return songRow(x, [b]);
       }));
       $('bookBtn').disabled = !s.songs.length;
+      $('cardBtn').hidden = s.songs.length < 3;
       $('end').hidden = !s.host;
     }
     if (view === 'book') {
@@ -399,7 +405,11 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
     $('sheet').hidden = false;
     $('sheetTitle').focus();
   }
-  function closeSheet() { $('sheet').hidden = true; }
+  function closeSheet() {
+    // 끝난 방에서는 창이 쌓은 기록을 여기서 되돌린다. 그러면 onpopstate가 다시 불러 닫는다
+    if (s && s.closed && !app && history.state && history.state.over) { history.back(); return; }
+    $('sheet').hidden = true;
+  }
   function confirmSheet(title, text, yes, fn) {
     openSheet(title, [el('p', text, 'muted'), el('button', yes, 'primary', function () { closeSheet(); fn(); })]);
     $('sheetClose').textContent = '취소';
@@ -636,6 +646,85 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
     add(el('button', '미션 그만하기', 'plain', function () { act('close', {game: g.id}); }));
   }
 
+  // ---- 오늘 우리 방 카드: 이 폰에서만 그리고 서버로 보내지 않는다. 방 코드와 링크는 넣지 않는다(공개로 올린다)
+
+  function cardImage(withNames) {
+    var c = el('canvas'), x = c.getContext('2d'), left = 78, right = 1002;
+    c.width = 1080; c.height = 1350;
+    // 넘치면 …로 줄이고, 그린 너비를 돌려준다
+    function put(text, at, y, size, weight, color, max, toRight) {
+      x.font = weight + ' ' + size + 'px -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif';
+      x.fillStyle = color;
+      x.textAlign = toRight ? 'right' : 'left';
+      var all = Array.from(text), t = text;
+      while (all.length && x.measureText(t).width > max) { all.pop(); t = all.join('').trim() + '…'; }
+      x.fillText(t, at, y);
+      return x.measureText(t).width;
+    }
+    var names = withNames ? s.people.map(function (p) { return p.name; }) : [];
+    x.fillStyle = '#0E0F12';
+    x.fillRect(0, 0, c.width, c.height);
+    put(day, left, 130, 36, 400, '#8B93A1', 924);
+    put('오늘 우리 방 🎤', left, 222, 74, 800, '#F2F4F7', 924);
+    put((s.people.length > 1 ? s.people.length + '명이 고른 ' : '고른 노래 ') + s.songs.length + '곡', left, 318, 74, 800, '#F2F4F7', 924);
+    if (names.length) { put(names.join(' · '), left, 390, 38, 600, '#5CC8EC', 924); }
+    var y = names.length ? 490 : 440;
+    s.songs.slice(0, 6).forEach(function (song) {
+      var by = names.indexOf(song.by) < 0 ? '' : song.by, end = right; // 내보낸 사람의 이름은 넣지 않는다
+      if (by) { end -= put(by, right, y, 34, 400, '#5CC8EC', 300, true) + 24; }
+      var next = left + put(song.name, left, y, 42, 700, '#F2F4F7', (end - left) * 0.7) + 26;
+      put(song.singer, next, y, 34, 400, '#8B93A1', end - next);
+      x.fillStyle = '#22252C';
+      x.fillRect(left, y + 34, right - left, 2);
+      y += 104;
+    });
+    if (s.songs.length > 6) { put('외 ' + (s.songs.length - 6) + '곡', left, y, 34, 400, '#8B93A1', 924); }
+    if (names.indexOf(s.order[0]) >= 0) { put('순서 정하기 1등 👑 ' + s.order[0], left, 1272, 36, 400, '#F2F4F7', 680); }
+    put('싱송생송', right, 1272, 42, 800, '#2BB3E0', 220, true);
+    return c.toDataURL('image/png');
+  }
+
+  function openCard() {
+    var img = el('img'), named = false, file;
+    img.id = 'cardImage';
+    function drawImage() {
+      img.src = cardImage(named);
+      img.alt = '오늘 우리 방 카드. 고른 노래 ' + s.songs.length + '곡' + (named ? ', 친구 이름 있음' : '');
+      var bytes = Uint8Array.from(atob(img.src.split(',')[1]), function (ch) { return ch.charCodeAt(0); });
+      file = new File([bytes], 'singsong-room.png', {type: 'image/png'});
+    }
+    drawImage();
+    var items = [img], canSend = app ? window.canShareCard : navigator.canShare && navigator.canShare({files: [file]});
+    if (s.me) { // 자리가 없으면 이름을 받지 못했다
+      var toggle = el('button', '친구 이름 넣기', '', function () {
+        named = !named;
+        drawImage();
+        toggle.textContent = named ? '친구 이름 넣기 ✓' : '친구 이름 넣기';
+        toggle.setAttribute('aria-pressed', String(named));
+      });
+      toggle.setAttribute('aria-pressed', 'false');
+      items.push(toggle);
+    }
+    if (canSend) {
+      items.push(el('button', '공유하기', 'primary', function () {
+        if (app) { toApp({type: 'card', image: img.src}); return; }
+        navigator.share({files: [file]}).catch(function (e) {
+          if (e.name !== 'AbortError') { toast('공유하지 못했어요. 카드를 길게 눌러 저장해 주세요'); }
+        });
+      }));
+    } else if (!app) {
+      items.push(el('button', '이미지 저장', 'primary', function () {
+        var a = el('a');
+        a.href = img.src;
+        a.download = file.name;
+        a.click();
+      }));
+    }
+    if (!app || !canSend) { items.push(el('p', '카드를 길게 눌러 저장할 수도 있어요', 'muted center')); } // 안드로이드 앱 안에서는 길게 눌러도 저장이 안 된다
+    openSheet('오늘 우리 방 카드', items);
+  }
+  $('cardBtn').onclick = $('closedCardBtn').onclick = openCard;
+
   // ---- 끝난 방
 
   function drawClosed() {
@@ -643,6 +732,7 @@ summary { padding: 14px 0; color: #8B93A1; cursor: pointer; }
     dropHistory();
     $('game').hidden = $('light').hidden = $('sheet').hidden = $('offline').hidden = true;
     $('closedTitle').textContent = '오늘 고른 곡 ' + s.songs.length;
+    $('closedCardBtn').hidden = s.songs.length < 3;
     $('closedList').replaceChildren.apply($('closedList'), s.songs.map(function (x) {
       if (!app) { return songRow(x, []); }
       var b = el('button', '담기', '', function () { b.disabled = true; toApp({type: 'keep', songId: x.songId}); });
