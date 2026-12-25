@@ -519,6 +519,7 @@ func ListNotifications(db *sql.DB) gin.HandlerFunc {
 		notifications, err := models.NotificationHistories(
 			qm.Where("member_id = ?", memberId),
 			qm.And("notification_history_id < ?", cursorInt),
+			qm.And("kind is null"), // 광고 알림은 알림함에서 뺀다
 			qm.OrderBy("notification_history_id desc"),
 			qm.Limit(sizeInt),
 		).All(c.Request.Context(), db)

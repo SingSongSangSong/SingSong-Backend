@@ -216,8 +216,13 @@ create table notification_history (
     is_read boolean default false,
     created_at timestamptz default now(),
     updated_at timestamptz default now(),
-    deleted_at timestamptz
+    deleted_at timestamptz,
+    kind varchar(20),
+    sent_on date
 );
+
+create unique index notification_history_push_once
+    on notification_history (member_id, kind, sent_on) where kind is not null;
 
 create trigger notification_history_set_updated_at before update on notification_history
     for each row execute function set_updated_at();
@@ -436,6 +441,7 @@ create table song_info (
     artist_name_chosung varchar(255) default '',
     popularity real not null default 0,
     tagged_at timestamptz,
+    inserted_at timestamptz default now(),
     unique (song_number, song_name, artist_name)
 );
 
