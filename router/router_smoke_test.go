@@ -64,6 +64,7 @@ var smokeReqs = []smokeReq{
 	{method: "GET", path: "/api/v1/songs/1"},
 	// /songs/unknown must reach ListUnknown (200 + array), not GetSongInfo (400 for a non-numeric id)
 	{method: "GET", path: "/api/v1/songs/unknown", want200: true, list: true},
+	{method: "GET", path: "/api/v1/songs/sung", want200: true, list: true},
 	{method: "GET", path: "/api/v1/songs/1/reviews"},
 	{needsRows: true, method: "PUT", path: "/api/v1/songs/1/reviews", body: `{"songReviewOptionId":1}`},
 	{method: "GET", path: "/api/v1/songs/1/related", check: requireEmptySongs},
@@ -78,6 +79,9 @@ var smokeReqs = []smokeReq{
 	{method: "GET", path: "/api/v1/keep", list: true},
 	{needsRows: true, method: "POST", path: "/api/v1/songs/1/unknown"},
 	{needsRows: true, method: "DELETE", path: "/api/v1/songs/1/unknown"},
+	{needsRows: true, method: "PUT", path: "/api/v1/songs/1/my-key", body: `{"key":-2}`},
+	{needsRows: true, method: "POST", path: "/api/v1/songs/sung", body: `{"songIds":[1]}`},
+	{method: "DELETE", path: "/api/v1/songs/sung/1"},
 	{needsRows: true, method: "POST", path: "/api/v1/keep", body: `{"songId":[5,6]}`},
 	{method: "GET", path: "/api/v1/keep/story", list: true},
 	{method: "GET", path: "/api/v1/keep/1", list: true},

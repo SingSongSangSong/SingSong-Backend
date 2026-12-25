@@ -654,3 +654,12 @@ create table if not exists room (
     closes_at timestamptz not null
 );
 create index if not exists room_host on room (host_member_id, created_at);
+
+-- 회원이 곡마다 적어 둔 내 키. 0은 원키, 안 적은 곡은 행이 없다. 본인에게만 보인다.
+create table if not exists member_song_key (
+    member_id bigint not null references member(member_id) on delete cascade,
+    song_info_id bigint not null references song_info(song_info_id),
+    song_key smallint not null check (song_key between -6 and 6),
+    updated_at timestamptz not null default now(),
+    primary key (member_id, song_info_id)
+);
