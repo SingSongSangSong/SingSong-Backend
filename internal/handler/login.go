@@ -377,8 +377,25 @@ var (
 	secondPart = []string{"고양이", "강아지", "토끼", "여우", "곰", "사자", "호랑이", "부엉이", "펭귄", "코끼리"}
 )
 
-func generateRandomNickname() string {
-	first := firstPart[rand.Intn(len(firstPart))]
-	second := secondPart[rand.Intn(len(secondPart))]
-	return first + " " + second
+// 외국어 앱으로 가입한 회원의 이름은 언어와 상관없이 영어다
+var (
+	firstPartEn  = []string{"Cute", "Cool", "Happy", "Dreamy", "Proud", "Sweet", "Chill"}
+	secondPartEn = []string{"Cat", "Puppy", "Rabbit", "Fox", "Bear", "Lion", "Tiger", "Owl", "Penguin", "Elephant"}
+)
+
+func generateRandomNickname(lang string) string {
+	first, second := firstPart, secondPart
+	if lang != "" {
+		first, second = firstPartEn, secondPartEn
+	}
+	return first[rand.Intn(len(first))] + " " + second[rand.Intn(len(second))]
+}
+
+// firstListName is the name of the list a new member starts with.
+func firstListName(nickname string) string {
+	first, second, _ := strings.Cut(nickname, " ")
+	if slices.Contains(firstPartEn, first) && slices.Contains(secondPartEn, second) {
+		return "My playlist"
+	}
+	return nickname + "의 플레이리스트"
 }

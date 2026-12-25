@@ -68,4 +68,41 @@ func TestSignupFirstKeepListPublic(t *testing.T) {
 	LoginV2(rdb, db)(c)
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.False(t, firstListPublic(t, db, "Anonymous+%"), "guests cannot publish")
+
+	first := func(email string) (nickname, list string) {
+		t.Helper()
+		require.Eventually(t, func() bool {
+			return db.QueryRow(`select m.nickname, kl.keep_name from keep_list kl join member m using (member_id) where m.email = $1`, email).Scan(&nickname, &list) == nil
+		}, 3*time.Second, 20*time.Millisecond)
+		return
+	}
+	login("thai@test.com", `,"lang":"th","deviceToken":"phone"`)
+	nickname, list := first("thai@test.com")
+	assert.Regexp(t, `^[A-Z][a-z]+ [A-Z][a-z]+$`, nickname)
+	assert.Equal(t, "My playlist", list)
+	var lang string
+	require.Eventually(t, func() bool {
+		return db.QueryRow(`select lang from member_device_token where device_token = 'phone'`).Scan(&lang) == nil
+	}, 3*time.Second, 20*time.Millisecond)
+	assert.Equal(t, "th", lang)
+
+	for email, extra := range map[string]string{"ko@test.com": `,"lang":"ko"`, "xx@test.com": `,"lang":"xx"`, "none@test.com": ""} {
+		login(email, extra)
+		nickname, list = first(email)
+		assert.Regexp(t, `^[가-힣]+ [가-힣]+$`, nickname, email)
+		assert.Equal(t, nickname+"의 플레이리스트", list, email)
+	}
+}
+
+func TestDefaultKeepListName(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	for nickname, want := range map[string]string{"Happy Rabbit": "My playlist", "Tom Kim": "Tom Kim의 플레이리스트", "귀여운 토끼": "귀여운 토끼의 플레이리스트"} {
+		var member int64
+		require.NoError(t, db.QueryRow(`insert into member (email, provider, nickname) values ($1, 'kakao', $1) returning member_id`, nickname).Scan(&member))
+		id, err := defaultKeepList(t.Context(), db, member)
+		require.NoError(t, err)
+		var got string
+		require.NoError(t, db.QueryRow(`select keep_name from keep_list where keep_list_id = $1`, id).Scan(&got))
+		assert.Equal(t, want, got)
+	}
 }

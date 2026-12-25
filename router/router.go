@@ -172,6 +172,7 @@ func SetupRouter(db *sql.DB, rdb *redis.Client, firebaseApp *firebase.App) *gin.
 		member.GET("", middleware.AuthMiddleware(db), handler.GetMemberInfo(db))
 		member.POST("/withdraw", middleware.AuthMiddleware(db), handler.Withdraw(db, rdb))
 		member.POST("/logout", middleware.AuthMiddleware(db), handler.Logout(db, rdb))
+		member.PUT("/lang", middleware.AuthMiddleware(db), handler.PutMemberLang(db))
 		member.PATCH("/nickname", middleware.AuthMiddleware(db), handler.UpdateNickname(db))
 		member.GET("/preference", middleware.AuthMiddleware(db), handler.GetMemberPreference(db))
 		member.PUT("/preference", middleware.AuthMiddleware(db), handler.PutMemberPreference(db))

@@ -85,6 +85,14 @@ func singLang(c *gin.Context) string {
 	return "en"
 }
 
+// appLang is the language an app sent: one of singLangs, or empty for Korean and for old apps that send none.
+func appLang(lang string) string {
+	if slices.Contains(singLangs, lang) {
+		return lang
+	}
+	return ""
+}
+
 type singLink struct {
 	Name, URL, Code string
 	On              bool

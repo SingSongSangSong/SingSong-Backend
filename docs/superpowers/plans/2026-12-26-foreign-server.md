@@ -30,7 +30,7 @@
 
 **Files:** Create `docs/sql/2026-12-26-app-language.sql`; Modify `schema.sql`, `internal/handler/{singWeb,deviceToken,login,loginV2,keepList}.go`, `router/router.go`; Test `internal/handler/{deviceToken,loginV2,keepList}_test.go`
 
-**Interfaces — Produces:** `appLang(s string) string`(네 언어면 그대로, 아니면 `""`), `ActivateDeviceToken(db, deviceToken string, memberId int64, lang string)`, `firstListName(nickname string) string`, `PUT /api/v1/member/lang {deviceToken, lang}`, 칸 `member_device_token.lang varchar(5)`, `weekly_playlist.title_en varchar(60)`, `weekly_playlist.description_en varchar(255)`
+**Interfaces — Produces:** `appLang(s string) string`(네 언어면 그대로, 아니면 `""`), `ActivateDeviceToken(db, deviceToken string, memberId int64, lang string)`, `firstListName(nickname string) string`, `PUT /api/v1/member/lang {deviceToken, lang}`, 칸 `member_device_token.lang varchar(5)`, `weekly_playlist.title_en varchar(20)`(보관함 이름 상한과 같게), `weekly_playlist.description_en varchar(255)`
 
 - [ ] 실패하는 테스트: `lang:"th"`로 가입하면 이름이 영어 두 낱말이고 첫 보관함이 `My playlist`, 토큰 언어가 `th`; 언어 없이 가입하면 지금과 같은 한국어; `lang:"xx"`는 한국어; 옛 앱으로 재로그인하면 토큰 언어가 비워짐; `PUT lang`은 내 토큰만 바꾸고 `ko`는 비우고 `xx`는 400
 - [ ] 구현 → 통과 → 커밋

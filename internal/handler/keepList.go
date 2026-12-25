@@ -395,7 +395,11 @@ func defaultKeepList(ctx context.Context, db *sql.DB, memberID int64) (int64, er
 	if !errors.Is(err, sql.ErrNoRows) {
 		return id, err
 	}
-	err = db.QueryRowContext(ctx, `insert into keep_list (member_id, keep_name) select member_id, coalesce(nickname,'') || '의 플레이리스트' from member where member_id = $1 returning keep_list_id`, memberID).Scan(&id)
+	var nickname string
+	if err := db.QueryRowContext(ctx, `select coalesce(nickname,'') from member where member_id = $1`, memberID).Scan(&nickname); err != nil {
+		return 0, err
+	}
+	err = db.QueryRowContext(ctx, `insert into keep_list (member_id, keep_name) values ($1, $2) returning keep_list_id`, memberID, firstListName(nickname)).Scan(&id)
 	return id, err
 }
 
