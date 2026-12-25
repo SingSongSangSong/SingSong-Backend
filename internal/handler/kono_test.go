@@ -312,3 +312,39 @@ func TestKonoRateClosedOr404(t *testing.T) {
 		assert.Equal(t, http.StatusNotFound, konoRate(t, db, m, id, `{"mic":2}`), id)
 	}
 }
+
+func konoMine(t *testing.T, db *sql.DB, member int64, id string) (int, bool) {
+	t.Helper()
+	c, rec := pkg.NewTestGinContext("GET", "/konos/"+id+"/rating", "")
+	c.Params = gin.Params{{Key: "konoId", Value: id}}
+	c.Set("memberId", member)
+	KonoMyRating(db)(c)
+	var out struct{ Data struct{ Rated bool } }
+	if rec.Code == http.StatusOK {
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
+	}
+	return rec.Code, out.Data.Rated
+}
+
+// 홈 평가 카드는 내가 한 번이라도 평가한 코노면 다시 묻지 않는다. 180일 지난 평가도 센다.
+func TestKonoMyRating(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	me, other := addProviderMember(t, db, "kakao"), addProviderMember(t, db, "kakao")
+	mine := addKono(t, db, "mine", 37.5, 127.5, true, false)
+	old := addKono(t, db, "old", 37.5, 127.5, true, false)
+	others := addKono(t, db, "others", 37.5, 127.5, true, false)
+	rate(t, db, me, mine, map[string]any{"mic": 3}, "1 day")
+	rate(t, db, me, old, map[string]any{"mic": 3}, "400 days")
+	rate(t, db, other, others, map[string]any{"mic": 3}, "1 day")
+
+	for _, tc := range []struct {
+		kono int64
+		want bool
+	}{{mine, true}, {old, true}, {others, false}} {
+		code, rated := konoMine(t, db, me, strconv.FormatInt(tc.kono, 10))
+		require.Equal(t, http.StatusOK, code)
+		assert.Equal(t, tc.want, rated, "kono %d", tc.kono)
+	}
+	code, _ := konoMine(t, db, me, "abc")
+	assert.Equal(t, http.StatusBadRequest, code)
+}

@@ -145,6 +145,7 @@ func SetupRouter(db *sql.DB, rdb *redis.Client, firebaseApp *firebase.App) *gin.
 	{
 		konos.GET("", handler.KonoList(db))
 		konos.GET("/:konoId", handler.KonoDetail(db, rdb, handler.KakaoPlaceLookup("https://dapi.kakao.com", conf.AuthConfigInstance.KAKAO_LOCAL_API_KEY)))
+		konos.GET("/:konoId/rating", middleware.AuthMiddleware(db), handler.KonoMyRating(db))
 		konos.PUT("/:konoId/rating", middleware.AuthMiddleware(db), handler.KonoRate(db))
 	}
 
