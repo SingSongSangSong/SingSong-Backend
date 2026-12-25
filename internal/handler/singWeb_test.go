@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -85,7 +86,12 @@ func TestSingPages(t *testing.T) {
 	assert.Equal(t, 200, rec.Code)
 	assert.Empty(t, rec.Result().Cookies())
 	assert.Contains(t, page, `<html lang="th">`)
-	assert.Contains(t, page, `<link rel="canonical" href="https://example.com/api/sing/a/seventeen">`)
+	assert.Contains(t, page, `<link rel="canonical" href="https://example.com/api/sing/a/seventeen?lang=th">`, "언어마다 따로 검색에 나온다")
+	assert.Contains(t, page, `<link rel="alternate" hreflang="vi" href="https://example.com/api/sing/a/seventeen?lang=vi">`)
+	assert.Contains(t, page, `<link rel="alternate" hreflang="x-default" href="https://example.com/api/sing/a/seventeen">`)
+	korean := e.call("GET", "/api/sing/a/"+url.PathEscape("세븐틴"), "", "")
+	assert.Equal(t, 200, korean.Code, "한글 이름으로 와도 같은 가수")
+	assert.Contains(t, korean.Body.String(), `<link rel="canonical" href="https://example.com/api/sing/a/seventeen">`)
 	for _, want := range []string{"Very Nice", "아주 NICE (aju NICE)", "1000", "ulgo sipji ana", "울고 싶지 않아", "SEVENTEEN"} {
 		assert.Contains(t, page, want)
 	}
@@ -104,6 +110,9 @@ func TestSingSetlist(t *testing.T) {
 	page := e.call("GET", fmt.Sprintf("/api/sing/s/%d-%d", e.ids[1], e.ids[0]), "", "").Body.String()
 	assert.Contains(t, page, "MY SEVENTEEN SETLIST")
 	assert.Contains(t, page, `<meta property="og:description" content="ulgo sipji ana, Very Nice">`)
+	assert.Contains(t, page, fmt.Sprintf(`<meta property="og:url" content="https://example.com/api/sing/s/%d-%d">`, e.ids[1], e.ids[0]), "링크 미리보기가 canonical을 따라 가수 페이지로 가지 않게")
+	assert.Contains(t, page, `<link rel="canonical" href="https://example.com/api/sing/a/seventeen">`)
+	assert.NotContains(t, page, "hreflang")
 	assert.Less(t, strings.Index(page, "ulgo sipji ana</b>"), strings.Index(page, "Very Nice</b>"), "고른 순서")
 	assert.Contains(t, page, `/api/sing/a/seventeen`)
 	assert.NotContains(t, page, "· SEVENTEEN", "한 가수면 줄마다 가수 이름을 되풀이하지 않는다")

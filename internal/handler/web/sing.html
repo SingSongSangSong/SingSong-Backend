@@ -10,8 +10,12 @@
 <meta property="og:description" content="{{if .About}}{{.About}}{{else}}{{.T.lead}}{{end}}">
 <meta property="og:image" content="{{.Origin}}/api/sing/card.png">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="canonical" href="{{.Origin}}{{if .Back}}{{.Back}}{{else}}{{.Path}}{{end}}">
-<style>
+<meta property="og:url" content="{{.Origin}}{{.Path}}">
+{{if eq .Page "list"}}<link rel="canonical" href="{{.Origin}}{{.Back}}">
+{{else}}<link rel="canonical" href="{{.Origin}}{{.Path}}{{.Q}}">
+<link rel="alternate" hreflang="x-default" href="{{.Origin}}{{.Path}}">
+{{range .Langs}}<link rel="alternate" hreflang="{{.Code}}" href="{{$.Origin}}{{.URL}}">
+{{end}}{{end}}<style>
 :root { color-scheme: dark; }
 * { box-sizing: border-box; margin: 0; }
 [hidden] { display: none !important; }

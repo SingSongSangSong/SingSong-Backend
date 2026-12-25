@@ -86,8 +86,8 @@ func singLang(c *gin.Context) string {
 }
 
 type singLink struct {
-	Name, URL string
-	On        bool
+	Name, URL, Code string
+	On              bool
 }
 
 type sing struct {
@@ -121,7 +121,7 @@ func (s *sing) write(c *gin.Context, status int, page, path string, data gin.H) 
 	}
 	langs := []singLink{}
 	for i, name := range []string{"English", "Tiếng Việt", "ไทย", "Bahasa Indonesia"} {
-		langs = append(langs, singLink{name, path + "?lang=" + singLangs[i], singLangs[i] == lang})
+		langs = append(langs, singLink{name, path + "?lang=" + singLangs[i], singLangs[i], singLangs[i] == lang})
 	}
 	all := gin.H{"Page": page, "Lang": lang, "Q": q, "T": singText[lang], "Langs": langs, "Origin": "https://" + c.Request.Host, "Path": path, "Songs": []singSong{}}
 	for k, v := range data {
@@ -170,7 +170,7 @@ func (s *sing) home(c *gin.Context) {
 		if lang := singLang(c); c.Query("lang") == lang {
 			link += "&lang=" + lang
 		}
-		tabs = append(tabs, singLink{name, link, singTabs[i] == tab})
+		tabs = append(tabs, singLink{Name: name, URL: link, On: singTabs[i] == tab})
 	}
 	s.write(c, http.StatusOK, "home", "/api/sing", gin.H{"Title": singText[singLang(c)]["homeTitle"], "Songs": songs, "Artists": top, "Tabs": tabs})
 }
@@ -183,6 +183,9 @@ func (s *sing) artist(c *gin.Context) {
 		return
 	}
 	a := artists.bySlug[singSlug(c.Param("artist"))]
+	if a == nil {
+		a, _ = artists.find(c.Param("artist")) // 한글 이름
+	}
 	if a == nil {
 		s.write(c, http.StatusNotFound, "none", "/api/sing", gin.H{"Title": text["noArtist"]})
 		return

@@ -96,11 +96,17 @@ func uniqueWebSongs(songs []webSong) []webSong {
 }
 
 func findWebSongs(ctx context.Context, db *sql.DB, q string) ([]webSong, error) {
-	byName, err := searchSongsByName(ctx, db, q, webSongsMax, 0)
+	songs, err := webSongRows(ctx, db, q, webSongsMax)
+	return uniqueWebSongs(songs), err
+}
+
+// webSongRows finds up to limit songs by title and limit by artist, the best titles first.
+func webSongRows(ctx context.Context, db *sql.DB, q string, limit int) ([]webSong, error) {
+	byName, err := searchSongsByName(ctx, db, q, limit, 0)
 	if err != nil {
 		return nil, err
 	}
-	byArtist, err := searchSongsByArtist(ctx, db, q, webSongsMax, 0)
+	byArtist, err := searchSongsByArtist(ctx, db, q, limit, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -113,7 +119,7 @@ func findWebSongs(ctx context.Context, db *sql.DB, q string) ([]webSong, error) 
 			}
 		}
 	}
-	return uniqueWebSongs(songs), nil
+	return songs, nil
 }
 
 // popularWebSongs is this hour's chart, or the most-liked songs when the chart is missing or Redis is down.

@@ -2,7 +2,9 @@ package handler
 
 import (
 	"SingSong-Server/internal/pkg"
+	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -40,8 +42,8 @@ func TestSingArtistsAndSongs(t *testing.T) {
 	}
 	spring := add(1, "봄날", "방탄소년단", 900, "BTS")
 	add(2, "Dynamite", "방탄소년단", 800, "BTS")
-	add(12, "Butter(Holiday Remix)", "방탄소년단", 550, "BTS")
-	add(3, "Butter", "방탄소년단", 550, "BTS") // 리믹스와 좋아요가 같다: 원곡 번호를 보인다
+	remix := add(12, "Butter(Holiday Remix)", "방탄소년단", 551, "BTS")
+	butter := add(3, "Butter", "방탄소년단(Feat.Megan Thee Stallion)", 550, "BTS") // 리믹스의 좋아요가 더 많아도 원곡 번호를 보인다
 	idle := add(13, "TOMBOY", "(여자)아이들", 400, "i-dle")
 	add(14, "Wife", "(여자) 아이들(Feat.X)", 300, "")
 	add(4, "MR 곡", "방탄소년단", 9999, "")
@@ -82,7 +84,10 @@ func TestSingArtistsAndSongs(t *testing.T) {
 	assert.Equal(t, []int{1, 2, 8, 3, 9, 13, 14, 7, 11}, numbers(popularSing(ctx, db, artists, "KOR")), "나라가 빈 곡은 한글이 있거나 라틴 이름이어도 가요로 본다")
 	assert.Equal(t, []int{10}, numbers(popularSing(ctx, db, artists, "ENG")))
 	assert.Equal(t, []int{9, 1}, numbers(pickSing(ctx, db, artists, []int64{collab, gone, spring, 999})), "순서대로, 없는 곡은 뺀다")
+	assert.Equal(t, []int{12, 3}, numbers(pickSing(ctx, db, artists, []int64{remix, butter})), "직접 고른 두 판은 합치지 않는다")
 	assert.Equal(t, []int{1}, numbers(findSing(ctx, db, artists, "봄날")))
+	assert.Equal(t, []int{1, 2, 8, 3, 7, 9}, numbers(findSing(ctx, db, artists, "bts")), "찾기도 원곡 번호를 보인다")
+	assert.Empty(t, numbers(findSing(ctx, db, artists, "MR 곡")), "반주는 찾기에 나오지 않는다")
 
 	songs, err := pickSing(ctx, db, artists, []int64{spring, collab, pop})
 	require.NoError(t, err)
@@ -93,4 +98,28 @@ func TestSingArtistsAndSongs(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, idle, songs[0].ID)
 	assert.Equal(t, "i-dle", songs[1].Artist, "영어 이름이 빈 곡도 가수의 영어 이름으로")
+}
+
+func TestCachedSingArtists(t *testing.T) {
+	db, at := pkg.NewTestPG(t), time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC)
+	artists := cachedSingArtists(db, func() time.Time { return at })
+	names := func() int {
+		gone, cancel := context.WithCancel(t.Context())
+		cancel() // 먼저 나간 손님 때문에 다음 손님까지 못 보면 안 된다
+		a, err := artists(gone)
+		require.NoError(t, err)
+		return len(a.list)
+	}
+	addNamedSong(t, db, "a", "Coldplay", 1, 1)
+	assert.Equal(t, 1, names())
+	addNamedSong(t, db, "b", "Queen", 2, 1)
+	assert.Equal(t, 1, names())
+	at = at.Add(singArtistsTTL)
+	assert.Equal(t, 1, names(), "새로 읽는 동안에는 기다리지 않고 옛 목록을 본다")
+	require.Eventually(t, func() bool { return names() == 2 }, 5*time.Second, 10*time.Millisecond)
+	_, err := db.Exec(`alter table song_info rename to broken`)
+	require.NoError(t, err)
+	at = at.Add(singArtistsTTL)
+	assert.Equal(t, 2, names())
+	assert.Equal(t, 2, names())
 }

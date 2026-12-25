@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"log"
 	"regexp"
 	"slices"
 	"strings"
@@ -116,25 +117,38 @@ func loadSingArtists(ctx context.Context, db *sql.DB) (*singArtists, error) {
 	return out, rows.Err()
 }
 
-// cachedSingArtists reloads once an hour; while a reload fails, the old list keeps working.
+// cachedSingArtists reloads once an hour in the background; meanwhile, and when that fails, the old list keeps working.
 func cachedSingArtists(db *sql.DB, now func() time.Time) func(context.Context) (*singArtists, error) {
 	var mu sync.Mutex
 	var have *singArtists
-	var at time.Time
+	var next time.Time
+	load := func(ctx context.Context) (*singArtists, error) {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second) // 먼저 온 손님이 나가도 끝까지 읽는다
+		defer cancel()
+		return loadSingArtists(ctx, db)
+	}
 	return func(ctx context.Context) (*singArtists, error) {
 		mu.Lock()
 		defer mu.Unlock()
-		if have != nil && now().Sub(at) < singArtistsTTL {
-			return have, nil
-		}
-		fresh, err := loadSingArtists(ctx, db)
-		if err != nil {
-			if have != nil {
-				return have, nil
+		if have == nil {
+			fresh, err := load(ctx)
+			if err != nil {
+				return nil, err
 			}
-			return nil, err
+			have, next = fresh, now().Add(singArtistsTTL)
+		} else if !now().Before(next) {
+			next = now().Add(time.Minute) // 못 읽으면 1분 뒤에 다시
+			go func() {
+				fresh, err := load(ctx)
+				if err != nil {
+					log.Printf("sing artists: %v", err)
+					return
+				}
+				mu.Lock()
+				defer mu.Unlock()
+				have, next = fresh, now().Add(singArtistsTTL)
+			}()
 		}
-		have, at = fresh, now()
 		return have, nil
 	}
 }
@@ -152,7 +166,8 @@ func (a *singArtists) find(artistName string) (found *singArtist, alone bool) {
 	return nil, false
 }
 
-// singQuery reads songs in the order of rest. The same title by the same artist (remixes, other numbers) is listed once.
+// singQuery reads songs in the order of rest. The versions of one song (remixes) become one line with the number of the original,
+// the one with the shortest name. With limit 0 every song is kept as it is.
 func singQuery(ctx context.Context, db *sql.DB, artists *singArtists, limit int, rest string, args ...any) ([]singSong, error) {
 	rows, err := db.QueryContext(ctx, `select s.song_info_id, s.song_number, s.song_name, s.artist_name,
 			coalesce(f.name_en, ''), coalesce(f.name_roman, ''), coalesce(f.artist_en, '')
@@ -161,17 +176,13 @@ func singQuery(ctx context.Context, db *sql.DB, artists *singArtists, limit int,
 		return nil, err
 	}
 	defer rows.Close()
-	seen, songs := map[string]bool{}, []singSong{}
-	for rows.Next() && len(songs) < limit {
+	type line struct{ at, name, artist int } // 자리와 이름 길이
+	seen, songs := map[string]line{}, []singSong{}
+	for rows.Next() {
 		var s singSong
 		var name, artist, en, roman string
 		if err := rows.Scan(&s.ID, &s.Number, &name, &artist, &en, &roman, &s.Artist); err != nil {
 			return nil, err
-		}
-		if key := airec.DedupeKey(name, artist); seen[key] {
-			continue
-		} else {
-			seen[key] = true
 		}
 		s.Title, s.Sub = singTitle(name, en, roman)
 		found, alone := artists.find(artist)
@@ -183,7 +194,18 @@ func singQuery(ctx context.Context, db *sql.DB, artists *singArtists, limit int,
 		} else if s.Artist == "" {
 			s.Artist = artist
 		}
-		songs = append(songs, s)
+		key, now := airec.DedupeKey(name, artist), line{len(songs), len(name), len(artist)}
+		have, again := seen[key]
+		switch {
+		case limit > 0 && again:
+			if now.name < have.name || now.name == have.name && now.artist < have.artist {
+				now.at = have.at
+				songs[have.at], seen[key] = s, now
+			}
+		case limit == 0 || len(songs) < limit:
+			seen[key] = now
+			songs = append(songs, s)
+		}
 	}
 	return songs, rows.Err()
 }
@@ -192,21 +214,23 @@ const singOriginals = `not coalesce(s.is_mr, false) and not coalesce(s.is_live, 
 
 func popularSing(ctx context.Context, db *sql.DB, artists *singArtists, country string) ([]singSong, error) {
 	return singQuery(ctx, db, artists, singPopularMax, singOriginals+`coalesce(s.country, 'KOR') = $1
-		order by s.melon_likes desc nulls last, length(s.song_name), s.song_info_id limit $2`, country, singPopularMax*3)
+		order by s.melon_likes desc nulls last, s.song_info_id limit $2`, country, singPopularMax*10)
 }
 
 func artistSing(ctx context.Context, db *sql.DB, artists *singArtists, a *singArtist) ([]singSong, error) {
 	return singQuery(ctx, db, artists, singArtistMax, singOriginals+`string_to_array(lower(replace(`+singArtistSQL+`, ' ', '')), ',') && $1::text[]
-		order by s.melon_likes desc nulls last, length(s.song_name), s.song_info_id`, a.Keys)
+		order by s.melon_likes desc nulls last, s.song_info_id`, a.Keys)
 }
+
+const singInOrder = singOriginals + `s.song_info_id = any($1::bigint[]) order by array_position($1::bigint[], s.song_info_id)`
 
 // pickSing returns the songs in the order of ids, leaving out the ones that are gone.
 func pickSing(ctx context.Context, db *sql.DB, artists *singArtists, ids []int64) ([]singSong, error) {
-	return singQuery(ctx, db, artists, len(ids), `s.song_info_id = any($1::bigint[]) order by array_position($1::bigint[], s.song_info_id)`, ids)
+	return singQuery(ctx, db, artists, 0, singInOrder, ids)
 }
 
 func findSing(ctx context.Context, db *sql.DB, artists *singArtists, q string) ([]singSong, error) {
-	found, err := findWebSongs(ctx, db, q)
+	found, err := webSongRows(ctx, db, q, webSongsMax*5) // 리믹스 뒤에 있는 원곡까지 읽는다
 	if err != nil {
 		return nil, err
 	}
@@ -214,5 +238,5 @@ func findSing(ctx context.Context, db *sql.DB, artists *singArtists, q string) (
 	for _, s := range found {
 		ids = append(ids, s.SongID)
 	}
-	return pickSing(ctx, db, artists, ids)
+	return singQuery(ctx, db, artists, webSongsMax, singInOrder, ids)
 }
