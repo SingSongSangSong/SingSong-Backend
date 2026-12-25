@@ -20,7 +20,7 @@ type MarketingConsentResponse struct {
 
 // PutMarketingConsent godoc
 // @Summary      광고성 정보 수신 동의를 저장한다
-// @Description  동의 여부를 저장한다. agreedAt은 마지막으로 동의한 시각이고 철회해도 남는다. 동의한 적이 없으면 null
+// @Description  동의 여부를 저장한다. agreedAt은 동의한 시각(동의한 채로 다시 보내면 그대로)이고 철회해도 남는다. 동의한 적이 없으면 null
 // @Tags         Member
 // @Accept       json
 // @Produce      json
@@ -48,7 +48,7 @@ func PutMarketingConsent(db *sql.DB) gin.HandlerFunc {
 			values ($1, $2::boolean, case when $2::boolean then now() end)
 			on conflict (member_id) do update set
 				agreed = excluded.agreed,
-				agreed_at = case when excluded.agreed then now() else member_marketing_consent.agreed_at end,
+				agreed_at = case when excluded.agreed and not member_marketing_consent.agreed then now() else member_marketing_consent.agreed_at end,
 				updated_at = now()
 			returning agreed_at`, memberId, *request.Agreed).Scan(&response.AgreedAt)
 		if err != nil {

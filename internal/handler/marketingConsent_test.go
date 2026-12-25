@@ -54,6 +54,24 @@ func TestPutMarketingConsent(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, code)
 }
 
+// agreed_at은 동의한 시각이다. 동의한 채로 다시 보내면 그대로고, 철회 후 다시 동의하면 새로 찍힌다.
+func TestPutMarketingConsentKeepsAgreedAt(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	me := addProviderMember(t, db, "kakao")
+	put := func(body string) time.Time {
+		code, _ := putConsent(t, db, me, body)
+		require.Equal(t, http.StatusOK, code)
+		_, at := consentRow(t, db, me)
+		require.True(t, at.Valid)
+		return at.Time
+	}
+
+	first := put(`{"agreed":true}`)
+	assert.Equal(t, first, put(`{"agreed":true}`))
+	put(`{"agreed":false}`)
+	assert.True(t, put(`{"agreed":true}`).After(first))
+}
+
 func TestWithdrawDeletesMarketingConsent(t *testing.T) {
 	db, rdb := pkg.NewTestPG(t), pkg.NewTestRedis(t)
 	gone, stays := addProviderMember(t, db, "kakao"), addProviderMember(t, db, "kakao")

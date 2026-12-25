@@ -664,7 +664,7 @@ create table if not exists member_song_key (
     primary key (member_id, song_info_id)
 );
 
--- 광고성 정보(홍보 푸시) 수신 동의. agreed_at은 마지막으로 true가 된 시각. 탈퇴하면 지운다.
+-- 광고성 정보(홍보 푸시) 수신 동의. agreed_at은 마지막으로 false에서 true가 된(처음 동의 포함) 시각. 탈퇴하면 지운다.
 create table if not exists member_marketing_consent (
     member_id bigint primary key references member(member_id) on delete cascade,
     agreed boolean not null,
