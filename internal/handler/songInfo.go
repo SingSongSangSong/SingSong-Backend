@@ -45,6 +45,7 @@ type songInfoResponse struct {
 	TJVideoID         string   `json:"tjVideoId"`
 	IsSungToday       bool     `json:"isSungToday"`
 	IsUnknown         bool     `json:"isUnknown"`
+	MyKey             *int     `json:"myKey"` // 0 = 원키, null = 안 적음
 }
 
 // GetSongInfo godoc
@@ -133,6 +134,11 @@ func GetSongInfo(db *sql.DB) gin.HandlerFunc {
 			isUnknown = isUnknown || id == one.SongInfoID
 		}
 
+		key, err := myKey(c.Request.Context(), db, c.GetInt64("memberId"), one.SongInfoID)
+		if err != nil { // same as sung: report, don't fail
+			pkg.SendToSentryWithStack(c, err)
+		}
+
 		response := songInfoResponse{
 			SongNumber:        one.SongNumber,
 			SongName:          one.SongName,
@@ -154,6 +160,7 @@ func GetSongInfo(db *sql.DB) gin.HandlerFunc {
 			TJVideoID:         TJVideoID(one.TJYoutubeLink.String),
 			IsSungToday:       isSungToday,
 			IsUnknown:         isUnknown,
+			MyKey:             key,
 		}
 
 		// 비동기적으로 member_action 저장
