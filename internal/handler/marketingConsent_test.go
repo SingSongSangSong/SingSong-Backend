@@ -86,3 +86,26 @@ func TestWithdrawDeletesMarketingConsent(t *testing.T) {
 	assert.Equal(t, 0, countRows(t, db, "member_marketing_consent where member_id = $1", gone))
 	assert.Equal(t, 1, countRows(t, db, "member_marketing_consent where member_id = $1", stays))
 }
+
+// GET은 서버에 저장된 동의를 돌려준다(다시 로그인했거나 다른 폰에서 스위치를 맞추려고). 행이 없으면 false.
+func TestGetMarketingConsent(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	get := func(member int64) map[string]any {
+		code, data := callKeep(t, GetMarketingConsent(db), member, "GET", "/v1/member/marketing-consent", "")
+		require.Equal(t, http.StatusOK, code)
+		return data
+	}
+
+	none := addProviderMember(t, db, "kakao")
+	assert.Equal(t, map[string]any{"agreed": false, "agreedAt": nil}, get(none))
+
+	yes := addProviderMember(t, db, "kakao")
+	addConsent(t, db, yes, true)
+	data := get(yes)
+	assert.Equal(t, true, data["agreed"])
+	assert.NotNil(t, data["agreedAt"])
+
+	no := addProviderMember(t, db, "kakao")
+	addConsent(t, db, no, false)
+	assert.Equal(t, false, get(no)["agreed"])
+}

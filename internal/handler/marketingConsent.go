@@ -3,6 +3,7 @@ package handler
 import (
 	"SingSong-Server/internal/pkg"
 	"database/sql"
+	"errors"
 	"net/http"
 	"time"
 
@@ -52,6 +53,36 @@ func PutMarketingConsent(db *sql.DB) gin.HandlerFunc {
 				updated_at = now()
 			returning agreed_at`, memberId, *request.Agreed).Scan(&response.AgreedAt)
 		if err != nil {
+			pkg.SendToSentryWithStack(c, err)
+			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
+			return
+		}
+
+		pkg.BaseResponse(c, http.StatusOK, "success", response)
+	}
+}
+
+// GetMarketingConsent godoc
+// @Summary      광고성 정보 수신 동의를 가져온다
+// @Description  서버에 저장된 동의 여부. 저장한 적이 없으면 agreed=false, agreedAt=null. agreedAt은 PUT과 같다
+// @Tags         Member
+// @Produce      json
+// @Success      200 {object} pkg.BaseResponseStruct{data=MarketingConsentResponse} "성공"
+// @Router       /v1/member/marketing-consent [get]
+// @Security BearerAuth
+func GetMarketingConsent(db *sql.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		memberId, exists := c.Get("memberId")
+		if !exists {
+			pkg.BaseResponse(c, http.StatusBadRequest, "error - memberId not found", nil)
+			return
+		}
+
+		response := MarketingConsentResponse{}
+		err := db.QueryRowContext(c.Request.Context(),
+			`select agreed, agreed_at from member_marketing_consent where member_id = $1`, memberId).
+			Scan(&response.Agreed, &response.AgreedAt)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
 			return

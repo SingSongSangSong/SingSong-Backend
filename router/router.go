@@ -173,6 +173,7 @@ func SetupRouter(db *sql.DB, rdb *redis.Client, firebaseApp *firebase.App) *gin.
 		member.PATCH("/nickname", middleware.AuthMiddleware(db), handler.UpdateNickname(db))
 		member.GET("/preference", middleware.AuthMiddleware(db), handler.GetMemberPreference(db))
 		member.PUT("/preference", middleware.AuthMiddleware(db), handler.PutMemberPreference(db))
+		member.GET("/marketing-consent", middleware.AuthMiddleware(db), handler.GetMarketingConsent(db))
 		member.PUT("/marketing-consent", middleware.AuthMiddleware(db), handler.PutMarketingConsent(db))
 	}
 
