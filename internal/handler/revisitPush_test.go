@@ -255,6 +255,49 @@ func TestRunNewSongPushIgnoresOldAndBackfill(t *testing.T) {
 	assert.Equal(t, "'REBEL HEART' TJ 12345번 · 수신거부: 설정 > 노래 알림", calls[0].body)
 }
 
+// TJ에 먼저 올라온 발매 전 곡(created_at이 미래)은 아직 신곡으로 알리지 않는다.
+func TestRunNewSongPushSkipsUnreleased(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	now := pushNoon
+	m, _ := addPushMember(t, db)
+	addKeep(t, db, m, addSong(t, db, "I AM", "아이브", 1, nil, now.AddDate(-1, 0, 0), false))
+	addSong(t, db, "발매 전", "아이브", 2, now.Add(-time.Hour), now.AddDate(0, 0, 3), false)
+
+	var calls []sentPush
+	st, err := RunNewSongPush(context.Background(), db, fakeSend(&calls, 0, nil), now, false)
+	require.NoError(t, err)
+	assert.Empty(t, calls)
+	assert.Equal(t, 1, st.Skipped["no_song"])
+}
+
+// 일요일에 받은 곡은 주가 바뀐 월요일에도(아직 36시간 안) 다시 보내지 않는다.
+func TestRunNewSongPushNoRepeatAcrossWeek(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	sunday := time.Date(2026, 12, 27, 12, 30, 0, 0, konoKST)
+	monday := sunday.AddDate(0, 0, 1)
+	m, _ := addPushMember(t, db)
+	addKeep(t, db, m, addSong(t, db, "I AM", "아이브", 1, nil, sunday.AddDate(-1, 0, 0), false))
+	addSong(t, db, "REBEL HEART", "아이브", 12345, time.Date(2026, 12, 27, 6, 10, 0, 0, konoKST), sunday.AddDate(0, 0, -1), false)
+
+	var calls []sentPush
+	_, err := RunNewSongPush(context.Background(), db, fakeSend(&calls, 0, nil), sunday, false)
+	require.NoError(t, err)
+	require.Len(t, calls, 1)
+
+	st, err := RunNewSongPush(context.Background(), db, fakeSend(&calls, 0, nil), monday, false)
+	require.NoError(t, err)
+	assert.Len(t, calls, 1)
+	assert.Equal(t, 1, st.Skipped["no_song"])
+
+	// 월요일에 새로 들어온 다른 곡만 보낸다.
+	other := addSong(t, db, "ATTITUDE", "아이브", 12346, monday.Add(-time.Hour), monday.AddDate(0, 0, -1), false)
+	_, err = RunNewSongPush(context.Background(), db, fakeSend(&calls, 0, nil), monday, false)
+	require.NoError(t, err)
+	require.Len(t, calls, 2)
+	assert.Equal(t, strconv.FormatInt(other, 10), calls[1].data["screenId"])
+	assert.Equal(t, "(광고) 아이브 신곡, 이제 TJ에서 불러요", calls[1].title)
+}
+
 // newSongFan: 아이브를 담은 동의 회원 + 아이브 새 곡 하나.
 func newSongFan(t *testing.T, db *sql.DB, now time.Time) int64 {
 	t.Helper()
@@ -287,6 +330,8 @@ func TestRunNewSongPushTwiceSameDay(t *testing.T) {
 	var calls []sentPush
 	_, err := RunNewSongPush(context.Background(), db, fakeSend(&calls, 0, nil), now, false)
 	require.NoError(t, err)
+	// 같은 날 들어온 다른 곡도 하루 1번에 막힌다(받은 곡은 아예 다시 안 고른다).
+	addSong(t, db, "ATTITUDE", "아이브", 12346, now.Add(-time.Minute), now.AddDate(0, 0, -1), false)
 	st, err := RunNewSongPush(context.Background(), db, fakeSend(&calls, 0, nil), now, false)
 	require.NoError(t, err)
 	assert.Len(t, calls, 1)
@@ -363,10 +408,11 @@ func TestRunNewSongPushSendFails(t *testing.T) {
 		assert.Equal(t, 0, st.Sent)
 		assert.Equal(t, 1, pushRows(t, db))
 
+		// 보내다 실패한 곡도 받은 곡으로 쳐 다시 보내지 않는다(claim이 먼저).
 		st, err = RunNewSongPush(context.Background(), db, fakeSend(&calls, 0, nil), now, false)
 		require.NoError(t, err)
 		assert.Len(t, calls, 1)
-		assert.Equal(t, 1, st.Skipped["already_today"])
+		assert.Equal(t, 1, st.Skipped["no_song"])
 	})
 	t.Run("send error keeps going", func(t *testing.T) {
 		db := pkg.NewTestPG(t)

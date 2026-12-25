@@ -143,7 +143,7 @@ type newSong struct {
 	Number int
 }
 
-// newSongsByMember: 회원별 좋아하는 가수의 새 곡(최신 발매순). 좋아하는 가수 = 담은 곡 가수 ∪ 2번 이상 누른 곡 가수.
+// newSongsByMember: 회원별 좋아하는 가수의 새 곡(최신 발매순, 발매 전·이미 받은 곡 제외). 좋아하는 가수 = 담은 곡 가수 ∪ 2번 이상 누른 곡 가수.
 func newSongsByMember(ctx context.Context, db *sql.DB, now time.Time) (map[int64][]newSong, error) {
 	// shortcut: artist_name을 그대로 비교해 표기가 다른 같은 가수는 놓친다, 놓치는 게 보이면 별칭 표를 둔다.
 	rows, err := db.QueryContext(ctx, `
@@ -151,7 +151,7 @@ func newSongsByMember(ctx context.Context, db *sql.DB, now time.Time) (map[int64
 			-- 같은 곡 여러 번호는 하나(가장 작은 id)만
 			select distinct on (s.song_name, s.artist_name) s.song_info_id, s.song_name, s.artist_name, s.song_number, s.created_at
 			from song_info s
-			where s.inserted_at > $1 and s.created_at > $2 and s.deleted_at is null
+			where s.inserted_at > $1 and s.created_at > $2 and s.created_at <= $3 and s.deleted_at is null
 			  and not ((coalesce(s.is_mr, false) or coalesce(s.is_live, false)) and exists (
 				select 1 from song_info o
 				where o.song_name = s.song_name and o.artist_name = s.artist_name and o.deleted_at is null
@@ -173,8 +173,11 @@ func newSongsByMember(ctx context.Context, db *sql.DB, now time.Time) (map[int64
 		)
 		select f.member_id, s.song_info_id, s.song_name, s.artist_name, s.song_number
 		from fav f join fresh s on s.artist_name = f.artist_name
+		-- 36시간 창이 주를 넘기면(일→월) 같은 곡이 또 갈 수 있어, 이미 받은 곡은 뺀다.
+		where not exists (select 1 from notification_history h
+			where h.member_id = f.member_id and h.kind = 'NEW_SONG' and h.screen_type_id = s.song_info_id)
 		order by f.member_id, s.created_at desc, s.song_info_id`,
-		now.Add(-36*time.Hour), now.AddDate(0, 0, -7))
+		now.Add(-36*time.Hour), now.AddDate(0, 0, -7), now)
 	if err != nil {
 		return nil, err
 	}
