@@ -106,8 +106,10 @@ func TestSingSetlist(t *testing.T) {
 	assert.Contains(t, page, `<meta property="og:description" content="ulgo sipji ana, Very Nice">`)
 	assert.Less(t, strings.Index(page, "ulgo sipji ana</b>"), strings.Index(page, "Very Nice</b>"), "고른 순서")
 	assert.Contains(t, page, `/api/sing/a/seventeen`)
+	assert.NotContains(t, page, "· SEVENTEEN", "한 가수면 줄마다 가수 이름을 되풀이하지 않는다")
 	page = e.call("GET", fmt.Sprintf("/api/sing/s/%d-%d-999", e.ids[0], e.ids[2]), "", "").Body.String()
 	assert.Contains(t, page, "MY K-POP SETLIST")
+	assert.Contains(t, page, "· SEVENTEEN")
 
 	for _, bad := range []string{"999", "abc", "1-2-3-4-5-6", "1--2", "99999999999999999999", "-1", "1%00"} {
 		rec := e.call("GET", "/api/sing/s/"+bad, "", "")

@@ -218,14 +218,14 @@ func (s *sing) setlist(c *gin.Context) {
 		c.Redirect(http.StatusFound, "/api/sing")
 		return
 	}
-	who, back, titles, kept := "K-POP", "/api/sing", []string{}, []string{}
+	who, artist, back, titles, kept := "K-POP", "", "/api/sing", []string{}, []string{}
 	if a := artists.bySlug[songs[0].ArtistSlug]; a != nil && !slices.ContainsFunc(songs, func(x singSong) bool { return x.ArtistSlug != a.Slug }) {
-		who, back = strings.ToUpper(a.Name), "/api/sing/a/"+url.PathEscape(a.Slug)
+		who, artist, back = strings.ToUpper(a.Name), a.Name, "/api/sing/a/"+url.PathEscape(a.Slug)
 	}
 	for _, x := range songs {
 		titles, kept = append(titles, x.Title), append(kept, strconv.FormatInt(x.ID, 10))
 	}
-	s.write(c, http.StatusOK, "list", "/api/sing/s/"+strings.Join(kept, "-"), gin.H{"Title": "MY " + who + " SETLIST", "Who": who, "Mixed": who == "K-POP",
+	s.write(c, http.StatusOK, "list", "/api/sing/s/"+strings.Join(kept, "-"), gin.H{"Title": "MY " + who + " SETLIST", "Who": who, "Artist": artist, "Mixed": artist == "",
 		"About": strings.Join(titles, ", "), "Back": back, "Songs": songs, "QR": template.JS(qrcodeJS)})
 }
 

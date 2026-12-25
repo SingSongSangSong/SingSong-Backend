@@ -62,9 +62,9 @@ func singSlug(name string) string {
 }
 
 func singTitle(name, en, roman string) (title, sub string) {
-	switch {
-	case en != "" && roman != "":
-		return en, name + " (" + roman + ")"
+	switch short, _, _ := strings.Cut(roman, "("); { // 괄호 안은 제목에 이미 있다
+	case en != "" && strings.TrimSpace(short) != "":
+		return en, name + " (" + strings.TrimSpace(short) + ")"
 	case en != "":
 		return en, name
 	case roman != "":
@@ -73,14 +73,17 @@ func singTitle(name, en, roman string) (title, sub string) {
 	return name, ""
 }
 
-// loadSingArtists groups songs by the name before the bracket ("방탄소년단(Feat.Lauv)" is 방탄소년단).
+// singArtistSQL is the artist's name without the note at the end: "방탄소년단(Feat.Lauv)" is 방탄소년단, "(여자)아이들" stays.
+const singArtistSQL = `regexp_replace(s.artist_name, '(.)\(.*$', '\1')`
+
+// loadSingArtists groups songs by singArtistSQL.
 // 영어 이름이 같으면 한 가수로 합친다: 우리 표에는 "BTS"와 "방탄소년단"이 섞여 있다.
 func loadSingArtists(ctx context.Context, db *sql.DB) (*singArtists, error) {
-	rows, err := db.QueryContext(ctx, `select lower(replace(split_part(s.artist_name, '(', 1), ' ', '')) as key,
-			coalesce(mode() within group (order by nullif(f.artist_en, '')), mode() within group (order by trim(split_part(s.artist_name, '(', 1)))),
+	rows, err := db.QueryContext(ctx, `select lower(replace(`+singArtistSQL+`, ' ', '')) as key,
+			coalesce(mode() within group (order by nullif(f.artist_en, '')), mode() within group (order by trim(`+singArtistSQL+`))),
 			count(*), sum(coalesce(s.melon_likes, 0))::bigint, count(*) filter (where coalesce(s.country, 'KOR') = 'KOR')
 		from song_info s left join song_foreign_name f using (song_info_id)
-		where s.deleted_at is null and not coalesce(s.is_mr, false) and not coalesce(s.is_live, false) and split_part(s.artist_name, '(', 1) not like '%,%'
+		where s.deleted_at is null and not coalesce(s.is_mr, false) and not coalesce(s.is_live, false) and `+singArtistSQL+` not like '%,%'
 		group by 1 order by 4 desc, 1`)
 	if err != nil {
 		return nil, err
@@ -136,15 +139,17 @@ func cachedSingArtists(db *sql.DB, now func() time.Time) func(context.Context) (
 	}
 }
 
-// slugOf finds the artist's page for a song; for a song by several, the first one who has a page.
-func (a *singArtists) slugOf(artistName string) string {
-	before, _, _ := strings.Cut(strings.ToLower(noSpaces(artistName)), "(")
-	for _, key := range strings.Split(before, ",") {
+var artistNote = regexp.MustCompile(`(.)\(.*$`) // singArtistSQL과 같게
+
+// find returns the artist of a song, or nil. For a song by several it is the first one who has a page, and alone is false.
+func (a *singArtists) find(artistName string) (found *singArtist, alone bool) {
+	keys := strings.Split(artistNote.ReplaceAllString(strings.ToLower(noSpaces(artistName)), "$1"), ",")
+	for _, key := range keys {
 		if found := a.byKey[key]; found != nil {
-			return found.Slug
+			return found, len(keys) == 1
 		}
 	}
-	return ""
+	return nil, false
 }
 
 // singQuery reads songs in the order of rest. The same title by the same artist (remixes, other numbers) is listed once.
@@ -169,8 +174,13 @@ func singQuery(ctx context.Context, db *sql.DB, artists *singArtists, limit int,
 			seen[key] = true
 		}
 		s.Title, s.Sub = singTitle(name, en, roman)
-		s.ArtistSlug = artists.slugOf(artist)
-		if s.Artist == "" {
+		found, alone := artists.find(artist)
+		if found != nil {
+			s.ArtistSlug = found.Slug
+		}
+		if s.Artist == "" && alone {
+			s.Artist = found.Name
+		} else if s.Artist == "" {
 			s.Artist = artist
 		}
 		songs = append(songs, s)
@@ -182,12 +192,12 @@ const singOriginals = `not coalesce(s.is_mr, false) and not coalesce(s.is_live, 
 
 func popularSing(ctx context.Context, db *sql.DB, artists *singArtists, country string) ([]singSong, error) {
 	return singQuery(ctx, db, artists, singPopularMax, singOriginals+`coalesce(s.country, 'KOR') = $1
-		order by s.melon_likes desc nulls last, s.song_info_id limit $2`, country, singPopularMax*3)
+		order by s.melon_likes desc nulls last, length(s.song_name), s.song_info_id limit $2`, country, singPopularMax*3)
 }
 
 func artistSing(ctx context.Context, db *sql.DB, artists *singArtists, a *singArtist) ([]singSong, error) {
-	return singQuery(ctx, db, artists, singArtistMax, singOriginals+`string_to_array(split_part(lower(replace(s.artist_name, ' ', '')), '(', 1), ',') && $1::text[]
-		order by s.melon_likes desc nulls last, s.song_info_id`, a.Keys)
+	return singQuery(ctx, db, artists, singArtistMax, singOriginals+`string_to_array(lower(replace(`+singArtistSQL+`, ' ', '')), ',') && $1::text[]
+		order by s.melon_likes desc nulls last, length(s.song_name), s.song_info_id`, a.Keys)
 }
 
 // pickSing returns the songs in the order of ids, leaving out the ones that are gone.

@@ -21,6 +21,7 @@ func TestSingSongTitles(t *testing.T) {
 		{"봄날", "", "bomnal", "bomnal", "봄날"},
 		{"봄날", "", "", "봄날", ""},
 		{"Dynamite", "", "", "Dynamite", ""},
+		{"작은 시(Boy With Luv)", "Boy With Luv", "jageun si(Boy With Luv)", "Boy With Luv", "작은 시(Boy With Luv) (jageun si)"},
 	} {
 		title, sub := singTitle(tc.name, tc.en, tc.roman)
 		assert.Equal(t, []string{tc.title, tc.sub}, []string{title, sub}, tc)
@@ -39,7 +40,10 @@ func TestSingArtistsAndSongs(t *testing.T) {
 	}
 	spring := add(1, "봄날", "방탄소년단", 900, "BTS")
 	add(2, "Dynamite", "방탄소년단", 800, "BTS")
-	add(3, "Dynamite(Holiday Remix)", "방탄소년단", 700, "BTS")
+	add(12, "Butter(Holiday Remix)", "방탄소년단", 550, "BTS")
+	add(3, "Butter", "방탄소년단", 550, "BTS") // 리믹스와 좋아요가 같다: 원곡 번호를 보인다
+	idle := add(13, "TOMBOY", "(여자)아이들", 400, "i-dle")
+	add(14, "Wife", "(여자) 아이들(Feat.X)", 300, "")
 	add(4, "MR 곡", "방탄소년단", 9999, "")
 	add(5, "라이브", "방탄소년단", 9999, "")
 	gone := add(6, "지운 곡", "방탄소년단", 9999, "")
@@ -58,12 +62,13 @@ func TestSingArtistsAndSongs(t *testing.T) {
 	require.NoError(t, err)
 	bts := artists.bySlug["bts"]
 	require.NotNil(t, bts)
+	require.NotNil(t, artists.bySlug["idle"])
 	assert.Equal(t, "BTS", bts.Name)
 	assert.ElementsMatch(t, []string{"방탄소년단", "bts"}, bts.Keys)
 	assert.True(t, bts.KPop)
 	assert.False(t, artists.bySlug["coldplay"].KPop)
 	assert.Equal(t, []string{"coldplay", "bts"}, []string{artists.list[0].Slug, artists.list[1].Slug}, "좋아요 합 순")
-	assert.Len(t, artists.list, 2, "영어로 적을 수 없는 가수와 여럿이 부른 이름은 뺀다")
+	assert.Len(t, artists.list, 3, "영어로 적을 수 없는 가수와 여럿이 부른 이름은 뺀다")
 
 	numbers := func(songs []singSong, err error) (out []int) {
 		require.NoError(t, err)
@@ -72,8 +77,9 @@ func TestSingArtistsAndSongs(t *testing.T) {
 		}
 		return out
 	}
-	assert.Equal(t, []int{1, 2, 8, 9, 7}, numbers(artistSing(ctx, db, artists, bts)))
-	assert.Equal(t, []int{1, 2, 8, 9, 7, 11}, numbers(popularSing(ctx, db, artists, "KOR")), "나라가 빈 곡은 한글이 있거나 라틴 이름이어도 가요로 본다")
+	assert.Equal(t, []int{13, 14}, numbers(artistSing(ctx, db, artists, artists.bySlug["idle"])), "괄호로 시작하는 이름")
+	assert.Equal(t, []int{1, 2, 8, 3, 9, 7}, numbers(artistSing(ctx, db, artists, bts)))
+	assert.Equal(t, []int{1, 2, 8, 3, 9, 13, 14, 7, 11}, numbers(popularSing(ctx, db, artists, "KOR")), "나라가 빈 곡은 한글이 있거나 라틴 이름이어도 가요로 본다")
 	assert.Equal(t, []int{10}, numbers(popularSing(ctx, db, artists, "ENG")))
 	assert.Equal(t, []int{9, 1}, numbers(pickSing(ctx, db, artists, []int64{collab, gone, spring, 999})), "순서대로, 없는 곡은 뺀다")
 	assert.Equal(t, []int{1}, numbers(findSing(ctx, db, artists, "봄날")))
@@ -83,4 +89,8 @@ func TestSingArtistsAndSongs(t *testing.T) {
 	assert.Equal(t, singSong{ID: spring, Number: 1, Title: "r", Sub: "봄날", Artist: "BTS", ArtistSlug: "bts"}, songs[0])
 	assert.Equal(t, []string{"coldplay", "Coldplay,방탄소년단"}, []string{songs[1].ArtistSlug, songs[1].Artist})
 	assert.Equal(t, "coldplay", songs[2].ArtistSlug)
+	songs, err = artistSing(ctx, db, artists, artists.bySlug["idle"])
+	require.NoError(t, err)
+	assert.Equal(t, idle, songs[0].ID)
+	assert.Equal(t, "i-dle", songs[1].Artist, "영어 이름이 빈 곡도 가수의 영어 이름으로")
 }
