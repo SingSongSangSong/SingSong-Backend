@@ -3,15 +3,18 @@ package handler
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/redis/go-redis/v9"
 )
 
 // 서버 광고 푸시(정보통신망법 50조): 동의 회원만, 한 사람 주 2개, 같은 종류 하루 1번.
@@ -187,6 +190,45 @@ func newSongsByMember(ctx context.Context, db *sql.DB, now time.Time) (map[int64
 	return out, rows.Err()
 }
 
+// deliverPush: 한 회원에게 딥링크 → 기록(claim) → 발송. 결과는 stats에 쌓고, dry-run은 로그만 남긴다.
+func deliverPush(ctx context.Context, db *sql.DB, send PushSend, now time.Time, dryRun bool, kind string,
+	t pushTarget, songID int64, title, body string, links map[int64]string, stats *PushStats) {
+	if dryRun {
+		log.Printf("push dry-run %s: %s / %s", kind, title, body)
+		return
+	}
+	link, ok := links[songID]
+	if !ok {
+		var err error
+		if link, err = CreateSongDeepLink(db, songID); err != nil {
+			log.Printf("push %s: deep link: %v", kind, err)
+			stats.Skipped["error"]++
+			return
+		}
+		links[songID] = link
+	}
+	claimed, reason, err := claimPush(ctx, db, t.MemberID, kind, now, title, body, songID)
+	if err != nil {
+		log.Printf("push %s: claim: %v", kind, err)
+		stats.Skipped["error"]++
+		return
+	}
+	if !claimed {
+		stats.Skipped[reason]++
+		return
+	}
+	data := map[string]string{"screenType": string(SongScreen), "screenId": strconv.FormatInt(songID, 10), "deepLink": link, "kind": kind}
+	failed, err := send(ctx, t.Tokens, title, body, data)
+	if err != nil {
+		log.Printf("push %s: send: %v", kind, err)
+		failed = len(t.Tokens)
+	}
+	stats.Failed += failed
+	if failed < len(t.Tokens) {
+		stats.Sent++
+	}
+}
+
 // RunNewSongPush: 좋아하는 가수 신곡 알림. 시작 전 DB 실패만 에러로 돌려주고, 회원 하나가 실패해도 나머지는 계속 보낸다.
 func RunNewSongPush(ctx context.Context, db *sql.DB, send PushSend, now time.Time, dryRun bool) (PushStats, error) {
 	stats := PushStats{Skipped: map[string]int{}}
@@ -215,39 +257,129 @@ func RunNewSongPush(ctx context.Context, db *sql.DB, send PushSend, now time.Tim
 			title = fmt.Sprintf("(광고) %s 신곡 외 %d곡이 TJ에 나왔어요", first.Artist, len(list)-1)
 		}
 		body := fmt.Sprintf("'%s' TJ %d번 · 수신거부: 설정 > 노래 알림", first.Name, first.Number)
-		if dryRun {
-			log.Printf("push dry-run %s: %s / %s", PushNewSong, title, body)
-			continue
+		deliverPush(ctx, db, send, now, dryRun, PushNewSong, t, first.ID, title, body, links, &stats)
+	}
+	return stats, nil
+}
+
+// peerChartKey: 회원이 볼 차트 칸(createUserKey와 같은 경계, 나이는 now의 KST 연도 기준)과 제목에 쓸 이름.
+// 성별이나 나이를 모르면 MIXED_ALL, 이름은 빈 값.
+func peerChartKey(gender string, birthyear int, now time.Time) (key, label string) {
+	age := "ALL"
+	if birthyear > 0 {
+		age = chartAgeGroup(now.In(konoKST).Year() - birthyear + 1)
+	}
+	name := map[string]string{"MALE": "남자", "FEMALE": "여자"}[gender]
+	if name == "" || age == "ALL" {
+		return "MIXED_ALL", ""
+	}
+	decade := age + "대 "
+	if age == "40+" {
+		decade = "40대 이상 "
+	}
+	return gender + "_" + age, decade + name
+}
+
+// readChart: 키가 없으면 found=false.
+func readChart(ctx context.Context, rdb *redis.Client, key string) (songs []SongStruct, found bool, err error) {
+	v, err := rdb.Get(ctx, key).Bytes()
+	if errors.Is(err, redis.Nil) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	if err := json.Unmarshal(v, &songs); err != nil {
+		return nil, false, err
+	}
+	return songs, true, nil
+}
+
+// skipSongs: 그 회원이 담았거나 또래 차트로 이미 받은 곡.
+func skipSongs(ctx context.Context, db *sql.DB, memberID int64) (map[int64]bool, error) {
+	rows, err := db.QueryContext(ctx, `
+		select ks.song_info_id
+		from keep_list kl
+		join keep_song ks on ks.keep_list_id = kl.keep_list_id and ks.deleted_at is null
+		where kl.member_id = $1 and kl.deleted_at is null
+		union
+		select screen_type_id from notification_history
+		where member_id = $1 and kind = $2 and screen_type_id is not null`,
+		memberID, PushPeerChart)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]bool{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
 		}
-		link, ok := links[first.ID]
-		if !ok {
-			if link, err = CreateSongDeepLink(db, first.ID); err != nil {
-				log.Printf("push %s: deep link: %v", PushNewSong, err)
+		out[id] = true
+	}
+	return out, rows.Err()
+}
+
+// RunPeerChartPush: 내 또래 차트 10위 안에서 아직 안 담은 가장 높은 곡. MIXED_ALL 차트가 없으면 아무것도 보내지 않고 에러.
+func RunPeerChartPush(ctx context.Context, db *sql.DB, rdb *redis.Client, send PushSend, now time.Time, dryRun bool) (PushStats, error) {
+	stats := PushStats{Skipped: map[string]int{}}
+	if !pushHourAllowed(now) {
+		return stats, fmt.Errorf("push not allowed at night (KST %s)", now.In(konoKST).Format("15:04"))
+	}
+	base, err := chartKeyBase(now)
+	if err != nil {
+		return stats, err
+	}
+	mixed, found, err := readChart(ctx, rdb, base+"_MIXED_ALL")
+	if err != nil {
+		return stats, err
+	}
+	if !found {
+		return stats, fmt.Errorf("chart %s_MIXED_ALL not found", base)
+	}
+	targets, err := pushTargets(ctx, db)
+	if err != nil {
+		return stats, err
+	}
+	stats.Targets = len(targets)
+	links := map[int64]string{}
+	for _, t := range targets {
+		key, label := peerChartKey(t.Gender, t.Birthyear, now)
+		chart := mixed
+		if key != "MIXED_ALL" {
+			own, found, err := readChart(ctx, rdb, base+"_"+key)
+			if err != nil {
+				log.Printf("push %s: chart: %v", PushPeerChart, err)
 				stats.Skipped["error"]++
 				continue
 			}
-			links[first.ID] = link
+			if found {
+				chart = own
+			} else {
+				label = "" // 섞인 차트를 또래 차트라고 광고하지 않는다.
+			}
 		}
-		claimed, reason, err := claimPush(ctx, db, t.MemberID, PushNewSong, now, title, body, first.ID)
+		skip, err := skipSongs(ctx, db, t.MemberID)
 		if err != nil {
-			log.Printf("push %s: claim: %v", PushNewSong, err)
+			log.Printf("push %s: songs: %v", PushPeerChart, err)
 			stats.Skipped["error"]++
 			continue
 		}
-		if !claimed {
-			stats.Skipped[reason]++
+		i := slices.IndexFunc(chart, func(s SongStruct) bool {
+			return s.Ranking >= 1 && s.Ranking <= 10 && !skip[int64(s.SongInfoID)]
+		})
+		if i < 0 {
+			stats.Skipped["no_song"]++
 			continue
 		}
-		data := map[string]string{"screenType": string(SongScreen), "screenId": strconv.FormatInt(first.ID, 10), "deepLink": link, "kind": PushNewSong}
-		failed, err := send(ctx, t.Tokens, title, body, data)
-		if err != nil {
-			log.Printf("push %s: send: %v", PushNewSong, err)
-			failed = len(t.Tokens)
+		song := chart[i]
+		if label == "" {
+			label = "노래방"
 		}
-		stats.Failed += failed
-		if failed < len(t.Tokens) {
-			stats.Sent++
-		}
+		title := fmt.Sprintf("(광고) 싱송생송 %s 차트 %d위", label, song.Ranking)
+		body := fmt.Sprintf("'%s' · 아직 안 담았어요 · 수신거부: 설정 > 노래 알림", song.SongName)
+		deliverPush(ctx, db, send, now, dryRun, PushPeerChart, t, int64(song.SongInfoID), title, body, links, &stats)
 	}
 	return stats, nil
 }

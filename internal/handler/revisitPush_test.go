@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -374,4 +375,163 @@ func TestRunNewSongPushSendFails(t *testing.T) {
 		assert.Equal(t, 3, st.Failed)
 		assert.Equal(t, 2, pushRows(t, db))
 	})
+}
+
+// setChart: 차트 작업이 쓰는 함수 그대로 써서 형식이 어긋나지 않게 한다.
+func setChart(t *testing.T, rdb *redis.Client, now time.Time, gender, age string, songs ...int64) {
+	t.Helper()
+	items := make([]SongStruct, len(songs))
+	for i, id := range songs {
+		items[i] = SongStruct{Ranking: i + 1, SongInfoID: int(id), SongName: "곡" + strconv.Itoa(i+1)}
+	}
+	base, err := chartKeyBase(now)
+	require.NoError(t, err)
+	require.NoError(t, saveToRedis(context.Background(), rdb, base, map[string]map[string][]SongStruct{gender: {age: items}}))
+}
+
+// peerFixture: 20대 남자 회원 + 곡 3개가 든 MALE_20·MIXED_ALL 차트.
+func peerFixture(t *testing.T, now time.Time) (*sql.DB, *redis.Client, int64, []int64) {
+	t.Helper()
+	db, rdb := pkg.NewTestPG(t), pkg.NewTestRedis(t)
+	m, _ := addPushMember(t, db)
+	_, err := db.Exec(`update member set gender = 'MALE', birthyear = 2002 where member_id = $1`, m)
+	require.NoError(t, err)
+	var songs []int64
+	for i := 1; i <= 3; i++ {
+		songs = append(songs, addSong(t, db, "곡"+strconv.Itoa(i), "가수", i, nil, now.AddDate(-1, 0, 0), false))
+	}
+	setChart(t, rdb, now, "MALE", "20", songs...)
+	setChart(t, rdb, now, "MIXED", "ALL", songs...)
+	return db, rdb, m, songs
+}
+
+var peerEvening = time.Date(2026, 12, 24, 18, 30, 0, 0, konoKST)
+
+func TestPeerChartKey(t *testing.T) {
+	now := time.Date(2026, 12, 31, 18, 30, 0, 0, konoKST)
+	for _, c := range []struct {
+		gender     string
+		birthyear  int
+		key, label string
+	}{
+		{"MALE", 2002, "MALE_20", "20대 남자"},
+		{"FEMALE", 1997, "FEMALE_30", "30대 여자"},
+		{"MALE", 1987, "MALE_40+", "40대 이상 남자"},
+		{"Unknown", 0, "MIXED_ALL", ""},
+		{"Unknown", 2002, "MIXED_ALL", ""},
+		{"MALE", 0, "MIXED_ALL", ""},
+		{"MALE", 2020, "MIXED_ALL", ""},
+	} {
+		key, label := peerChartKey(c.gender, c.birthyear, now)
+		assert.Equal(t, c.key, key, "%s %d", c.gender, c.birthyear)
+		assert.Equal(t, c.label, label, "%s %d", c.gender, c.birthyear)
+	}
+}
+
+func TestRunPeerChartPushPicksUnkept(t *testing.T) {
+	now := peerEvening
+	db, rdb, m, songs := peerFixture(t, now)
+	addKeep(t, db, m, songs[0])
+
+	var calls []sentPush
+	st, err := RunPeerChartPush(context.Background(), db, rdb, fakeSend(&calls, 0, nil), now, false)
+	require.NoError(t, err)
+	require.Len(t, calls, 1)
+	assert.Equal(t, "(광고) 싱송생송 20대 남자 차트 2위", calls[0].title)
+	assert.Equal(t, "'곡2' · 아직 안 담았어요 · 수신거부: 설정 > 노래 알림", calls[0].body)
+	link, err := CreateSongDeepLink(db, songs[1])
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"screenType": "SONG", "screenId": strconv.FormatInt(songs[1], 10), "deepLink": link, "kind": "PEER_CHART"}, calls[0].data)
+	assert.Equal(t, 1, st.Sent)
+	assert.Equal(t, 1, pushRows(t, db))
+}
+
+func TestRunPeerChartPushNoRepeat(t *testing.T) {
+	now := peerEvening
+	db, rdb, m, songs := peerFixture(t, now)
+	_, _, err := claimPush(context.Background(), db, m, PushPeerChart, now.AddDate(0, 0, -7), "t", "b", songs[0])
+	require.NoError(t, err)
+
+	var calls []sentPush
+	_, err = RunPeerChartPush(context.Background(), db, rdb, fakeSend(&calls, 0, nil), now, false)
+	require.NoError(t, err)
+	require.Len(t, calls, 1)
+	assert.Equal(t, strconv.FormatInt(songs[1], 10), calls[0].data["screenId"])
+}
+
+func TestRunPeerChartPushTopTenOnly(t *testing.T) {
+	now := peerEvening
+	db, rdb, m, songs := peerFixture(t, now)
+	addKeep(t, db, m, songs[0])
+	ten := []int64{}
+	for range 10 {
+		ten = append(ten, songs[0])
+	}
+	setChart(t, rdb, now, "MALE", "20", append(ten, songs[1])...)
+
+	var calls []sentPush
+	st, err := RunPeerChartPush(context.Background(), db, rdb, fakeSend(&calls, 0, nil), now, false)
+	require.NoError(t, err)
+	assert.Empty(t, calls)
+	assert.Equal(t, 1, st.Skipped["no_song"])
+}
+
+func TestRunPeerChartPushFallsBackToMixed(t *testing.T) {
+	now := peerEvening
+	db, rdb, _, _ := peerFixture(t, now)
+	base, err := chartKeyBase(now)
+	require.NoError(t, err)
+	require.NoError(t, rdb.Del(context.Background(), base+"_MALE_20").Err())
+
+	var calls []sentPush
+	_, err = RunPeerChartPush(context.Background(), db, rdb, fakeSend(&calls, 0, nil), now, false)
+	require.NoError(t, err)
+	require.Len(t, calls, 1)
+	assert.Equal(t, "(광고) 싱송생송 노래방 차트 1위", calls[0].title)
+}
+
+func TestRunPeerChartPushNoChart(t *testing.T) {
+	now := peerEvening
+	db, rdb, _, _ := peerFixture(t, now)
+	require.NoError(t, rdb.FlushDB(context.Background()).Err())
+
+	var calls []sentPush
+	_, err := RunPeerChartPush(context.Background(), db, rdb, fakeSend(&calls, 0, nil), now, false)
+	assert.Error(t, err)
+	assert.Empty(t, calls)
+	assert.Equal(t, 0, pushRows(t, db))
+}
+
+func TestRunPeerChartPushWeekCap(t *testing.T) {
+	now := peerEvening
+	db, rdb, m, _ := peerFixture(t, now)
+	for _, day := range []string{"2026-12-21", "2026-12-22"} {
+		_, err := db.Exec(`insert into notification_history (member_id, title, body, kind, sent_on) values ($1,'t','b','NEW_SONG',$2)`, m, day)
+		require.NoError(t, err)
+	}
+
+	var calls []sentPush
+	st, err := RunPeerChartPush(context.Background(), db, rdb, fakeSend(&calls, 0, nil), now, false)
+	require.NoError(t, err)
+	assert.Empty(t, calls)
+	assert.Equal(t, 1, st.Skipped["week_full"])
+}
+
+func TestRunPeerChartPushDryRunAndNight(t *testing.T) {
+	now := peerEvening
+	db, rdb, _, _ := peerFixture(t, now)
+
+	var calls []sentPush
+	st, err := RunPeerChartPush(context.Background(), db, rdb, fakeSend(&calls, 0, nil), now, true)
+	require.NoError(t, err)
+	assert.Equal(t, 1, st.Targets)
+
+	night := time.Date(2026, 12, 24, 21, 0, 0, 0, konoKST)
+	setChart(t, rdb, night, "MIXED", "ALL", 1)
+	for _, dry := range []bool{false, true} {
+		_, err := RunPeerChartPush(context.Background(), db, rdb, fakeSend(&calls, 0, nil), night, dry)
+		assert.ErrorContains(t, err, "night")
+	}
+	assert.Empty(t, calls)
+	assert.Equal(t, 0, pushRows(t, db))
 }
