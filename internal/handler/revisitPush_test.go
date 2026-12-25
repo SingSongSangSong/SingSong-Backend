@@ -629,3 +629,26 @@ func TestRunPushCommandExitCodes(t *testing.T) {
 	assert.Equal(t, 0, RunPushCommand(ctx, db, nil, send, []string{"newsong"}, now))
 	assert.Len(t, calls, 1)
 }
+
+// 전부 실패하면(인증·권한·FCM 장애) Job 실패.
+func TestRunPushCommandAllFailed(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	newSongFan(t, db, pushNoon)
+	var calls []sentPush
+	assert.Equal(t, 1, RunPushCommand(context.Background(), db, nil, fakeSend(&calls, 1, nil), []string{"newsong"}, pushNoon))
+	assert.Len(t, calls, 1)
+}
+
+// 메시징 클라이언트를 못 만드는 app: 만들 때는 조용하고 보낼 때 에러.
+func TestFirebasePushSendClientFails(t *testing.T) {
+	for _, env := range []string{"FIREBASE_CONFIG", "GOOGLE_CLOUD_PROJECT", "GCLOUD_PROJECT"} {
+		t.Setenv(env, "")
+	}
+	app, err := firebase.NewApp(context.Background(), &firebase.Config{}, option.WithHTTPClient(&http.Client{}))
+	require.NoError(t, err)
+	send := FirebasePushSend(app)
+	assert.Equal(t, 2, RunPushCommand(context.Background(), nil, nil, send, []string{"bad"}, pushNoon))
+	failed, err := send(context.Background(), []string{"a", "b"}, "t", "b", nil)
+	assert.Error(t, err)
+	assert.Equal(t, 2, failed)
+}

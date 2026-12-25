@@ -410,7 +410,8 @@ func RunPushCommand(ctx context.Context, db *sql.DB, rdb *redis.Client, send Pus
 	}
 	log.Printf("push %s done: %s", mode, stats)
 	// 다시 돌려도 안전하니(끝난 회원은 already_today) Job을 실패시켜 경보가 울리게 한다.
-	if stats.Skipped["error"] > 0 {
+	// 전부 실패(인증·권한·FCM 장애)도 에러 없이 끝나므로 여기서 잡는다.
+	if stats.Skipped["error"] > 0 || (stats.Sent == 0 && stats.Failed > 0) {
 		return 1
 	}
 	return 0

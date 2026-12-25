@@ -12,8 +12,10 @@ import (
 	"github.com/volatiletech/sqlboiler/v4/queries/qm"
 	"log"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -209,12 +211,13 @@ func FirebasePushSend(app *firebase.App) PushSend {
 	if app == nil {
 		return nil
 	}
-	client, err := app.Messaging(context.Background())
-	if err != nil {
-		// 보내기 기록을 쓰기 전에 멈춘다. nil을 돌려주면 "설정 없음"으로 조용히 성공해 버린다.
-		log.Fatalf("push: messaging client: %v", err)
-	}
+	// 클라이언트는 처음 보낼 때 만든다: 잘못된 인자·dry-run은 firebase 문제와 상관없이 돌아야 한다.
+	newClient := sync.OnceValues(func() (*messaging.Client, error) { return app.Messaging(context.Background()) })
 	return func(ctx context.Context, tokens []string, title, body string, data map[string]string) (int, error) {
+		client, err := newClient()
+		if err != nil {
+			return len(tokens), fmt.Errorf("messaging client: %w", err)
+		}
 		const batchSize = 500
 		failed := 0
 		for start := 0; start < len(tokens); start += batchSize {
@@ -235,6 +238,10 @@ func FirebasePushSend(app *firebase.App) PushSend {
 				return failed + len(tokens) - start, err
 			}
 			failed += br.FailureCount
+			// 배치마다 첫 실패 이유만. 토큰은 남기지 않는다.
+			if i := slices.IndexFunc(br.Responses, func(r *messaging.SendResponse) bool { return !r.Success }); i >= 0 {
+				log.Printf("push: %d failed, first: %v", br.FailureCount, br.Responses[i].Error)
+			}
 		}
 		return failed, nil
 	}
