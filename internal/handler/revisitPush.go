@@ -56,6 +56,9 @@ func pushTargets(ctx context.Context, db *sql.DB) ([]pushTarget, error) {
 		join member_marketing_consent c on c.member_id = m.member_id and c.agreed
 		join member_device_token t on t.member_id = m.member_id and t.is_activate = true and t.deleted_at is null
 		where m.deleted_at is null and m.provider <> 'SAMPLE'
+		  -- 같은 폰이 다른 회원에게도 켜져 있으면 남의 광고가 갈 수 있어 뺀다.
+		  and not exists (select 1 from member_device_token o
+			where o.device_token = t.device_token and o.member_id <> t.member_id and o.is_activate and o.deleted_at is null)
 		order by m.member_id, t.device_token`)
 	if err != nil {
 		return nil, err
@@ -76,6 +79,12 @@ func pushTargets(ctx context.Context, db *sql.DB) ([]pushTarget, error) {
 		out = append(out, p)
 	}
 	return out, rows.Err()
+}
+
+// pushHourAllowed: 광고 푸시는 KST 08:00~21:00에만(야간 동의를 받지 않았다).
+func pushHourAllowed(now time.Time) bool {
+	h := now.In(konoKST).Hour()
+	return h >= 8 && h < 21
 }
 
 // claimPush: 보내기 전에 기록 행을 먼저 쓴다(보내다 죽으면 그날은 못 받는 쪽). 주는 월 0시 KST부터.
@@ -135,13 +144,15 @@ func newSongsByMember(ctx context.Context, db *sql.DB, now time.Time) (map[int64
 	// shortcut: artist_name을 그대로 비교해 표기가 다른 같은 가수는 놓친다, 놓치는 게 보이면 별칭 표를 둔다.
 	rows, err := db.QueryContext(ctx, `
 		with fresh as (
-			select s.song_info_id, s.song_name, s.artist_name, s.song_number, s.created_at
+			-- 같은 곡 여러 번호는 하나(가장 작은 id)만
+			select distinct on (s.song_name, s.artist_name) s.song_info_id, s.song_name, s.artist_name, s.song_number, s.created_at
 			from song_info s
 			where s.inserted_at > $1 and s.created_at > $2 and s.deleted_at is null
 			  and not ((coalesce(s.is_mr, false) or coalesce(s.is_live, false)) and exists (
 				select 1 from song_info o
 				where o.song_name = s.song_name and o.artist_name = s.artist_name and o.deleted_at is null
 				  and not coalesce(o.is_mr, false) and not coalesce(o.is_live, false)))
+			order by s.song_name, s.artist_name, s.song_info_id
 		), fav as (
 			select kl.member_id, si.artist_name
 			from keep_list kl
@@ -179,6 +190,9 @@ func newSongsByMember(ctx context.Context, db *sql.DB, now time.Time) (map[int64
 // RunNewSongPush: 좋아하는 가수 신곡 알림. 시작 전 DB 실패만 에러로 돌려주고, 회원 하나가 실패해도 나머지는 계속 보낸다.
 func RunNewSongPush(ctx context.Context, db *sql.DB, send PushSend, now time.Time, dryRun bool) (PushStats, error) {
 	stats := PushStats{Skipped: map[string]int{}}
+	if !pushHourAllowed(now) {
+		return stats, fmt.Errorf("push not allowed at night (KST %s)", now.In(konoKST).Format("15:04"))
+	}
 	targets, err := pushTargets(ctx, db)
 	if err != nil {
 		return stats, err

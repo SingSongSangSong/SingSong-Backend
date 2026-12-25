@@ -13,6 +13,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// pushNoon: 낮 시간 고정 now(밤에는 RunNewSongPush가 막힌다).
+var pushNoon = time.Date(2026, 12, 24, 12, 30, 0, 0, konoKST)
+
 type sentPush struct {
 	tokens      []string
 	title, body string
@@ -106,9 +109,51 @@ func TestPushTargetsExcludes(t *testing.T) {
 	assert.Equal(t, []string{tok}, targets[0].Tokens)
 }
 
-func TestFavoriteArtistKeepOrTwoClicks(t *testing.T) {
+func TestPushTargetsSkipSharedToken(t *testing.T) {
 	db := pkg.NewTestPG(t)
-	now := time.Now()
+	a, shared := addPushMember(t, db)
+	own := addToken(t, db, a, true, false)
+	b := addProviderMember(t, db, "Kakao")
+	addConsent(t, db, b, true)
+	_, err := db.Exec(`insert into member_device_token (member_id, device_token) values ($1, $2)`, b, shared)
+	require.NoError(t, err)
+
+	targets, err := pushTargets(context.Background(), db)
+	require.NoError(t, err)
+	require.Len(t, targets, 1)
+	assert.Equal(t, a, targets[0].MemberID)
+	assert.Equal(t, []string{own}, targets[0].Tokens)
+}
+
+func TestPushHourAllowed(t *testing.T) {
+	for utc, want := range map[string]bool{
+		"2026-12-23T22:59:00Z": false, // 07:59 KST
+		"2026-12-23T23:00:00Z": true,  // 08:00
+		"2026-12-24T11:59:00Z": true,  // 20:59
+		"2026-12-24T12:00:00Z": false, // 21:00
+	} {
+		v, err := time.Parse(time.RFC3339, utc)
+		require.NoError(t, err)
+		assert.Equal(t, want, pushHourAllowed(v), utc)
+	}
+}
+
+func TestRunNewSongPushRefusesNight(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	night := time.Date(2026, 12, 24, 22, 0, 0, 0, konoKST)
+	newSongFan(t, db, night)
+	for _, dry := range []bool{false, true} {
+		var calls []sentPush
+		_, err := RunNewSongPush(context.Background(), db, fakeSend(&calls, 0, nil), night, dry)
+		assert.ErrorContains(t, err, "night")
+		assert.Empty(t, calls)
+	}
+	assert.Equal(t, 0, pushRows(t, db))
+}
+
+func TestPushFavoriteArtistKeepOrTwoClicks(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	now := pushNoon
 	old := now.AddDate(-1, 0, 0)
 	for _, a := range []string{"담은가수", "두번가수", "한번가수"} {
 		addSong(t, db, a+" 신곡", a, len(a), now.Add(-time.Hour), now.AddDate(0, 0, -1), false)
@@ -144,7 +189,7 @@ func TestFavoriteArtistKeepOrTwoClicks(t *testing.T) {
 func TestRunNewSongPushCopy(t *testing.T) {
 	t.Run("one song", func(t *testing.T) {
 		db := pkg.NewTestPG(t)
-		now := time.Now()
+		now := pushNoon
 		m, _ := addPushMember(t, db)
 		addKeep(t, db, m, addSong(t, db, "I AM", "아이브", 1, nil, now.AddDate(-1, 0, 0), false))
 		song := addSong(t, db, "REBEL HEART", "아이브", 12345, now.Add(-time.Hour), now.AddDate(0, 0, -1), false)
@@ -161,7 +206,7 @@ func TestRunNewSongPushCopy(t *testing.T) {
 	})
 	t.Run("two songs", func(t *testing.T) {
 		db := pkg.NewTestPG(t)
-		now := time.Now()
+		now := pushNoon
 		m, _ := addPushMember(t, db)
 		addKeep(t, db, m, addSong(t, db, "I AM", "아이브", 1, nil, now.AddDate(-1, 0, 0), false))
 		addSong(t, db, "OLDER", "아이브", 11111, now.Add(-time.Hour), now.AddDate(0, 0, -3), false)
@@ -179,7 +224,7 @@ func TestRunNewSongPushCopy(t *testing.T) {
 
 func TestRunNewSongPushIgnoresOldAndBackfill(t *testing.T) {
 	db := pkg.NewTestPG(t)
-	now := time.Now()
+	now := pushNoon
 	m, _ := addPushMember(t, db)
 	addKeep(t, db, m, addSong(t, db, "I AM", "아이브", 1, nil, now.AddDate(-1, 0, 0), false))
 	addSong(t, db, "열 이전", "아이브", 2, nil, now.AddDate(0, 0, -1), false)
@@ -194,6 +239,7 @@ func TestRunNewSongPushIgnoresOldAndBackfill(t *testing.T) {
 
 	addSong(t, db, "REBEL HEART", "아이브", 12346, now.Add(-time.Hour), now.AddDate(0, 0, -1), true)
 	addSong(t, db, "REBEL HEART", "아이브", 12345, now.Add(-time.Hour), now.AddDate(0, 0, -1), false)
+	addSong(t, db, "REBEL HEART", "아이브", 12347, now.Add(-time.Hour), now.AddDate(0, 0, -1), false) // 같은 곡 다른 번호
 	_, err = RunNewSongPush(context.Background(), db, fakeSend(&calls, 0, nil), now, false)
 	require.NoError(t, err)
 	require.Len(t, calls, 1)
@@ -212,7 +258,7 @@ func newSongFan(t *testing.T, db *sql.DB, now time.Time) int64 {
 
 func TestClaimPushCountsMemberNotDevice(t *testing.T) {
 	db := pkg.NewTestPG(t)
-	now := time.Now()
+	now := pushNoon
 	m := newSongFan(t, db, now)
 	addToken(t, db, m, true, false)
 
@@ -227,7 +273,7 @@ func TestClaimPushCountsMemberNotDevice(t *testing.T) {
 
 func TestRunNewSongPushTwiceSameDay(t *testing.T) {
 	db := pkg.NewTestPG(t)
-	now := time.Now()
+	now := pushNoon
 	newSongFan(t, db, now)
 
 	var calls []sentPush
@@ -285,7 +331,7 @@ func TestClaimPushWeekCap(t *testing.T) {
 
 func TestRunNewSongPushDryRun(t *testing.T) {
 	db := pkg.NewTestPG(t)
-	now := time.Now()
+	now := pushNoon
 	newSongFan(t, db, now)
 
 	var calls []sentPush
@@ -299,7 +345,7 @@ func TestRunNewSongPushDryRun(t *testing.T) {
 func TestRunNewSongPushSendFails(t *testing.T) {
 	t.Run("failed token", func(t *testing.T) {
 		db := pkg.NewTestPG(t)
-		now := time.Now()
+		now := pushNoon
 		newSongFan(t, db, now)
 
 		var calls []sentPush
@@ -316,7 +362,7 @@ func TestRunNewSongPushSendFails(t *testing.T) {
 	})
 	t.Run("send error keeps going", func(t *testing.T) {
 		db := pkg.NewTestPG(t)
-		now := time.Now()
+		now := pushNoon
 		newSongFan(t, db, now)
 		b, _ := addPushMember(t, db)
 		addToken(t, db, b, true, false)
