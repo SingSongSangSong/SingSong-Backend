@@ -8,4 +8,13 @@ alter table member_device_token add column if not exists lang varchar(5); -- enÂ
 alter table weekly_playlist add column if not exists title_en varchar(20);
 alter table weekly_playlist add column if not exists description_en varchar(255);
 
+update weekly_playlist p set title_en = v.title, description_en = v.description
+from (values
+    (date '2026-12-21', 'Christmas singalong', 'Carols to sing together in a Santa hat'),
+    (date '2026-12-28', 'Last song of 2026', 'Wrap up the year with everyone singing along'),
+    (date '2027-01-04', 'New Year warm-up', 'Start the year with songs that lift the room'),
+    (date '2027-01-11', 'Winter ballads', 'Songs for a snowy day')
+) v(publish_on, title, description)
+where p.publish_on = v.publish_on and p.title_en is null;
+
 reset role;
