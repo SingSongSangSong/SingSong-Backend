@@ -8,7 +8,11 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"time"
 )
+
+// Released apps ask for a failed page again at once, about 15 times a second; a slow failure keeps that off a struggling DB.
+const relatedFailDelay = 2 * time.Second
 
 type relatedSongResponse struct {
 	Songs    []AiSongResponse `json:"songs"`
@@ -72,6 +76,10 @@ func RelatedSong(db *sql.DB, deps airec.Deps) gin.HandlerFunc {
 		}
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
+			select {
+			case <-ctx.Done():
+			case <-time.After(relatedFailDelay):
+			}
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
 			return
 		}

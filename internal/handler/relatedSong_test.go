@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"testing"
+	"time"
 
 	"SingSong-Server/internal/airec"
 	"SingSong-Server/internal/pkg"
@@ -56,4 +57,17 @@ func TestRelatedSong(t *testing.T) {
 	assert.Equal(t, http.StatusOK, code)
 	code, _ = call("abc", "")
 	assert.Equal(t, http.StatusBadRequest, code)
+}
+
+// Released apps repeat a failed page at once, for as long as the song screen is open.
+func TestRelatedSongSlowsDownFailures(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	require.NoError(t, db.Close())
+	c, rec := pkg.NewTestGinContext("GET", "/related?page=2&size=10", "")
+	memberCtx(1)(c)
+	c.Params = gin.Params{{Key: "songId", Value: "1"}}
+	start := time.Now()
+	RelatedSong(db, airec.Deps{DB: db})(c)
+	assert.Equal(t, http.StatusInternalServerError, rec.Code)
+	assert.GreaterOrEqual(t, time.Since(start), relatedFailDelay)
 }
