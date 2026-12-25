@@ -289,7 +289,7 @@ dialog::backdrop { background: rgba(0, 0, 0, .7); }
       put(String(i + 1), left, y, 48, 48, 800, 0.75, 60);
       put(String(s.number), right, y, 56, 56, 800, 1, 230, true);
       put(s.title, left + 76, y, 50, 38, 700, 1, 590);
-      var sub = [s.sub, mixed ? s.artist : ''].filter(Boolean).join(' · ');
+      var sub = [mixed ? s.artist : '', s.sub].filter(Boolean).join(' · '); // 넘치면 뒤가 잘린다
       if (sub) { put(sub, left + 76, y + 52, 34, 30, 400, 0.85, 836); }
     });
     var qr = qrcode(0, 'M');
