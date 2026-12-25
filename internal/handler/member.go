@@ -143,8 +143,8 @@ func Withdraw(db *sql.DB, redis *redis.Client) gin.HandlerFunc {
 			return
 		}
 
-		// 이 회원이 연 코노 방과 적어 둔 키를 지운다. 회원 행은 남으므로 직접 지운다
-		for _, query := range []string{`delete from room where host_member_id = $1`, `delete from member_song_key where member_id = $1`} {
+		// 이 회원이 연 코노 방, 적어 둔 키, 광고 수신 동의를 지운다. 회원 행은 남으므로 직접 지운다
+		for _, query := range []string{`delete from room where host_member_id = $1`, `delete from member_song_key where member_id = $1`, `delete from member_marketing_consent where member_id = $1`} {
 			if _, err := db.ExecContext(c.Request.Context(), query, memberId); err != nil {
 				pkg.SendToSentryWithStack(c, err)
 				pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
