@@ -394,8 +394,9 @@ func ConvertToSongSearchInfoResponses(songs models.SongInfoSlice, keepSongMap ma
 
 var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 
-// searchSongs: col은 코드 상수만 넘긴다(SQL에 직접 들어간다). 공백만 있는 검색어는 DB를 조회하지 않는다.
-func searchSongs(ctx context.Context, db *sql.DB, col string, keyword string, limit, offset int) (models.SongInfoSlice, error) {
+// searchSongs: col과 closest는 코드 상수만 넘긴다(SQL에 직접 들어간다). closest는 검색어(?)에 얼마나 맞는지이고, 똑같이 맞으면 원곡·인기곡이 먼저다.
+// 공백만 있는 검색어는 DB를 조회하지 않는다.
+func searchSongs(ctx context.Context, db *sql.DB, col, closest string, keyword string, limit, offset int) (models.SongInfoSlice, error) {
 	kw := strings.Join(strings.Fields(keyword), "")
 	if kw == "" {
 		return models.SongInfoSlice{}, nil
@@ -403,15 +404,17 @@ func searchSongs(ctx context.Context, db *sql.DB, col string, keyword string, li
 	esc := likeEscaper.Replace(kw)
 	return models.SongInfos(
 		qm.Where(`(replace(`+col+`, ' ', '') ILIKE '%' || ? || '%' OR `+col+`_chosung ILIKE ? || '%')`, esc, esc),
-		qm.OrderBy(`(replace(`+col+`, ' ', '') ILIKE ? || '%' OR `+col+`_chosung ILIKE ? || '%') DESC, similarity(`+col+`, ?) DESC, song_info_id`, esc, esc, kw),
+		qm.OrderBy(`(replace(`+col+`, ' ', '') ILIKE ? || '%' OR `+col+`_chosung ILIKE ? || '%') DESC, `+closest+` DESC,
+			(coalesce(is_mr, false) OR coalesce(is_live, false)), melon_likes DESC NULLS LAST, song_info_id`, esc, esc, kw),
 		qm.Limit(limit), qm.Offset(offset),
 	).All(ctx, db)
 }
 
 func searchSongsByName(ctx context.Context, db *sql.DB, keyword string, limit, offset int) (models.SongInfoSlice, error) {
-	return searchSongs(ctx, db, "song_name", keyword, limit, offset)
+	return searchSongs(ctx, db, "song_name", "similarity(song_name, ?)", keyword, limit, offset)
 }
 
 func searchSongsByArtist(ctx context.Context, db *sql.DB, keyword string, limit, offset int) (models.SongInfoSlice, error) {
-	return searchSongs(ctx, db, "artist_name", keyword, limit, offset)
+	// 괄호 앞(피처링·소속 그룹을 뺀) 가수 중에 검색어와 같은 이름이 있는지
+	return searchSongs(ctx, db, "artist_name", `(lower(?) = ANY(string_to_array(split_part(lower(replace(artist_name, ' ', '')), '(', 1), ',')))`, keyword, limit, offset)
 }
