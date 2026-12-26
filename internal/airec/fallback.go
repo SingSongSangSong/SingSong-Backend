@@ -1,6 +1,7 @@
 package airec
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"regexp"
@@ -134,7 +135,7 @@ var artistAlias = map[string]string{
 	"sunmi": "선미", "chungha": "청하", "paulkim": "폴킴", "jannabi": "잔나비", "davichi": "다비치", "melomance": "멜로망스",
 	"shinhwa": "신화", "sechskies": "젝스키스", "boa": "보아", "loona": "이달의 소녀", "gidle": "(여자)아이들", "g-idle": "(여자)아이들",
 	"(g)i-dle": "(여자)아이들", "sgwannabe": "SG워너비", "teentop": "틴탑", "ses": "S.E.S", "vos": "V.O.S",
-	"kwill": "K.Will", "gd": "G-DRAGON",
+	"kwill": "K.Will", "gd": "G-DRAGON", "악동뮤지션": "AKMU", "악뮤": "AKMU", "tvxq": "동방신기",
 }
 
 // ArtistAlias returns the DB name for a typed artist name filed in the other language, or "".
@@ -317,8 +318,24 @@ func resolveArtists(ctx context.Context, db *sql.DB, names []string) []string {
 	if db == nil {
 		return names
 	}
+	if len(names) == 0 {
+		return nil
+	}
 	var out []string
+	add := func(name string) {
+		if !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	names = withUnits(names)
+	main := mainArtists(ctx, db, names)
 	for _, n := range names {
+		if len(main[artistKey(n)]) > 0 {
+			for _, a := range main[artistKey(n)] {
+				add(a)
+			}
+			continue
+		}
 		name, exact, ok := lookupArtist(ctx, db, n)
 		if !exact && n != "" && !hangul.MatchString(n) { // "SOONSOONHEE" is filed as 순순희; a lookalike name must not win over it
 			if db.QueryRowContext(ctx, `select s.artist_name from song_foreign_name f join song_info s using (song_info_id)
@@ -337,8 +354,83 @@ func resolveArtists(ctx context.Context, db *sql.DB, names []string) []string {
 				name, ok = found[0], true
 			}
 		}
-		if ok && !slices.Contains(out, name) {
-			out = append(out, name)
+		if ok {
+			add(name)
+		}
+	}
+	return out
+}
+
+// artistUnits are teams that song_info files only under their units.
+var artistUnits = map[string][]string{"NCT": {"NCT 127", "NCT DREAM", "NCT U", "NCT WISH", "NCT 도재정"}}
+
+func withUnits(names []string) (out []string) {
+	for _, n := range names {
+		team := strings.ToUpper(cmp.Or(ArtistAlias(n), strings.TrimSpace(n)))
+		if units := artistUnits[team]; units != nil {
+			out = append(out, units...)
+		} else {
+			out = append(out, n)
+		}
+	}
+	return
+}
+
+// artistKey folds a whole singer name, brackets included: "F(X)" is "fx", never "f".
+func artistKey(name string) string {
+	return squash(strings.NewReplacer("(", "", ")", "", "[", "", "]", "", "{", "", "}", "").Replace(name))
+}
+
+// mainArtists finds the DB names of singers by artistKey. One singer is filed as "위너(WINNER)", under two spellings
+// (IVE and IVE(아이브)) or by an English name, so the entries with the most Melon likes win: the top one and any with a
+// tenth of its likes. A Hangul name in brackets counts only when nothing else matches, as it can be the singer's group;
+// so do entries for one song with a guest, "지코(Feat.IU)".
+func mainArtists(ctx context.Context, db *sql.DB, names []string) map[string][]string {
+	typed := map[string][]string{} // folded spelling → keys of the names that may be meant
+	var keys []string
+	for _, n := range names {
+		if artistKey(n) == "" {
+			continue
+		}
+		// an English name must match to the letter: NO:EL is not 노을 (Noel)
+		for _, k := range []string{artistKey(n), artistKey(ArtistAlias(n)), "en:" + strings.ToLower(strings.Join(strings.Fields(n), ""))} {
+			if k != "" {
+				typed[k] = append(typed[k], artistKey(n))
+				keys = append(keys, k)
+			}
+		}
+	}
+	type entry struct {
+		name  string
+		tier  int
+		likes float64
+	}
+	var k string
+	var e entry
+	found := map[string][]entry{}
+	const fold = `lower(regexp_replace(artist_name, '[[:space:][:punct:]]', '', 'g'))`
+	err := scan(ctx, db, `with a as materialized (select artist_name, sum(coalesce(melon_likes, 0))::float8 likes from song_info where deleted_at is null group by 1)
+		select k, artist_name, min(tier), max(likes) from (
+			select k, artist_name, tier, likes from a, lateral (values (`+fold+`, 1), (`+sqlKey("artist_name")+`, case when artist_name ~* '\((feat|with|prod|narr|vocal|duet)' then 3 else 1 end),
+				(lower(substring(artist_name from '\(([가-힣]+)\)')), 2)) v(k, tier) where k = any($1)
+			union all select 'en:' || lower(replace(f.artist_en, ' ', '')), a.artist_name, 1, a.likes
+				from song_foreign_name f join song_info s using (song_info_id) join a using (artist_name)
+				where s.deleted_at is null and 'en:' || lower(replace(f.artist_en, ' ', '')) = any($1)) m
+		group by 1, 2 order by 3, 4 desc, 2`, []any{keys}, func() []any { return []any{&k, &e.name, &e.tier, &e.likes} }, func() {
+		for _, n := range typed[k] {
+			found[n] = append(found[n], e)
+		}
+	})
+	if err != nil {
+		return nil // the caller then looks each name up by itself
+	}
+	out := map[string][]string{}
+	for n, es := range found {
+		slices.SortStableFunc(es, func(a, b entry) int { return cmp.Or(a.tier-b.tier, cmp.Compare(b.likes, a.likes)) })
+		for _, x := range es {
+			if x.tier == es[0].tier && x.likes*10 >= es[0].likes && !slices.Contains(out[n], x.name) {
+				out[n] = append(out[n], x.name)
+			}
 		}
 	}
 	return out

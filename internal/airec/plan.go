@@ -8,6 +8,7 @@ import (
 	"errors"
 	"maps"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -30,13 +31,21 @@ type Plan struct {
 	Titles      []SongRef `json:"titles,omitempty"`      // songs the AI knows fit; used only when song_info has them
 }
 
+// planFields is the order Gemini fills the plan in: meaning first, song titles last. Every field is required, because
+// Gemini leaves optional ones out.
+var planFields = []string{"understood", "count", "my_songs", "new_to_me", "popular", "fame", "songs", "songs_like", "artists", "exclude_artists",
+	"like_artists", "gender", "difficulty", "vocal", "country", "genres", "tags", "exclude_tags", "year_from", "year_to", "want_mr", "want_live", "titles"}
+
 var planSchema = func() map[string]any {
 	props := maps.Clone(querySchema["properties"].(map[string]any))
 	props["understood"], props["fame"], props["my_songs"] = str(), str(), str()
 	boolean := map[string]any{"type": "BOOLEAN"}
 	props["count"], props["new_to_me"], props["songs_like"] = map[string]any{"type": "INTEGER"}, boolean, boolean
-	props["exclude_tags"], props["titles"] = strs(), props["songs"]
-	return map[string]any{"type": "OBJECT", "properties": props}
+	ref := []string{"title", "artist"}
+	refs := map[string]any{"type": "ARRAY", "items": map[string]any{"type": "OBJECT", "required": ref, "propertyOrdering": ref,
+		"properties": map[string]any{"title": str(), "artist": str()}}}
+	props["exclude_tags"], props["songs"], props["titles"] = strs(), refs, refs
+	return map[string]any{"type": "OBJECT", "properties": props, "required": planFields, "propertyOrdering": planFields}
 }()
 
 // langName is the reply language by app language; "" is the Korean app.
@@ -45,7 +54,7 @@ var langName = map[string]string{"": "Korean", "en": "English", "vi": "Vietnames
 
 func planPrompt(v Vocab, taste string) string {
 	s := `You help someone at a Korean coin karaoke pick songs. First work out what they really want, then fill in the search plan. ` +
-		`Never add a condition they did not ask for: leave it empty.
+		`Write every field. Never add a condition they did not ask for: write "", 0, false or [] there.
 understood: one short sentence, in the language of the request, saying what they want.
 count: how many songs they ask for, 0 when they do not say.
 my_songs: "keep" when the songs must come from their own saved list (내 보관함, 내 플리, 담아둔), "sung" when from songs they sang before, "similar" when they want other songs like their own, else empty.
@@ -57,12 +66,13 @@ titles: up to 25 real songs you are sure exist, with their singers, that fit the
 songs: only songs the request itself names. songs_like: true when they want songs like it, false when they just typed the title. artists: singers whose own songs are wanted. exclude_artists: singers to leave out (X 말고, X 빼고). ` +
 		`like_artists: singers named only for the vibe (X 같은, X 스타일); not also in artists.
 gender: male, female or mixed, the singer's gender (girl group is female, boy group is male). difficulty: easy or hard. vocal: high or low, only when they speak about pitch.
+year_from, year_to: 0 unless they name years or an era. want_mr, want_live: true only when they ask for MR or live versions.
 country: one of ` + strings.Join(v.Countries, ", ") + `, only when they ask for pop, J-pop or one country's songs.
 genres: from ` + strings.Join(v.Genres, ", ") + `.
 tags: moods they want, from ` + strings.Join(Tags, ", ") + ` (finale: last song of the night, office: company dinner, ssum: flirting, classics: old favourites). exclude_tags: moods they do not want or that clash with the request, from the same list.
 How to read common requests:
 - 여자키로/남자키로 means singing in another key. Keep the original singer's gender as stated, put high in exclude_tags.
-- 목풀기, 발성체크, 노래연습 means comfortable songs to warm up or practise with: difficulty easy, exclude high, leave vocal empty.
+- 목풀기, 발성체크, 노래연습 means comfortable songs to warm up or practise with: difficulty easy, tags ballads, exclude_tags high, dance and hiphop, leave vocal empty.
 - A song to sing for a boyfriend, girlfriend or a wedding is a love song: put breakup in exclude_tags. It is not a duet unless they say so.`
 	if taste != "" {
 		s += "\nAbout this person (use it only to choose among songs that fit; the request always wins):\n" + taste
@@ -75,7 +85,7 @@ How to read common requests:
 func PlanCached(ctx context.Context, d Deps, v Vocab, text, lang, taste string) (Plan, string, error) {
 	text = Normalize(text)
 	sum := sha1.Sum([]byte(text + "\x00" + lang + "\x00" + taste))
-	key := "airec:p1:" + hex.EncodeToString(sum[:])
+	key := "airec:p3:" + hex.EncodeToString(sum[:])
 	var p Plan
 	if d.RDB != nil {
 		if b, err := d.RDB.Get(ctx, key).Bytes(); err == nil && json.Unmarshal(b, &p) == nil {
@@ -158,6 +168,13 @@ func decodePlan(raw []byte, v Vocab) (Plan, error) {
 		Fame: one(r.Fame, "everyone", "hidden"), Mine: one(r.MySongs, "keep", "sung", "similar"), New: r.NewToMe, Like: r.SongsLike}
 	if p.Count < 1 {
 		p.Count = maxCount
+	}
+	// Few songs have difficulty reviews, so the search goes by pitch: hard songs are high, easy ones are not.
+	switch high := "high"; {
+	case q.Difficulty == "hard" && !slices.Contains(p.ExcludeTags, high) && !slices.Contains(q.Tags, high):
+		p.Cond.Tags = append(p.Cond.Tags, high)
+	case q.Difficulty == "easy" && !slices.Contains(p.ExcludeTags, high) && !slices.Contains(q.Tags, high):
+		p.ExcludeTags = append(p.ExcludeTags, high)
 	}
 	for _, t := range r.Titles {
 		if t.Title != "" && t.Artist != "" && len(p.Titles) < maxTitles { // without a singer the wrong song would match

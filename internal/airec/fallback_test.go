@@ -270,3 +270,31 @@ func TestArtistAlias(t *testing.T) {
 		}
 	}
 }
+
+// Singers are filed as "이름(영문)", under two spellings, or next to duets: the entry most people sing wins.
+func TestResolveArtistsPicksTheMainEntry(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	for _, s := range []tsong{
+		{name: "릴리릴리", artist: "위너(WINNER)", likes: 200000}, {name: "유닛곡", artist: "위너(WINNER)(민호&태현)", likes: 5000}, {name: "손님곡", artist: "위너(WINNER)(Feat.IU)", likes: 90000},
+		{name: "I AM", artist: "IVE(아이브)", likes: 220000}, {name: "옛곡", artist: "IVE", likes: 3000},
+		{name: "밤편지", artist: "IU", likes: 440000}, {name: "별 보러 갈래", artist: "아이유,박보검", likes: 9000},
+		{name: "LOVE 119", artist: "RIIZE", likes: 90000}, {name: "SOLO", artist: "제니(JENNIE)", likes: 300000}, {name: "Mantra", artist: "제니", likes: 600000},
+		{name: "낙하", artist: "AKMU(악뮤)", likes: 90000}, {name: "이불", artist: "NO:EL(장용준)", likes: 5000}, {name: "4 Walls", artist: "F(X)", likes: 80000}, {name: "가짜", artist: "F&F", likes: 10},
+		{name: "영웅", artist: "NCT 127", likes: 140000}, {name: "Candy", artist: "NCT DREAM", likes: 180000}, {name: "BOSS", artist: "NCT U", likes: 90000},
+	} {
+		addSong(t, db, s)
+	}
+	nameless := addSong(t, db, tsong{name: "이름없음", artist: "빈가수", likes: 90000})
+	mustExec(t, db, `insert into song_foreign_name (song_info_id, artist_en) values ($1, '')`, nameless)
+	noel := addSong(t, db, tsong{name: "청혼", artist: "노을", likes: 90000})
+	mustExec(t, db, `insert into song_foreign_name (song_info_id, artist_en) values ($1, 'Noel')`, noel)
+	for in, want := range map[string][]string{
+		"위너": {"위너(WINNER)"}, "winner": {"위너(WINNER)"}, "IVE": {"IVE(아이브)"}, "아이브": {"IVE(아이브)"}, "아이유": {"IU"},
+		"제니": {"제니", "제니(JENNIE)"}, "f(x)": {"F(X)"}, "nct": {"NCT 127", "NCT DREAM", "NCT U"}, "엔시티": {"NCT 127", "NCT DREAM", "NCT U"},
+		"nct dream": {"NCT DREAM"}, "악동뮤지션": {"AKMU(악뮤)"}, "NO:EL": {"NO:EL(장용준)"}, "noel": {"노을"}, "없는가수": nil, "": nil,
+	} {
+		if got := resolveArtists(context.Background(), db, []string{in}); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: got %v, want %v", in, got, want)
+		}
+	}
+}

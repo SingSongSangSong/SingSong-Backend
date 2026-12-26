@@ -212,8 +212,8 @@ func TestAskSharingTellsTaste(t *testing.T) {
 	mustExec(t, db, `update member set nickname = '별명비밀', email = 'secret@mail.com', birthyear = 1987, gender = 'FEMALE' where member_id = $1`, me)
 	mustExec(t, db, `update keep_list set keep_name = '목록비밀' where member_id = $1`, me)
 	mustExec(t, db, `insert into member_preference (member_id, vocal_range, tags) values ($1, 'low', '{breakup}')`, me)
-	a := &askGemini{plan: `{"my_songs":"keep"}`, check: pickAll}
-	res := ask(t, db, a, User{MemberID: me, Gender: "FEMALE", BirthYear: 1987}, "내 보관함", "", true)
+	a := &askGemini{plan: `{"my_songs":"keep","tags":["ballads"]}`, check: pickAll}
+	res := ask(t, db, a, User{MemberID: me, Gender: "FEMALE", BirthYear: 1987}, "내 보관함 발라드", "", true)
 	require.Len(t, a.bodies, 2)
 	assert.Equal(t, "plan", res.Path)
 	assert.Contains(t, a.bodies[0], "아는가수")
@@ -376,4 +376,21 @@ func TestAskPopularUsesChart(t *testing.T) {
 		assert.Contains(t, s, "차트")
 	}
 	assert.Equal(t, "차트0", titlesOf(res)[0])
+}
+
+// "내 보관함에서 10곡" and "새로운 노래" say nothing the AI could judge a song by; a check would only throw songs away.
+func TestAskNothingToJudgeSkipsCheck(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	likesPool(t, db, "곡", 30, 20000)
+	var ids []int64
+	for i := range 12 {
+		ids = append(ids, addSong(t, db, tsong{name: fmt.Sprintf("내곡%d", i), artist: fmt.Sprintf("나%d", i), likes: 100}))
+	}
+	me := User{MemberID: addMember(t, db, ids...)}
+	none := func([]string) string { return `{"picks":[],"reply":"x"}` }
+	res := ask(t, db, &askGemini{plan: `{"my_songs":"keep","count":10}`, check: none}, me, "내 보관함에서 10곡", "", true)
+	assert.Len(t, res.Songs, 10)
+	assert.Equal(t, "내 보관함에서 골랐어요.", res.Message)
+	res = ask(t, db, &askGemini{plan: `{"new_to_me":true}`, check: none}, User{}, "새로운 노래", "", false)
+	assert.Len(t, res.Songs, 20)
 }
