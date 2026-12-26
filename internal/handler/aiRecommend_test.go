@@ -181,7 +181,7 @@ func TestAiRecommendPlanSwitch(t *testing.T) {
 	seedSongs(t, db, 5)
 	on, off := addTestMember(t, db), insMember(t, db, "off@t.com", "KAKAO_KEY", "둘")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, `{"candidates":[{"content":{"parts":[{"text":"{\"understood\":\"발라드\",\"tags\":[\"ballads\"],\"reply\":\"잔잔한 곡이에요\",\"picks\":[{\"n\":1,\"fit\":3}]}"}]}}]}`)
+		fmt.Fprint(w, `{"candidates":[{"content":{"parts":[{"text":"{\"understood\":\"발라드\",\"tags\":[\"ballads\"],\"reply\":\"잔잔한 곡이에요\",\"perfect\":[1],\"good\":[],\"wrong\":[2,3,4,5]}"}]}}]}`)
 	}))
 	defer srv.Close()
 	call := func(id int64) map[string]any {
