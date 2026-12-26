@@ -1,6 +1,7 @@
 package airec
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"math"
@@ -37,30 +38,27 @@ func gather(ctx context.Context, d Deps, u User, pl Plan, vec []float32) ([]Scor
 	if pl.Mine != "" {
 		if how = mineEmpty; len(own) > 0 {
 			p, picked := pool{}, map[int64]bool{}
+			var skip []int64
 			if how = mineUsed; pl.Mine == "similar" {
-				how = mineSimilar
-				near, err := SimilarToSet(ctx, d, u, own[:min(len(own), 50)], own, 100)
-				if err != nil {
+				how, skip = mineSimilar, own
+				if err := addOwnNeighbours(ctx, d.DB, p, pl.Cond, own); err != nil {
 					return nil, "", err
-				}
-				for _, s := range near {
-					p.get(s.SongInfoID).Sim = s.Sim
 				}
 			} else {
 				for _, id := range own {
 					p.get(id)
-					picked[id] = true
+					picked[id] = false
 				}
 			}
-			songs, err := narrow(ctx, d, u, pl, p, picked, nil, nil)
+			songs, err := narrow(ctx, d, u, pl, p, picked, skip, nil)
 			if err != nil || len(songs) > 0 {
 				return songs, how, err
 			}
-			how = mineNoMatch
+			how = noMatch(pl)
 		}
 	}
 
-	p, picked := pool{}, map[int64]bool{} // picked: songs the AI or the member named; likes order them but never drop them
+	p, picked := pool{}, map[int64]bool{}
 	if err := addLikeArtistCandidates(ctx, d.DB, p, &pl.Cond); err != nil {
 		return nil, "", err
 	}
@@ -68,22 +66,24 @@ func gather(ctx context.Context, d Deps, u User, pl Plan, vec []float32) ([]Scor
 	if err != nil {
 		return nil, "", err
 	}
-	named := pl.Titles
-	if !pl.Like {
-		named = append(slices.Clone(pl.Cond.Songs), named...)
-		seeds = nil
-	}
-	ids, err := titleSongs(ctx, d.DB, pl.Cond, named)
+	near := len(p) > 0
+	typed := pl.Cond.Songs
+	ids, err := titleSongs(ctx, d.DB, pl.Cond, append(slices.Clone(typed), pl.Titles...))
 	if err != nil {
 		return nil, "", err
 	}
-	for _, id := range ids {
+	for i, id := range ids {
+		if id == 0 {
+			continue
+		}
 		p.get(id)
-		picked[id] = true
+		if i >= len(typed) || !pl.Like { // a song named only as a reference stays in the pool just to tell whether it is pop
+			picked[id] = picked[id] || i < len(typed)
+		}
 	}
 	stated := pl.Cond
 	stated.Songs, stated.LikeArtists, stated.ExcludeArtists = nil, nil, nil
-	if len(p) == len(ids) || stated.HasConditions() { // songs like a named one need no general search
+	if !near || stated.HasConditions() { // songs like a named one need no general search
 		if err := searchSongs(ctx, d.DB, p, pl); err != nil {
 			return nil, "", err
 		}
@@ -99,6 +99,27 @@ func gather(ctx context.Context, d Deps, u User, pl Plan, vec []float32) ([]Scor
 	}
 	songs, err := narrow(ctx, d, u, pl, p, picked, skip, seeds)
 	return songs, how, err
+}
+
+// noMatch is what to say when the member's songs were looked at but none fits.
+func noMatch(pl Plan) string {
+	if pl.Mine == "similar" { // nothing is wrong with their songs; there are just none like them
+		return ""
+	}
+	return mineNoMatch
+}
+
+// addOwnNeighbours adds the songs nearest to the mean of the member's songs that meet the stated conditions.
+// "+ 0" keeps the vector index out: it would return the nearest few and only then apply the conditions.
+func addOwnNeighbours(ctx context.Context, db *sql.DB, p pool, q Query, own []int64) error {
+	args := []any{q.WantMR, q.WantLive, own[:min(len(own), 50)], own}
+	arg := func(v any) string { args = append(args, v); return "$" + strconv.Itoa(len(args)) }
+	var id int64
+	var sim float64
+	return scan(ctx, db, `with v as materialized (select avg(embedding) a from song_embedding where song_info_id = any($3))
+		select s.song_info_id, 1 - (e.embedding <=> v.a) from v cross join song_embedding e join song_info s using (song_info_id)
+		where v.a is not null and s.deleted_at is null and s.song_info_id <> all($4)`+mrLive+hardWhere(q, arg)+
+		` order by (e.embedding <=> v.a) + 0 limit `+strconv.Itoa(semLimit), args, func() []any { return []any{&id, &sim} }, func() { p.get(id).Sim = sim })
 }
 
 // ownSongs lists the member's songs, newest first: keep, sung, or both.
@@ -123,7 +144,8 @@ func sqlKey(col string) string {
 	return `lower(regexp_replace(regexp_replace(` + col + `, '[(\[{][^)\]}]*[)\]}]', '', 'g'), '[[:space:][:punct:]]', '', 'g'))`
 }
 
-// titleSongs finds each named song by its whole title (Korean or official English) and its singer; the plain recording wins over remixes.
+// titleSongs finds each named song by its whole title (Korean or official English) and its singer; the plain recording wins
+// over remixes. The ids line up with refs, 0 for a song we do not have.
 func titleSongs(ctx context.Context, db *sql.DB, q Query, refs []SongRef) ([]int64, error) {
 	if len(refs) == 0 {
 		return nil, nil
@@ -144,13 +166,13 @@ func titleSongs(ctx context.Context, db *sql.DB, q Query, refs []SongRef) ([]int
 		[]any{q.WantMR, q.WantLive, keys}, func() []any { return []any{&r.id, &r.key, &r.en, &r.artist, &r.artEn} }, func() { rows = append(rows, r) }); err != nil {
 		return nil, err
 	}
-	var out []int64
+	out := make([]int64, len(refs))
 	for i, ref := range refs {
 		k := slices.IndexFunc(rows, func(r row) bool {
-			return keys[i] != "" && (r.key == keys[i] || r.en == keys[i]) && (ref.Artist == "" || sameArtist(r.artist, ref.Artist) || squash(r.artEn) == squash(ref.Artist))
+			return keys[i] != "" && (r.key == keys[i] || r.en == keys[i]) && (ref.Artist == "" || sameArtist(r.artist, ref.Artist) || squash(ref.Artist) != "" && squash(r.artEn) == squash(ref.Artist))
 		})
-		if k >= 0 && !slices.Contains(out, rows[k].id) {
-			out = append(out, rows[k].id)
+		if k >= 0 {
+			out[i] = rows[k].id
 		}
 	}
 	return out, nil
@@ -159,6 +181,9 @@ func titleSongs(ctx context.Context, db *sql.DB, q Query, refs []SongRef) ([]int
 // sameArtist compares a DB singer ("빅뱅/BIGBANG", "IVE(아이브)", "G-DRAGON, 빅뱅") with a typed name in either language.
 func sameArtist(db, name string) bool {
 	names := []string{squash(name)}
+	if names[0] == "" {
+		return false
+	}
 	if a := ArtistAlias(name); a != "" {
 		names = append(names, squash(a))
 	}
@@ -200,9 +225,12 @@ func searchSongs(ctx context.Context, db *sql.DB, p pool, pl Plan) error {
 	if len(want) > 0 {
 		matched = "(" + strings.Join(want, " + ") + ") desc, "
 	}
+	order := "coalesce(s.melon_likes,0) >= " + strconv.Itoa(KnownMinLikes) + " desc, -ln(1 - random()) / sqrt(coalesce(s.melon_likes,0) + 1)"
+	if q.Popular { // the current chart, not a draw
+		order = "coalesce(s.tj_score,0) + s.popularity desc, coalesce(s.melon_likes,0) desc"
+	}
 	var id int64
-	return scan(ctx, db, `select s.song_info_id from song_info s where `+where+` order by `+matched+`coalesce(s.melon_likes,0) >= `+strconv.Itoa(KnownMinLikes)+
-		` desc, -ln(1 - random()) / sqrt(coalesce(s.melon_likes,0) + 1) limit `+strconv.Itoa(limit), args, func() []any { return []any{&id} }, func() { p.get(id) })
+	return scan(ctx, db, `select s.song_info_id from song_info s where `+where+` order by `+matched+order+` limit `+strconv.Itoa(limit), args, func() []any { return []any{&id} }, func() { p.get(id) })
 }
 
 // misses reports whether c breaks a stated condition. known only counts what the DB really knows: a blank is not a miss.
@@ -225,6 +253,7 @@ func misses(q Query, c Candidate, known bool) bool {
 
 // narrow scores the pool, drops what breaks the plan and keeps maxPool songs: named songs first, then by fame and mood match,
 // then a draw that favours Melon likes (so the same question does not always get the same songs).
+// picked holds the member's own songs, titles the AI named, and (true) titles the member typed; likes order them but never drop them.
 func narrow(ctx context.Context, d Deps, u User, pl Plan, p pool, picked map[int64]bool, skip []int64, seeds []string) ([]Scored, error) {
 	if len(p) == 0 {
 		return nil, nil
@@ -234,14 +263,19 @@ func narrow(ctx context.Context, d Deps, u User, pl Plan, p pool, picked map[int
 	if err != nil {
 		return nil, err
 	}
-	pops, err := popCap(ctx, d.DB, u, q, false)
+	isSeed := func(s Scored) bool { return slices.Contains(seeds, DedupeKey(s.Title, s.Artist)) }
+	pops, err := popCap(ctx, d.DB, u, q, pl.Mine == "similar" || slices.ContainsFunc(scored, func(s Scored) bool { return isSeed(s) && Foreign(s.Candidate) }))
 	if err != nil {
 		return nil, err
 	}
-	exempt := func(s Scored) bool { return picked[s.SongInfoID] || slices.Contains(q.Artists, s.Artist) }
+	if pops >= 20 { // pop was asked for: no limit, also not in this bigger pool
+		pops = maxPool
+	}
+	isPicked := func(s Scored) bool { _, ok := picked[s.SongInfoID]; return ok }
+	exempt := func(s Scored) bool { return isPicked(s) || slices.Contains(q.Artists, s.Artist) }
 	scored = slices.DeleteFunc(scored, func(s Scored) bool {
-		if misses(q, s.Candidate, picked[s.SongInfoID]) || excluded(q, s.Artist) || slices.Contains(skip, s.SongInfoID) ||
-			slices.Contains(seeds, DedupeKey(s.Title, s.Artist)) ||
+		if misses(q, s.Candidate, isPicked(s)) || excluded(q, s.Artist) || slices.Contains(skip, s.SongInfoID) ||
+			pl.Like && isSeed(s) ||
 			slices.ContainsFunc(pl.ExcludeTags, func(t string) bool { return slices.Contains(s.Tags, t) }) {
 			return true
 		}
@@ -257,17 +291,21 @@ func narrow(ctx context.Context, d Deps, u User, pl Plan, p pool, picked map[int
 		tier, matched int
 		draw          float64
 	}
-	rs, top := make([]ranked, len(scored)), 0
+	rs := make([]ranked, len(scored))
 	for i, s := range scored {
+		s.Named = picked[s.SongInfoID]
 		tier := 2
 		switch {
-		case picked[s.SongInfoID]:
+		case s.Named:
+			tier = -1
+		case isPicked(s):
 			tier = 0
-		case s.MelonLikes >= everyoneLike || pl.Fame == "" && Known(s.Candidate) || pl.Fame == "hidden":
+		case pl.Fame == "hidden":
+			if !Known(s.Candidate) && s.MelonLikes >= hiddenLike {
+				tier = 1
+			}
+		case q.Popular || s.MelonLikes >= everyoneLike || pl.Fame == "" && Known(s.Candidate):
 			tier = 1
-		}
-		if tier < 2 {
-			top++
 		}
 		sim := max(s.Sim, s.SeedSim)
 		if sim < 0 {
@@ -276,7 +314,7 @@ func narrow(ctx context.Context, d Deps, u User, pl Plan, p pool, picked map[int
 		rs[i] = ranked{s, tier, s.CondMatched, draw(d.Rand) / (math.Sqrt(s.MelonLikes+1) * math.Exp(20*(sim-best)))}
 	}
 	slices.SortFunc(rs, func(a, b ranked) int {
-		if a.tier != b.tier && (a.tier == 0 || b.tier == 0) {
+		if a.tier != b.tier && (a.tier <= 0 || b.tier <= 0) {
 			return a.tier - b.tier
 		}
 		if a.matched != b.matched {
@@ -285,25 +323,22 @@ func narrow(ctx context.Context, d Deps, u User, pl Plan, p pool, picked map[int
 		if a.tier != b.tier {
 			return a.tier - b.tier
 		}
-		if a.draw != b.draw {
-			if a.draw < b.draw {
-				return -1
-			}
-			return 1
+		if q.Popular && a.TJ != b.TJ {
+			return cmp.Compare(b.TJ, a.TJ)
 		}
-		return int(a.SongInfoID - b.SongInfoID)
+		return cmp.Or(cmp.Compare(a.draw, b.draw), cmp.Compare(a.SongInfoID, b.SongInfoID))
 	})
 	perNamed := max(1, (maxPool+len(q.Artists)-1)/max(len(q.Artists), 1))
 	seen, per := map[string]bool{}, map[string]int{}
 	var out, late []Scored
-	for _, r := range rs {
-		s, k := r.Scored, DedupeKey(r.Title, r.Artist)
-		if seen[k] || pl.Fame == "everyone" && r.tier == 2 && !exempt(s) && top >= maxCount {
-			continue
+	take := func(s Scored) {
+		k := DedupeKey(s.Title, s.Artist)
+		if seen[k] {
+			return
 		}
 		if !exempt(s) && Foreign(s.Candidate) {
 			if pops == 0 {
-				continue
+				return
 			}
 			pops--
 		}
@@ -312,9 +347,22 @@ func narrow(ctx context.Context, d Deps, u User, pl Plan, p pool, picked map[int
 		switch isNamed := slices.Contains(q.Artists, s.Artist); {
 		case isNamed && per[s.Artist] > perNamed:
 			late = append(late, s) // the other named singers go first
-		case !isNamed && !picked[s.SongInfoID] && per[s.Artist] > 3:
+		case !isNamed && !isPicked(s) && per[s.Artist] > 3:
 		default:
 			out = append(out, s)
+		}
+	}
+	var spare []Scored // songs most people know, for when the ones everybody knows are too few
+	for _, r := range rs {
+		if pl.Fame == "everyone" && r.tier == 2 && !exempt(r.Scored) {
+			spare = append(spare, r.Scored)
+			continue
+		}
+		take(r.Scored)
+	}
+	if len(out)+len(late) < maxCount {
+		for _, s := range spare {
+			take(s)
 		}
 	}
 	out = append(out, late...)

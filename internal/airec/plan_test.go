@@ -58,6 +58,16 @@ func TestPlanKeyIsNotGender(t *testing.T) {
 	}
 }
 
+// Gemini's own reading of the singer stands unless it just mistook the key for the singer.
+func TestPlanKeyWordKeepsStatedSinger(t *testing.T) {
+	for _, c := range []struct{ text, gemini, want string }{
+		{"보이그룹 노래 여자키로 부르고 싶어", "male", "male"}, {"남돌 노래 여자키로", "female", "male"},
+		{"걸그룹 노래 여자키로", "female", "female"}, {"여자키로 부를 발라드", "female", ""},
+	} {
+		assert.Equal(t, c.want, parsePlan(t, `{"gender":"`+c.gemini+`"}`, c.text, "").Cond.Gender, c.text)
+	}
+}
+
 func TestPlanWarmupHasNoVocalRange(t *testing.T) {
 	assert.Empty(t, parsePlan(t, `{"vocal":"high"}`, "발성체크", "").Cond.Vocal)
 }

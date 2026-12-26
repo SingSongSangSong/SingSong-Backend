@@ -235,17 +235,12 @@ var (
 	genderOf   = map[string]string{"남자": "male", "남성": "male", "여자": "female", "여성": "female", "혼성": "mixed"}
 )
 
-var keyWord = regexp.MustCompile(`(여자|남자|여성|남성|여|남)\s?키`)
-
 // checkAgainstText keeps Gemini to what the sentence says (flash-lite made up years, vocal range and a song on 3 of 8
 // cached prod queries, and missed "여자" in "여자발리드"): it fills a gender the sentence names and drops years, vocal
 // range and songs the sentence gives no word for.
 func checkAgainstText(q *Query, text string) {
 	has := func(words []string) bool {
 		return slices.ContainsFunc(words, func(w string) bool { return strings.Contains(text, w) })
-	}
-	if keyWord.MatchString(text) { // "여자키로" is about the key, not the singer: only the rest of the sentence names one
-		text, q.Gender = keyWord.ReplaceAllString(text, " "), ""
 	}
 	if q.Gender == "" {
 		found := map[string]bool{}

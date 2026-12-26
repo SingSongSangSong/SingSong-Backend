@@ -4,7 +4,9 @@ import (
 	"SingSong-Server/internal/db/models"
 	"SingSong-Server/internal/pkg"
 	"database/sql"
+	"errors"
 	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/redis/go-redis/v9"
 	"github.com/volatiletech/null/v8"
 	"github.com/volatiletech/sqlboiler/v4/queries/qm"
@@ -146,7 +148,12 @@ func Withdraw(db *sql.DB, redis *redis.Client) gin.HandlerFunc {
 		// 이 회원이 연 코노 방, 적어 둔 키, 광고 수신 동의, AI가 질문을 이해한 기록을 지운다. 회원 행은 남으므로 직접 지운다
 		for _, query := range []string{`delete from room where host_member_id = $1`, `delete from member_song_key where member_id = $1`, `delete from member_marketing_consent where member_id = $1`,
 			`update llm_search_log set plan = null where member_id = $1 and plan is not null`} {
-			if _, err := db.ExecContext(c.Request.Context(), query, memberId); err != nil {
+			_, err := db.ExecContext(c.Request.Context(), query, memberId)
+			var pe *pgconn.PgError
+			if errors.As(err, &pe) && pe.Code == "42703" { // no plan column yet, so nothing to erase
+				continue
+			}
+			if err != nil {
 				pkg.SendToSentryWithStack(c, err)
 				pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
 				return

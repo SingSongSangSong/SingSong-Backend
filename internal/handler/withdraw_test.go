@@ -54,3 +54,16 @@ func TestWithdrawThenRejoin(t *testing.T) {
 	}
 	assert.Equal(t, 3, countRows(t, db, "member where email = ''"))
 }
+
+// The code may reach prod before the plan column does: leaving must still work.
+func TestWithdrawWithoutPlanColumn(t *testing.T) {
+	db, rdb := pkg.NewTestPG(t), pkg.NewTestRedis(t)
+	_, err := db.Exec(`alter table llm_search_log drop column plan`)
+	require.NoError(t, err)
+	id := addTestMember(t, db)
+	c, rec := pkg.NewTestGinContext("POST", "/withdraw", `{"refreshToken":"r"}`)
+	c.Set("memberId", id)
+	Withdraw(db, rdb)(c)
+	assert.Equal(t, 200, rec.Code, rec.Body.String())
+	assert.Equal(t, 1, countRows(t, db, "member where member_id = $1 and deleted_at is not null", id))
+}

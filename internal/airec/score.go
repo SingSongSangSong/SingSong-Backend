@@ -70,6 +70,7 @@ type Scored struct {
 	Candidate
 	Score   float64
 	Reasons []string
+	Named   bool // Ask only: the title the member typed, shown first
 }
 
 func norm(x, max float64) float64 {
@@ -113,7 +114,7 @@ func ScoreAll(q Query, p Pref, cs []Candidate) []Scored {
 			bonus -= 1 // ...and a known song that misses a hard condition never jumps a lesser-known true match
 		}
 		c.Taste = personal(q, p, c)
-		out[i] = Scored{c, wMatch*match + wPop*pop + 0.2*c.Taste + bonus, reasons(q, c, pop, nTJ)}
+		out[i] = Scored{c, wMatch*match + wPop*pop + 0.2*c.Taste + bonus, reasons(q, c, pop, nTJ), false}
 	}
 	return out
 }

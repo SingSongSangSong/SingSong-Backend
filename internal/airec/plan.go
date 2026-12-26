@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -49,6 +50,7 @@ understood: one short sentence, in the language of the request, saying what they
 count: how many songs they ask for, 0 when they do not say.
 my_songs: "keep" when the songs must come from their own saved list (내 보관함, 내 플리, 담아둔), "sung" when from songs they sang before, "similar" when they want other songs like their own, else empty.
 new_to_me: true when they want songs they have not tried yet.
+popular: true only when they want what is on the chart now (인기, 요즘 차트).
 fame: "everyone" for songs everybody knows, famous songs, title tracks or sing-alongs; "hidden" for little-known gems; else empty.
 titles: up to 25 real songs you are sure exist, with their singers, that fit the request. Fill it whenever the request needs knowledge about music ` +
 		`(idols, generations, title tracks, a drama, an occasion, a purpose, a mood, songs like another song). Spread them over many singers. Leave it empty when my_songs is keep or sung.
@@ -99,7 +101,7 @@ func PlanCached(ctx context.Context, d Deps, v Vocab, text, lang, taste string) 
 	}
 	addNegatedArtists(&p.Cond, text)
 	if !foreign {
-		checkAgainstText(&p.Cond, text)
+		checkAgainstText(&p.Cond, singerText(&p.Cond, text))
 	}
 	if d.DB != nil {
 		resolveQueryArtists(ctx, d.DB, &p.Cond)
@@ -108,6 +110,30 @@ func PlanCached(ctx context.Context, d Deps, v Vocab, text, lang, taste string) 
 		d.RDB.Set(ctx, key, b, 24*time.Hour) // cache errors are ignored
 	}
 	return p, "plan", nil
+}
+
+var (
+	keyWord   = regexp.MustCompile(`(여|남)(?:자|성)?\s?키`)
+	groupWord = map[string]string{"걸그룹": "female", "여돌": "female", "여가수": "female", "보이그룹": "male", "남돌": "male", "남가수": "male"}
+)
+
+// singerText returns text without "여자키", which is about the key and not the singer. Gemini's gender stays unless it is
+// the key's own (then it may be that mistake); the rest of the sentence decides.
+func singerText(q *Query, text string) string {
+	m := keyWord.FindStringSubmatch(text)
+	if m == nil {
+		return text
+	}
+	if q.Gender == map[string]string{"여": "female", "남": "male"}[m[1]] {
+		q.Gender = ""
+	}
+	text = keyWord.ReplaceAllString(text, " ")
+	for w, g := range groupWord {
+		if strings.Contains(text, w) {
+			q.Gender = g
+		}
+	}
+	return text
 }
 
 func decodePlan(raw []byte, v Vocab) (Plan, error) {

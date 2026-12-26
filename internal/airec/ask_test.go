@@ -182,13 +182,18 @@ func TestAskWithoutSharingSendsNothingPersonal(t *testing.T) {
 	db := pkg.NewTestPG(t)
 	kept := addSong(t, db, tsong{name: "비밀곡", artist: "비밀가수", genre: "발라드", likes: 90000})
 	likesPool(t, db, "남", 25, 90000)
+	addEmb(t, db, kept, axisVec(1, 2, 0))
+	addEmb(t, db, addSong(t, db, tsong{name: "닮은곡", artist: "나", likes: 90000}), axisVec(1, 2, 0.1))
 	me := addMember(t, db, kept)
 	for _, plan := range []string{`{"my_songs":"keep"}`, `{"my_songs":"similar"}`, `{"tags":["ballads"]}`, `{"new_to_me":true}`} {
 		a := &askGemini{plan: plan, check: pickAll}
 		res := ask(t, db, a, User{MemberID: me}, "내 보관함", "", false)
 		assert.NotEmpty(t, res.Songs, plan)
-		for _, b := range a.bodies[:1] {
-			assert.NotContains(t, b, "비밀", plan)
+		for i, b := range a.bodies {
+			if i == 0 || strings.Contains(plan, "new_to_me") { // elsewhere the song may be an ordinary candidate, unmarked
+				assert.NotContains(t, b, "비밀", plan)
+			}
+			assert.NotContains(t, b, "About this person", plan)
 		}
 		if strings.Contains(plan, "my_songs") {
 			assert.Len(t, a.bodies, 1, plan)
@@ -245,6 +250,7 @@ func TestMineLinesInEveryLanguage(t *testing.T) {
 func TestCleanReply(t *testing.T) {
 	long := strings.Repeat("가", 61)
 	for in, want := range map[string]string{
+		"'봄날' 같은 잔잔한 곡이에요": "",
 		" 신나는 곡 위주로 골랐어요 ": "신나는 곡 위주로 골랐어요", "https://a.b 보세요": "", "www.a.b": "", "번호는 82072예요": "", `"봄날" 추천`: "", "‘봄날’ 추천": "", long: "", "1990년대 곡이에요": "1990년대 곡이에요",
 		"두 줄\n이에요": "두 줄 이에요",
 	} {
@@ -266,4 +272,108 @@ func TestAskSpreadsNamedSingers(t *testing.T) {
 		per[s.Artist]++
 	}
 	assert.Equal(t, map[string]int{"팀0": 2, "팀1": 2, "팀2": 2, "팀3": 2, "팀4": 2}, per)
+}
+
+// None of the member's songs passes the check: other songs are picked, and the answer says so.
+func TestAskOwnSongsAllRejected(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	kept := addSong(t, db, tsong{name: "내발라드", artist: "가", genre: "발라드", likes: 90000})
+	likesPool(t, db, "남", 25, 90000)
+	a := &askGemini{plan: `{"my_songs":"keep","tags":["dance"]}`}
+	a.check = func(songs []string) string {
+		if len(songs) == 1 {
+			return `{"picks":[],"reply":"없어요"}`
+		}
+		return pickAll(songs)
+	}
+	res := ask(t, db, a, User{MemberID: addMember(t, db, kept)}, "내 보관함에서 신나는 노래", "", true)
+	assert.Len(t, res.Songs, 20)
+	assert.NotContains(t, titlesOf(res), "내발라드")
+	assert.Equal(t, mineLine[""].noMatch, res.Message)
+}
+
+// Without sharing the AI cannot judge the member's songs, so the server keeps only those with the asked mood.
+func TestAskOwnSongsKeepMoodWithoutSharing(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	ids := []int64{addSong(t, db, tsong{name: "신나는곡", artist: "가", likes: 10, tags: []string{"dance"}})}
+	for i := range 5 {
+		ids = append(ids, addSong(t, db, tsong{name: fmt.Sprintf("잔잔한곡%d", i), artist: "나", likes: 90000, tags: []string{"ballads"}}))
+	}
+	a := &askGemini{plan: `{"my_songs":"keep","tags":["dance"]}`, check: pickAll}
+	me := addMember(t, db, ids...)
+	assert.Equal(t, []string{"신나는곡"}, titlesOf(ask(t, db, a, User{MemberID: me}, "내 보관함에서 신나는 노래", "", false)))
+
+	likesPool(t, db, "남", 25, 90000)
+	a = &askGemini{plan: `{"my_songs":"keep","tags":["breakup"]}`, check: pickAll}
+	res := ask(t, db, a, User{MemberID: me}, "내 보관함에서 이별 노래", "", false)
+	assert.Len(t, res.Songs, 20)
+	assert.Equal(t, mineLine[""].noMatch, res.Message)
+}
+
+// Valid JSON that does not hold an answer is a failed check, not "nothing fits".
+func TestAskIncompleteCheckShowsCandidates(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	likesPool(t, db, "곡", 25, 20000)
+	for _, reply := range []string{`{"picks":[{"n":1},{"n":2}],"reply":"x"}`, `{"reply":"x"}`, `{}`, `null`, `{"picks":[{"n":99,"fit":3}]}`} {
+		res := ask(t, db, &askGemini{plan: `{"tags":["ballads"]}`, check: func([]string) string { return reply }}, User{}, "노래", "", false)
+		assert.Len(t, res.Songs, 20, reply)
+		assert.Equal(t, "plan_unchecked", res.Path, reply)
+	}
+}
+
+func TestAskNoTimeLeftSkipsCheck(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	likesPool(t, db, "곡", 25, 20000)
+	defer func(d time.Duration) { askBudget = d }(askBudget)
+	askBudget = 500 * time.Millisecond
+	a := &askGemini{plan: `{"tags":["ballads"]}`, check: pickAll}
+	res := ask(t, db, a, User{}, "노래", "", false)
+	assert.Len(t, res.Songs, 20)
+	assert.Len(t, a.bodies, 1)
+}
+
+// "아이유 숨은 명곡" is more than a singer: it is checked, and her lesser-known songs come first.
+func TestAskHiddenSongsOfSinger(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	for i := range 25 {
+		addSong(t, db, tsong{name: fmt.Sprintf("히트%d", i), artist: "아이유", likes: 300000})
+		addSong(t, db, tsong{name: fmt.Sprintf("숨은%d", i), artist: "아이유", likes: 5000})
+	}
+	a := &askGemini{plan: `{"artists":["아이유"],"fame":"hidden"}`, check: pickAll}
+	for _, s := range titlesOf(ask(t, db, a, User{}, "아이유 숨은 명곡", "", false)) {
+		assert.Contains(t, s, "숨은")
+	}
+	assert.Len(t, a.bodies, 2)
+}
+
+// A typed title comes first whatever the likes of the songs the AI adds, and is checked like any other question.
+func TestAskTypedTitleComesFirst(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	addSong(t, db, tsong{name: "붉은노을", artist: "빅뱅", likes: 30000})
+	var titles []string
+	for i := range 10 {
+		addSong(t, db, tsong{name: fmt.Sprintf("큰곡%d", i), artist: fmt.Sprintf("가수%d", i), likes: 300000})
+		titles = append(titles, fmt.Sprintf(`{"title":"큰곡%d","artist":"가수%d"}`, i, i))
+	}
+	a := &askGemini{plan: `{"songs":[{"title":"붉은노을"}],"titles":[` + strings.Join(titles, ",") + `]}`, check: pickAll}
+	res := ask(t, db, a, User{}, "붉은노을", "", false)
+	assert.Equal(t, "붉은노을", titlesOf(res)[0])
+	assert.Len(t, res.Songs, 11)
+
+	a = &askGemini{plan: `{"songs":[{"title":"없는제목"}]}`, check: func([]string) string { return `{"picks":[],"reply":""}` }}
+	assert.Empty(t, ask(t, db, a, User{}, "없는제목", "", false).Songs) // not 20 unrelated songs
+}
+
+// "인기 노래" means what is on the chart now, not songs with the most Melon likes.
+func TestAskPopularUsesChart(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	likesPool(t, db, "옛", 60, 300000)
+	for i := range 20 {
+		addSong(t, db, tsong{name: fmt.Sprintf("차트%d", i), artist: fmt.Sprintf("차트가수%d", i), likes: 8000, tj: float64(100 - i)})
+	}
+	res := ask(t, db, &askGemini{plan: `{"popular":true}`, check: pickAll}, User{}, "인기 노래", "", false)
+	for _, s := range titlesOf(res) {
+		assert.Contains(t, s, "차트")
+	}
+	assert.Equal(t, "차트0", titlesOf(res)[0])
 }

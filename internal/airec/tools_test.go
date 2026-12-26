@@ -211,3 +211,58 @@ func TestGatherGuestGetsNoPopUnlessAsked(t *testing.T) {
 	got, _ = gathered(t, db, User{}, Plan{Titles: []SongRef{{"팝곡", "A"}}}) // the AI picked it for this request
 	assert.Contains(t, got, "팝곡")
 }
+
+func TestGatherForeignReferenceSongAllowsPop(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	seed := addSong(t, db, tsong{name: "Shape of You", artist: "Ed Sheeran", country: "ENG", likes: 90000})
+	addEmb(t, db, seed, axisVec(1, 2, 0))
+	for i := range 5 {
+		addEmb(t, db, addSong(t, db, tsong{name: fmt.Sprintf("Pop%d", i), artist: fmt.Sprintf("P%d", i), country: "ENG", likes: 90000}), axisVec(1, 2, 0.1))
+	}
+	for _, like := range []bool{true, false} {
+		got, _ := gathered(t, db, User{}, Plan{Like: like, Cond: Query{Songs: []SongRef{{"Shape of You", "Ed Sheeran"}}}})
+		assert.Contains(t, got, "Pop0")
+		assert.Equal(t, !like, slices.Contains(got, "Shape of You"))
+	}
+}
+
+// The question wins over the member's usual singer gender.
+func TestGatherSimilarToMineOtherGender(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	kept := addSong(t, db, tsong{name: "담은곡", artist: "가", gender: "남성", likes: 90000})
+	addEmb(t, db, kept, axisVec(1, 2, 0))
+	for i := range 120 { // the nearest 100 are all men
+		addEmb(t, db, addSong(t, db, tsong{name: fmt.Sprintf("남%d", i), artist: fmt.Sprintf("남%d", i), gender: "남성", likes: 90000}), axisVec(1, 2, 0.01))
+	}
+	for i := range 5 {
+		addEmb(t, db, addSong(t, db, tsong{name: fmt.Sprintf("여%d", i), artist: fmt.Sprintf("여%d", i), gender: "여성", likes: 90000}), axisVec(1, 2, 0.2))
+	}
+	got, how := gathered(t, db, User{MemberID: addMember(t, db, kept), Gender: "MALE"}, Plan{Mine: "similar", Cond: Query{Gender: "female"}})
+	assert.Equal(t, mineSimilar, how)
+	assert.Len(t, got, 5)
+}
+
+func TestGatherPopFillsWholePool(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	for i := range 60 {
+		addSong(t, db, tsong{name: fmt.Sprintf("Pop%d", i), artist: fmt.Sprintf("P%d", i), country: "ENG", likes: 90000})
+	}
+	got, _ := gathered(t, db, User{}, Plan{Cond: Query{Country: "ENG"}})
+	assert.Len(t, got, maxPool)
+}
+
+// A few singers own the biggest hits: the per-singer cap must not leave the answer short.
+func TestGatherFameEveryoneCountsAfterCap(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	for i := range 40 {
+		addSong(t, db, tsong{name: fmt.Sprintf("큰%d", i), artist: fmt.Sprintf("스타%d", i%2), likes: 60000})
+	}
+	likesPool(t, db, "중", 30, 20000)
+	got, _ := gathered(t, db, User{}, Plan{Fame: "everyone"})
+	assert.GreaterOrEqual(t, len(got), 20)
+}
+
+func TestSameArtistNeedsAName(t *testing.T) {
+	assert.False(t, sameArtist("빅뱅", "(드라마 OST)"))
+	assert.False(t, sameArtist("(드라마 OST)", "(드라마 OST)"))
+}
