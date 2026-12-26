@@ -93,7 +93,7 @@ func TestAiRecommendLogsSearch(t *testing.T) {
 // The server may roll out before the path/song_ids columns exist; the search is still logged.
 func TestAiRecommendLogsSearchWithoutNewColumns(t *testing.T) {
 	db := pkg.NewTestPG(t)
-	_, err := db.Exec(`alter table llm_search_log drop column path, drop column song_ids`)
+	_, err := db.Exec(`alter table llm_search_log drop column path, drop column song_ids, drop column plan`)
 	require.NoError(t, err)
 	id := addTestMember(t, db)
 	seedSongs(t, db, 3)
@@ -172,4 +172,71 @@ func TestAiRecommendAppLang(t *testing.T) {
 		require.Equal(t, http.StatusOK, rec.Code)
 		assert.Equal(t, want, foreign.Load(), body)
 	}
+}
+
+// AI_PLAN empty keeps the old path; a list of ids switches only those members and does not count their questions.
+func TestAiRecommendPlanSwitch(t *testing.T) {
+	t.Setenv("AI_DAILY_FREE", "5")
+	db, rdb := pkg.NewTestPG(t), pkg.NewTestRedis(t)
+	seedSongs(t, db, 5)
+	on, off := addTestMember(t, db), insMember(t, db, "off@t.com", "KAKAO_KEY", "둘")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"candidates":[{"content":{"parts":[{"text":"{\"understood\":\"발라드\",\"tags\":[\"ballads\"],\"reply\":\"잔잔한 곡이에요\",\"picks\":[{\"n\":1,\"fit\":3}]}"}]}}]}`)
+	}))
+	defer srv.Close()
+	call := func(id int64) map[string]any {
+		c, rec := pkg.NewTestGinContext("POST", "/x", `{"userInput":"발라드"}`)
+		c.Set("memberId", id)
+		c.Set("gender", "MALE")
+		c.Set("birthYear", "1990")
+		FunctionCallingWithTypesRecommedation(db, rdb, airec.Deps{DB: db, RDB: rdb, Gemini: &airec.Gemini{Key: "k", BaseURL: srv.URL, Model: "m", EmbedModel: "e", HTTP: srv.Client()}})(c)
+		require.Equal(t, http.StatusOK, rec.Code)
+		var out struct{ Data map[string]any }
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
+		return out.Data
+	}
+	path := func(id int64) (p string, hasPlan bool) {
+		require.Eventually(t, func() bool {
+			return db.QueryRow(`select path, plan is not null from llm_search_log where member_id = $1 order by llm_search_log_id desc limit 1`, id).Scan(&p, &hasPlan) == nil
+		}, 2*time.Second, 20*time.Millisecond)
+		return
+	}
+
+	t.Setenv("AI_PLAN", fmt.Sprintf(" %d, 999999", on))
+	d := call(on)
+	assert.Len(t, d["songs"], 1)
+	assert.Equal(t, "잔잔한 곡이에요", d["message"])
+	assert.NotContains(t, d, "remaining")
+	p, has := path(on)
+	assert.Equal(t, "plan", p)
+	assert.True(t, has)
+
+	d = call(off)
+	assert.Contains(t, d, "remaining")
+	p, has = path(off)
+	assert.Equal(t, "gemini", p)
+	assert.False(t, has)
+
+	t.Setenv("AI_PLAN", "all")
+	assert.Contains(t, call(off), "remaining") // everyone still has the daily limit
+}
+
+func TestAiFlag(t *testing.T) {
+	for v, want := range map[string]bool{"": false, "7": true, "1, 7 ,9": true, "77": false, "all": true, "on": false} {
+		t.Setenv("AI_PLAN", v)
+		got, _ := aiFlag("AI_PLAN", 7)
+		assert.Equal(t, want, got, v)
+	}
+	t.Setenv("AI_PLAN", "7")
+	_, listed := aiFlag("AI_PLAN", 7)
+	assert.True(t, listed)
+	t.Setenv("AI_PLAN", "all")
+	_, listed = aiFlag("AI_PLAN", 7)
+	assert.False(t, listed)
+}
+
+func TestAiFlagIgnoresMissingMember(t *testing.T) {
+	t.Setenv("AI_PLAN", "0")
+	on, _ := aiFlag("AI_PLAN", 0)
+	assert.False(t, on)
 }

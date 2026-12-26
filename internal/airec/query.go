@@ -125,6 +125,11 @@ func ParseWithGemini(ctx context.Context, g *Gemini, v Vocab, text string, forei
 	if err != nil {
 		return Query{}, err
 	}
+	return decodeQuery(raw, v)
+}
+
+// decodeQuery reads Gemini's reply and drops every value outside the allowed lists.
+func decodeQuery(raw []byte, v Vocab) (Query, error) {
 	var r struct {
 		Songs                              []struct{ Title, Artist string }
 		Artists, Genres, Tags              []string
@@ -146,21 +151,7 @@ func ParseWithGemini(ctx context.Context, g *Gemini, v Vocab, text string, forei
 			q.Songs = append(q.Songs, SongRef{s.Title, s.Artist})
 		}
 	}
-	keep := func(vals, allowed []string) (out []string) {
-		for _, x := range vals {
-			if slices.Contains(allowed, x) && !slices.Contains(out, x) {
-				out = append(out, x)
-			}
-		}
-		return
-	}
-	one := func(x string, allowed ...string) string {
-		if slices.Contains(allowed, x) {
-			return x
-		}
-		return ""
-	}
-	q.Genres, q.Tags = keep(r.Genres, v.Genres), keep(r.Tags, Tags)
+	q.Genres, q.Tags = allowed(r.Genres, v.Genres), allowed(r.Tags, Tags)
 	q.Country = one(r.Country, v.Countries...)
 	q.Gender = one(r.Gender, "male", "female", "mixed")
 	q.Difficulty = one(r.Difficulty, "easy", "hard")
@@ -169,6 +160,22 @@ func ParseWithGemini(ctx context.Context, g *Gemini, v Vocab, text string, forei
 		q.YearFrom, q.YearTo = 0, 0
 	}
 	return q, nil
+}
+
+func allowed(vals, list []string) (out []string) {
+	for _, x := range vals {
+		if slices.Contains(list, x) && !slices.Contains(out, x) {
+			out = append(out, x)
+		}
+	}
+	return
+}
+
+func one(x string, list ...string) string {
+	if slices.Contains(list, x) {
+		return x
+	}
+	return ""
 }
 
 // flash-lite took over 2s on 16 of 46 prod eval queries (2026-12-07); a wrong fallback costs more than 2s more wait.

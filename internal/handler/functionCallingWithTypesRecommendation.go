@@ -87,8 +87,9 @@ func FunctionCallingWithTypesRecommedation(db *sql.DB, rdb *redis.Client, deps a
 			return
 		}
 
+		planned, tester := aiFlag("AI_PLAN", memberId.(int64))
 		var remaining *int
-		if free := aiDailyFree(); free > 0 && rdb != nil {
+		if free := aiDailyFree(); free > 0 && rdb != nil && !tester {
 			q, ok := aiQuotaUse(c.Request.Context(), rdb, memberId.(int64), time.Now(), free)
 			if !ok {
 				log.Printf("ai quota redis error")                               // never log the text
@@ -110,7 +111,16 @@ func FunctionCallingWithTypesRecommedation(db *sql.DB, rdb *redis.Client, deps a
 		start := time.Now()
 		d := deps
 		d.Rand = rand.New(rand.NewSource(start.UnixNano())) // *rand.Rand is not goroutine-safe
-		res, err := airec.Recommend(c.Request.Context(), d, airec.User{MemberID: memberId.(int64), Gender: g, BirthYear: year, Foreign: appLang(llmRequest.Lang) != ""}, text)
+		lang := appLang(llmRequest.Lang)
+		user := airec.User{MemberID: memberId.(int64), Gender: g, BirthYear: year, Foreign: lang != ""}
+		var res airec.Result
+		var err error
+		if planned {
+			share, _ := aiFlag("AI_PLAN_SHARE", user.MemberID)
+			res, err = airec.Ask(c.Request.Context(), d, user, text, lang, share)
+		} else {
+			res, err = airec.Recommend(c.Request.Context(), d, user, text)
+		}
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
@@ -125,9 +135,18 @@ func FunctionCallingWithTypesRecommedation(db *sql.DB, rdb *redis.Client, deps a
 		go func(id int64) {
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			_, err := db.ExecContext(ctx, `insert into llm_search_log (member_id, search_text, path, song_ids) values ($1, $2, $3, $4)`, id, text, res.Path, ids)
-			if err != nil { // shortcut: keeps logging until prod has the path/song_ids columns; drop once schema.sql is applied
-				log.Printf("llm_search_log insert with path failed, retrying without: %v", err) // never log the text
+			// shortcut: the shorter inserts keep logging until prod has every column; drop them once schema.sql is applied
+			var plan any // SQL null on the old path
+			if res.Plan != nil {
+				plan = string(res.Plan)
+			}
+			_, err := db.ExecContext(ctx, `insert into llm_search_log (member_id, search_text, path, song_ids, plan) values ($1, $2, $3, $4, $5)`, id, text, res.Path, ids, plan)
+			if err != nil {
+				log.Printf("llm_search_log insert with plan failed, retrying without: %v", err) // never log the text
+				_, err = db.ExecContext(ctx, `insert into llm_search_log (member_id, search_text, path, song_ids) values ($1, $2, $3, $4)`, id, text, res.Path, ids)
+			}
+			if err != nil {
+				log.Printf("llm_search_log insert with path failed, retrying without: %v", err)
 				_, err = db.ExecContext(ctx, `insert into llm_search_log (member_id, search_text) values ($1, $2)`, id, text)
 			}
 			if err != nil {

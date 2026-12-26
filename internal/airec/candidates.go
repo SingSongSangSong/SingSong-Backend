@@ -73,6 +73,27 @@ func addConditionCandidates(ctx context.Context, db *sql.DB, p pool, q Query) er
 	return err
 }
 
+// hardWhere is the SQL for the conditions a song must meet.
+func hardWhere(q Query, arg func(any) string) (where string) {
+	if g := genderName[q.Gender]; g != "" {
+		where += " and s.artist_gender = " + arg(g)
+	}
+	if q.YearFrom != 0 {
+		where += " and s.year >= " + arg(q.YearFrom)
+	}
+	if q.YearTo != 0 {
+		where += " and s.year <= " + arg(q.YearTo)
+	}
+	if q.Country != "" {
+		where += " and s.country = " + arg(q.Country)
+	}
+	if len(q.Genres) > 0 {
+		// Melon stores compound genres like "발라드, 국내드라마"; match any part.
+		where += " and exists (select 1 from unnest(string_to_array(s.genre, ',')) g where trim(g) = any(" + arg(q.Genres) + "))"
+	}
+	return where
+}
+
 func conditionQuery(ctx context.Context, db *sql.DB, p pool, q Query, allHard bool) (int, error) {
 	args := []any{q.WantMR, q.WantLive}
 	arg := func(v any) string { args = append(args, v); return "$" + strconv.Itoa(len(args)) }
@@ -84,22 +105,7 @@ func conditionQuery(ctx context.Context, db *sql.DB, p pool, q Query, allHard bo
 		where += " and s.artist_gender = any(" + arg([]string{genderName[q.SingGender], genderName["mixed"]}) + ")"
 	}
 	if allHard {
-		if g := genderName[q.Gender]; g != "" {
-			where += " and s.artist_gender = " + arg(g)
-		}
-		if q.YearFrom != 0 {
-			where += " and s.year >= " + arg(q.YearFrom)
-		}
-		if q.YearTo != 0 {
-			where += " and s.year <= " + arg(q.YearTo)
-		}
-		if q.Country != "" {
-			where += " and s.country = " + arg(q.Country)
-		}
-		if len(q.Genres) > 0 {
-			// Melon stores compound genres like "발라드, 국내드라마"; match any part.
-			where += " and exists (select 1 from unnest(string_to_array(s.genre, ',')) g where trim(g) = any(" + arg(q.Genres) + "))"
-		}
+		where += hardWhere(q, arg)
 	}
 	soft := []string{} // ordering only; CondMatched/CondTotal are computed in Go by condCounts
 	for _, t := range q.Tags {
