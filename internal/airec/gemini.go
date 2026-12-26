@@ -21,7 +21,10 @@ const (
 	embedBatch = 100
 )
 
-var ErrRateLimited = errors.New("gemini rate limited")
+var (
+	ErrRateLimited = errors.New("gemini rate limited")
+	errOverloaded  = errors.New("status 503")
+)
 
 type Gemini struct {
 	Key, BaseURL, Model, EmbedModel string
@@ -70,6 +73,9 @@ func (g *Gemini) call(ctx context.Context, model, method string, body, out any) 
 	if resp.StatusCode == http.StatusTooManyRequests {
 		return ErrRateLimited
 	}
+	if resp.StatusCode == http.StatusServiceUnavailable {
+		return fmt.Errorf("gemini %s: %w", method, errOverloaded)
+	}
 	if resp.StatusCode/100 != 2 {
 		io.Copy(io.Discard, resp.Body)
 		return fmt.Errorf("gemini %s: status %d", method, resp.StatusCode)
@@ -92,7 +98,15 @@ func (g *Gemini) GenerateJSON(ctx context.Context, system, user string, schema m
 			} `json:"content"`
 		} `json:"candidates"`
 	}
-	if err := g.call(ctx, g.Model, "generateContent", body, &out); err != nil {
+	err := g.call(ctx, g.Model, "generateContent", body, &out)
+	if errors.Is(err, errOverloaded) { // short-lived and common (5 of 28 calls on 2026-12-26); ctx still bounds the total time
+		select {
+		case <-ctx.Done():
+		case <-time.After(300 * time.Millisecond):
+			err = g.call(ctx, g.Model, "generateContent", body, &out)
+		}
+	}
+	if err != nil {
 		return nil, err
 	}
 	if len(out.Candidates) == 0 || len(out.Candidates[0].Content.Parts) == 0 || out.Candidates[0].Content.Parts[0].Text == "" {

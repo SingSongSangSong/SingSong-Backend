@@ -116,3 +116,32 @@ func TestPlanWithoutGeminiFails(t *testing.T) {
 	_, _, err := PlanCached(context.Background(), Deps{}, planVocab, "노래", "", "")
 	assert.Error(t, err)
 }
+
+// Gemini leaves out optional fields: on 2026-12-26 it answered 27 of 28 real questions with "understood" alone.
+func TestPlanSchemaRequiresEveryField(t *testing.T) {
+	var walk func(name string, s map[string]any)
+	walk = func(name string, s map[string]any) {
+		if items, ok := s["items"].(map[string]any); ok {
+			walk(name+"[]", items)
+		}
+		props, _ := s["properties"].(map[string]any)
+		required, _ := s["required"].([]string)
+		order, _ := s["propertyOrdering"].([]string)
+		for k, p := range props {
+			if !slices.Contains(required, k) {
+				t.Errorf("%s.%s is optional", name, k)
+			}
+			if !slices.Contains(order, k) {
+				t.Errorf("%s.%s has no place in propertyOrdering", name, k)
+			}
+			walk(name+"."+k, p.(map[string]any))
+		}
+		if len(required) != len(props) || len(order) != len(props) {
+			t.Errorf("%s: %d fields, %d required, %d ordered", name, len(props), len(required), len(order))
+		}
+	}
+	walk("plan", planSchema)
+	if order, _ := planSchema["propertyOrdering"].([]string); len(order) == 0 || order[0] != "understood" {
+		t.Errorf("the AI must say what it understood before it fills in the rest: %v", order)
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -179,5 +180,32 @@ func TestNewGeminiFromEnvNilWithoutKey(t *testing.T) {
 func TestVectorLiteral(t *testing.T) {
 	if got := VectorLiteral([]float32{0.5, -1}); got != "[0.5,-1]" {
 		t.Fatal(got)
+	}
+}
+
+func TestGenerateJSONTriesOnceMoreWhenOverloaded(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		codes []int
+		calls int
+		ok    bool
+	}{{"once", []int{503, 200}, 2, true}, {"twice", []int{503, 503, 200}, 2, false}, {"other error", []int{500, 200}, 1, false}, {"rate limit", []int{429, 200}, 1, false}} {
+		t.Run(c.name, func(t *testing.T) {
+			calls := 0
+			g, srv := newTestGemini(func(w http.ResponseWriter, r *http.Request) {
+				b, _ := io.ReadAll(r.Body)
+				if !strings.Contains(string(b), "usr") {
+					t.Errorf("call %d has no body", calls)
+				}
+				w.WriteHeader(c.codes[calls])
+				calls++
+				fmt.Fprint(w, `{"candidates":[{"content":{"parts":[{"text":"{}"}]}}]}`)
+			})
+			defer srv.Close()
+			_, err := g.GenerateJSON(context.Background(), "sys", "usr", nil)
+			if (err == nil) != c.ok || calls != c.calls {
+				t.Errorf("calls=%d err=%v", calls, err)
+			}
+		})
 	}
 }
