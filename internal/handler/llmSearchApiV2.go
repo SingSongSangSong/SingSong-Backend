@@ -21,6 +21,7 @@ import (
 func GetSearchResultsForLLMV2(db *sql.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		llmSearch, err := models.LLMSearchLogs(
+			qm.Where("search_text ~ '[가-힣]'"), // 이 목록은 한국어 앱만 보여 준다(다른 언어는 번역된 예시)
 			qm.OrderBy("created_at DESC"),
 			qm.Limit(15),
 		).All(c.Request.Context(), db)
