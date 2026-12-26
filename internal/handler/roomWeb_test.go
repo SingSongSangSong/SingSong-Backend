@@ -498,7 +498,7 @@ var (
 	textSlot   = regexp.MustCompile(`\{\w+`)
 )
 
-// Everything the page can show is in room_text.json, in all four languages with the same slots.
+// Everything the page can show is in room_text.json, in every language with the same slots.
 func TestRoomText(t *testing.T) {
 	slots := func(s string) []string {
 		got := textSlot.FindAllString(s, -1)
@@ -565,6 +565,8 @@ func TestRoomPageLang(t *testing.T) {
 		{"?lang=th", "ko-KR", "th", ""},
 		{"?lang=ko", "en-US", "ko", "선우의 코노 방"},
 		{"?lang=xx", "vi", "vi", ""},
+		{"", "zh-HK,zh;q=0.9", "zh-TW", ""},
+		{"?lang=zh", "ko-KR", "zh", ""},
 	} {
 		req := httptest.NewRequest("GET", "/api/room/"+e.code+tc.query, nil)
 		req.Header.Set("Accept-Language", tc.header)

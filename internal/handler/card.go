@@ -195,7 +195,8 @@ const cardSystem = "너는 노래방 취향 카드에 붙일 별명을 짓는 �
 	"비꼬기, 외모 언급, 노래 실력 깎아내리기는 절대 하지 마. 별명은 12자 이내, 한 줄 소개는 40자 이내로."
 
 // cardLangs is what the AI is told to write in for an app that is not in Korean.
-var cardLangs = map[string]string{"en": "English", "vi": "Vietnamese", "th": "Thai", "id": "Indonesian"}
+var cardLangs = map[string]string{"en": "English", "vi": "Vietnamese", "th": "Thai", "id": "Indonesian",
+	"zh": "Simplified Chinese", "zh-TW": "Traditional Chinese as used in Taiwan"}
 
 func cardSystemIn(lang string) string {
 	if lang == "" {
