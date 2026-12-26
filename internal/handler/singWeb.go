@@ -32,10 +32,11 @@ const (
 )
 
 var (
-	singLangs  = []string{"en", "vi", "th", "id"}
+	singLangs  = []string{"en", "vi", "th", "id", "zh", "zh-TW"} // zh는 간체, zh-TW는 번체
 	singEvents = []string{"home", "artist", "list", "find", "number", "card", "share", "mine"}
 	singTabs   = []string{"KOR", "ENG", "JPN"}
 	singSetRe  = regexp.MustCompile(`^\d{1,9}(-\d{1,9}){0,4}$`)
+	singHantRe = regexp.MustCompile(`^zh-(hant|tw|hk|mo)`) // 번체를 쓰는 곳. zh-hans-hk는 간체다
 	singBotRe  = regexp.MustCompile(`(?i)bot|crawl|spider|preview`)
 
 	//go:embed web/sing.html
@@ -80,9 +81,13 @@ func pageLang(c *gin.Context, langs []string, none string) string {
 	}
 	for _, part := range strings.Split(c.GetHeader("Accept-Language"), ",") {
 		tag, _, _ := strings.Cut(strings.TrimSpace(part), ";")
-		lang, _, _ := strings.Cut(strings.ToLower(tag), "-")
+		tag = strings.ToLower(tag)
+		lang, _, _ := strings.Cut(tag, "-")
 		if lang == "in" { // 옛 안드로이드의 인도네시아어
 			lang = "id"
+		}
+		if lang == "zh" && singHantRe.MatchString(tag) {
+			lang = "zh-TW"
 		}
 		if slices.Contains(langs, lang) {
 			return lang
@@ -134,7 +139,7 @@ func (s *sing) write(c *gin.Context, status int, page, path string, data gin.H) 
 		q = "?lang=" + lang // 직접 고른 언어는 다음 화면까지 따라간다
 	}
 	langs := []singLink{}
-	for i, name := range []string{"English", "Tiếng Việt", "ไทย", "Bahasa Indonesia"} {
+	for i, name := range []string{"English", "Tiếng Việt", "ไทย", "Bahasa Indonesia", "简体中文", "繁體中文"} {
 		langs = append(langs, singLink{name, path + "?lang=" + singLangs[i], singLangs[i], singLangs[i] == lang})
 	}
 	all := gin.H{"Page": page, "Lang": lang, "Q": q, "T": singText[lang], "Langs": langs, "Origin": "https://" + c.Request.Host, "Path": path, "Songs": []singSong{}}

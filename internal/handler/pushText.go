@@ -11,34 +11,44 @@ import (
 var pushTexts = map[string]map[string]string{
 	"게시글에 새로운 댓글이 달렸어요!": {
 		"en": "New comment on your post!", "vi": "Bài viết của bạn có bình luận mới!",
-		"th": "มีความคิดเห็นใหม่ในโพสต์ของคุณ!", "id": "Ada komentar baru di postinganmu!"},
+		"th": "มีความคิดเห็นใหม่ในโพสต์ของคุณ!", "id": "Ada komentar baru di postinganmu!",
+		"zh": "你的帖子有新评论！", "zh-TW": "你的貼文有新留言！"},
 	"댓글에 새로운 답글이 달렸어요!": {
 		"en": "New reply to a comment!", "vi": "Bình luận có phản hồi mới!",
-		"th": "มีการตอบกลับความคิดเห็นใหม่!", "id": "Ada balasan baru di komentar!"},
+		"th": "มีการตอบกลับความคิดเห็นใหม่!", "id": "Ada balasan baru di komentar!",
+		"zh": "评论有新回复！", "zh-TW": "留言有新回覆！"},
 	"누군가 당신의 게시글에 좋아요를 눌렀어요!": {
 		"en": "Someone liked your post!", "vi": "Có người đã thích bài viết của bạn!",
-		"th": "มีคนถูกใจโพสต์ของคุณ!", "id": "Seseorang menyukai postinganmu!"},
+		"th": "มีคนถูกใจโพสต์ของคุณ!", "id": "Seseorang menyukai postinganmu!",
+		"zh": "有人赞了你的帖子！", "zh-TW": "有人對你的貼文按讚！"},
 	"누군가 당신의 댓글에 좋아요를 눌렀어요!": {
 		"en": "Someone liked your comment!", "vi": "Có người đã thích bình luận của bạn!",
-		"th": "มีคนถูกใจความคิดเห็นของคุณ!", "id": "Seseorang menyukai komentarmu!"},
+		"th": "มีคนถูกใจความคิดเห็นของคุณ!", "id": "Seseorang menyukai komentarmu!",
+		"zh": "有人赞了你的评论！", "zh-TW": "有人對你的留言按讚！"},
 	"(광고) %s 신곡, 이제 TJ에서 불러요": {
 		"en": "(광고) New %s song on TJ", "vi": "(광고) Bài mới của %s đã có trên TJ",
-		"th": "(광고) เพลงใหม่ของ %s มาแล้วบน TJ", "id": "(광고) Lagu baru %s sudah ada di TJ"},
+		"th": "(광고) เพลงใหม่ของ %s มาแล้วบน TJ", "id": "(광고) Lagu baru %s sudah ada di TJ",
+		"zh": "(광고) %s 的新歌已在 TJ 上架", "zh-TW": "(광고) %s 的新歌已在 TJ 上架"},
 	"(광고) %s 신곡 외 %d곡이 TJ에 나왔어요": {
 		"en": "(광고) New %s song and %d more on TJ", "vi": "(광고) Bài mới của %s và %d bài khác đã có trên TJ",
-		"th": "(광고) เพลงใหม่ของ %s และอีก %d เพลงมาแล้วบน TJ", "id": "(광고) Lagu baru %s dan %d lagu lain ada di TJ"},
+		"th": "(광고) เพลงใหม่ของ %s และอีก %d เพลงมาแล้วบน TJ", "id": "(광고) Lagu baru %s dan %d lagu lain ada di TJ",
+		"zh": "(광고) %s 的新歌和另外 %d 首歌已在 TJ 上架", "zh-TW": "(광고) %s 的新歌和另外 %d 首歌已在 TJ 上架"},
 	"'%s' TJ %d번 · 수신거부: 설정 > 노래 알림": {
 		"en": "'%s' TJ %d · Opt out: Settings > Song reminders", "vi": "'%s' TJ %d · Từ chối nhận: Cài đặt > Nhắc nhở bài hát",
-		"th": "'%s' TJ %d · ยกเลิกรับ: การตั้งค่า > แจ้งเตือนเพลง", "id": "'%s' TJ %d · Berhenti menerima: Pengaturan > Pengingat lagu"},
+		"th": "'%s' TJ %d · ยกเลิกรับ: การตั้งค่า > แจ้งเตือนเพลง", "id": "'%s' TJ %d · Berhenti menerima: Pengaturan > Pengingat lagu",
+		"zh": "《%s》 TJ %d · 拒收：设置 > 歌曲提醒", "zh-TW": "《%s》 TJ %d · 拒收：設定 > 歌曲提醒"},
 	"(광고) 싱송생송 노래방 차트 %d위": {
 		"en": "(광고) SingSong karaoke chart: #%d", "vi": "(광고) Bảng xếp hạng karaoke SingSong: hạng %d",
-		"th": "(광고) ชาร์ตคาราโอเกะ SingSong อันดับ %d", "id": "(광고) Tangga lagu karaoke SingSong: #%d"},
+		"th": "(광고) ชาร์ตคาราโอเกะ SingSong อันดับ %d", "id": "(광고) Tangga lagu karaoke SingSong: #%d",
+		"zh": "(광고) SingSong KTV 排行榜第 %d 名", "zh-TW": "(광고) SingSong KTV 排行榜第 %d 名"},
 	"(광고) 싱송생송 또래 차트 %d위": {
 		"en": "(광고) SingSong chart for your age: #%d", "vi": "(광고) Bảng xếp hạng SingSong cho lứa tuổi của bạn: hạng %d",
-		"th": "(광고) ชาร์ต SingSong ของวัยคุณ อันดับ %d", "id": "(광고) Tangga lagu SingSong untuk usiamu: #%d"},
+		"th": "(광고) ชาร์ต SingSong ของวัยคุณ อันดับ %d", "id": "(광고) Tangga lagu SingSong untuk usiamu: #%d",
+		"zh": "(광고) SingSong 同龄人排行榜第 %d 名", "zh-TW": "(광고) SingSong 同齡人排行榜第 %d 名"},
 	"'%s' · 아직 안 담았어요 · 수신거부: 설정 > 노래 알림": {
 		"en": "'%s' · Not saved yet · Opt out: Settings > Song reminders", "vi": "'%s' · Bạn chưa lưu · Từ chối nhận: Cài đặt > Nhắc nhở bài hát",
-		"th": "'%s' · ยังไม่ได้บันทึก · ยกเลิกรับ: การตั้งค่า > แจ้งเตือนเพลง", "id": "'%s' · Belum disimpan · Berhenti menerima: Pengaturan > Pengingat lagu"},
+		"th": "'%s' · ยังไม่ได้บันทึก · ยกเลิกรับ: การตั้งค่า > แจ้งเตือนเพลง", "id": "'%s' · Belum disimpan · Berhenti menerima: Pengaturan > Pengingat lagu",
+		"zh": "《%s》 · 还没有收藏 · 拒收：设置 > 歌曲提醒", "zh-TW": "《%s》 · 還沒有收藏 · 拒收：設定 > 歌曲提醒"},
 }
 
 // pushIn is ko in the phone's language. What people wrote is not in the table and goes out as it is.

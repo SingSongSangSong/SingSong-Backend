@@ -18,7 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// 네 언어가 모두 있고 {n} 같은 자리가 번역에서 빠지지 않았다. 화면이 쓰는 문구가 파일에 다 있다.
+// 모든 언어가 있고 {n} 같은 자리가 번역에서 빠지지 않았다. 화면이 쓰는 문구가 파일에 다 있다.
 func TestSingText(t *testing.T) {
 	hole := regexp.MustCompile(`\{\w+\}`)
 	holes := func(s string) []string { h := hole.FindAllString(s, -1); slices.Sort(h); return h }
@@ -38,6 +38,8 @@ func TestSingLang(t *testing.T) {
 	for _, tc := range []struct{ query, header, want string }{
 		{"", "", "en"}, {"", "th-TH,th;q=0.9,en;q=0.8", "th"}, {"", "ko-KR,ko;q=0.9,en-US;q=0.8", "en"}, {"", "ko", "en"},
 		{"", "in-ID", "id"}, {"", "ja,vi;q=0.5", "vi"}, {"?lang=vi", "th", "vi"}, {"?lang=xx", "th", "th"}, {"", ";;,,q=", "en"},
+		{"", "zh-CN,zh;q=0.9,en;q=0.8", "zh"}, {"", "zh-TW,zh;q=0.9", "zh-TW"}, {"", "zh-HK", "zh-TW"}, {"", "zh-Hant-MO", "zh-TW"},
+		{"", "zh-Hans-HK", "zh"}, {"", "zh", "zh"}, {"?lang=zh-TW", "zh-CN", "zh-TW"}, {"?lang=zh", "zh-TW", "zh"},
 	} {
 		c, _ := gin.CreateTestContext(httptest.NewRecorder())
 		c.Request = httptest.NewRequest("GET", "/api/sing"+tc.query, nil)
@@ -141,6 +143,8 @@ func TestSingFindAndCount(t *testing.T) {
 	assert.Equal(t, 204, e.call("POST", "/api/sing/count", `{"event":"card","lang":"th"}`, "Googlebot/2.1").Code)
 	assert.Equal(t, 1, count("sing_web_count"))
 	assert.Equal(t, 1, count("sing_web_count where day = '2026-12-26' and lang = 'th' and event = 'card' and n = 2"))
+	assert.Equal(t, 204, e.call("POST", "/api/sing/count", `{"event":"card","lang":"zh-TW"}`, "Mozilla").Code)
+	assert.Equal(t, 1, count("sing_web_count where lang = 'zh-TW' and n = 1"))
 	assert.Equal(t, 400, e.call("POST", "/api/sing/count", `{"event":"x","lang":"th"}`, "").Code)
 	assert.Equal(t, 400, e.call("POST", "/api/sing/count", `{"event":"card","lang":"ko"}`, "").Code)
 

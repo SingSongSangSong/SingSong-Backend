@@ -198,7 +198,7 @@ create table member_device_token (
     member_id bigint not null,
     device_token varchar(255) not null,
     is_activate boolean default true,
-    lang varchar(5), -- 앱 언어 en·vi·th·id, null은 한국어
+    lang varchar(5), -- 앱 언어 en·vi·th·id·zh·zh-TW, null은 한국어
     created_at timestamptz default now(),
     updated_at timestamptz default now(),
     deleted_at timestamptz
@@ -688,7 +688,7 @@ create index if not exists idx_song_foreign_artist_en on song_foreign_name using
 -- 외국인용 웹 화면(/api/sing)의 하루 개수. IP·검색어·고른 곡은 담지 않는다.
 create table if not exists sing_web_count (
     day date not null, -- 한국 날짜
-    lang varchar(2) not null,
+    lang varchar(5) not null,
     event varchar(8) not null,
     n integer not null,
     primary key (day, lang, event)
