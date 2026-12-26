@@ -125,6 +125,11 @@ func ParseWithGemini(ctx context.Context, g *Gemini, v Vocab, text string, forei
 	if err != nil {
 		return Query{}, err
 	}
+	return decodeQuery(raw, v)
+}
+
+// decodeQuery reads Gemini's reply and drops every value outside the allowed lists.
+func decodeQuery(raw []byte, v Vocab) (Query, error) {
 	var r struct {
 		Songs                              []struct{ Title, Artist string }
 		Artists, Genres, Tags              []string
@@ -146,21 +151,7 @@ func ParseWithGemini(ctx context.Context, g *Gemini, v Vocab, text string, forei
 			q.Songs = append(q.Songs, SongRef{s.Title, s.Artist})
 		}
 	}
-	keep := func(vals, allowed []string) (out []string) {
-		for _, x := range vals {
-			if slices.Contains(allowed, x) && !slices.Contains(out, x) {
-				out = append(out, x)
-			}
-		}
-		return
-	}
-	one := func(x string, allowed ...string) string {
-		if slices.Contains(allowed, x) {
-			return x
-		}
-		return ""
-	}
-	q.Genres, q.Tags = keep(r.Genres, v.Genres), keep(r.Tags, Tags)
+	q.Genres, q.Tags = allowed(r.Genres, v.Genres), allowed(r.Tags, Tags)
 	q.Country = one(r.Country, v.Countries...)
 	q.Gender = one(r.Gender, "male", "female", "mixed")
 	q.Difficulty = one(r.Difficulty, "easy", "hard")
@@ -169,6 +160,22 @@ func ParseWithGemini(ctx context.Context, g *Gemini, v Vocab, text string, forei
 		q.YearFrom, q.YearTo = 0, 0
 	}
 	return q, nil
+}
+
+func allowed(vals, list []string) (out []string) {
+	for _, x := range vals {
+		if slices.Contains(list, x) && !slices.Contains(out, x) {
+			out = append(out, x)
+		}
+	}
+	return
+}
+
+func one(x string, list ...string) string {
+	if slices.Contains(list, x) {
+		return x
+	}
+	return ""
 }
 
 // flash-lite took over 2s on 16 of 46 prod eval queries (2026-12-07); a wrong fallback costs more than 2s more wait.
@@ -228,12 +235,17 @@ var (
 	genderOf   = map[string]string{"남자": "male", "남성": "male", "여자": "female", "여성": "female", "혼성": "mixed"}
 )
 
+var keyWord = regexp.MustCompile(`(여자|남자|여성|남성|여|남)\s?키`)
+
 // checkAgainstText keeps Gemini to what the sentence says (flash-lite made up years, vocal range and a song on 3 of 8
 // cached prod queries, and missed "여자" in "여자발리드"): it fills a gender the sentence names and drops years, vocal
 // range and songs the sentence gives no word for.
 func checkAgainstText(q *Query, text string) {
 	has := func(words []string) bool {
 		return slices.ContainsFunc(words, func(w string) bool { return strings.Contains(text, w) })
+	}
+	if keyWord.MatchString(text) { // "여자키로" is about the key, not the singer: only the rest of the sentence names one
+		text, q.Gender = keyWord.ReplaceAllString(text, " "), ""
 	}
 	if q.Gender == "" {
 		found := map[string]bool{}
