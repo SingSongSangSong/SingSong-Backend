@@ -315,3 +315,14 @@ func TestTitleSongsReadsBrackets(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []int64{id}, got)
 }
+
+// 손오공(Workout Remix) has a few more likes than 손오공 itself.
+func TestTitleSongsPrefersTheOriginal(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	remix := addSong(t, db, tsong{name: "손오공(Workout Remix)", artist: "세븐틴", likes: 187300})
+	song := addSong(t, db, tsong{name: "손오공", artist: "세븐틴", likes: 187236})
+	only := addSong(t, db, tsong{name: "음악의 신(뽕짝 Remix)", artist: "세븐틴", likes: 100})
+	ids, err := titleSongs(context.Background(), db, Query{}, []SongRef{{"손오공", "세븐틴"}, {"손오공(Workout Remix)", "세븐틴"}, {"음악의 신", "세븐틴"}})
+	require.NoError(t, err)
+	assert.Equal(t, []int64{song, remix, only}, ids)
+}

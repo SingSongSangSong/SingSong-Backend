@@ -115,6 +115,37 @@ func (g *Gemini) GenerateJSON(ctx context.Context, system, user string, schema m
 	return []byte(out.Candidates[0].Content.Parts[0].Text), nil
 }
 
+var hedgeAfter = 2 * time.Second
+
+// hedged asks a second time when no answer came within hedgeAfter and takes the first good answer: on the free tier the
+// same call takes 1 to over 4 seconds (13 of 28 questions timed out on 2026-12-26). An error before that is returned as is.
+func hedged(ctx context.Context, ask func(context.Context) ([]byte, error)) ([]byte, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	type reply struct {
+		b   []byte
+		err error
+	}
+	got := make(chan reply, 2)
+	run := func() {
+		b, err := ask(ctx)
+		got <- reply{b, err}
+	}
+	go run()
+	again := time.After(hedgeAfter)
+	for waiting := 1; ; {
+		select {
+		case <-again:
+			waiting++
+			go run()
+		case r := <-got:
+			if waiting--; r.err == nil || waiting == 0 {
+				return r.b, r.err
+			}
+		}
+	}
+}
+
 type embedValues struct {
 	Values []float32 `json:"values"`
 }

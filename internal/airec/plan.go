@@ -18,6 +18,8 @@ const (
 	maxTitles = 30
 )
 
+const planTimeout = 5 * time.Second
+
 // Plan is how the AI understood a question: the conditions hold for the whole question, the rest says where to look.
 type Plan struct {
 	Understood  string    `json:"understood"`
@@ -61,7 +63,7 @@ my_songs: "keep" when the songs must come from their own saved list (내 보관�
 new_to_me: true when they want songs they have not tried yet.
 popular: true only when they want what is on the chart now (인기, 요즘 차트).
 fame: "everyone" for songs everybody knows, famous songs, title tracks or sing-alongs; "hidden" for little-known gems; else empty.
-titles: up to 25 real songs you are sure exist, with their singers, that fit the request. Fill it whenever the request needs knowledge about music ` +
+titles: up to 15 real songs you are sure exist, with their singers, that fit the request. Fill it whenever the request needs knowledge about music ` +
 		`(idols, generations, title tracks, a drama, an occasion, a purpose, a mood, songs like another song). Spread them over many singers. Leave it empty when my_songs is keep or sung.
 songs: only songs the request itself names. songs_like: true when they want songs like it, false when they just typed the title. artists: singers whose own songs are wanted. exclude_artists: singers to leave out (X 말고, X 빼고). ` +
 		`like_artists: singers named only for the vibe (X 같은, X 스타일); not also in artists.
@@ -85,7 +87,7 @@ How to read common requests:
 func PlanCached(ctx context.Context, d Deps, v Vocab, text, lang, taste string) (Plan, string, error) {
 	text = Normalize(text)
 	sum := sha1.Sum([]byte(text + "\x00" + lang + "\x00" + taste))
-	key := "airec:p3:" + hex.EncodeToString(sum[:])
+	key := "airec:p4:" + hex.EncodeToString(sum[:])
 	var p Plan
 	if d.RDB != nil {
 		if b, err := d.RDB.Get(ctx, key).Bytes(); err == nil && json.Unmarshal(b, &p) == nil {
@@ -95,14 +97,14 @@ func PlanCached(ctx context.Context, d Deps, v Vocab, text, lang, taste string) 
 	if d.Gemini == nil {
 		return Plan{}, "", errors.New("airec plan: no gemini")
 	}
-	gctx, cancel := context.WithTimeout(ctx, parseTimeout)
+	gctx, cancel := context.WithTimeout(ctx, planTimeout)
 	defer cancel()
 	sys := planPrompt(v, taste)
 	foreign := lang != "" && !hangul.MatchString(text)
 	if foreign {
 		sys += "\nThe request may be in " + langName[lang] + " or another language. Write song titles and singer names as written, or in their official Korean spelling."
 	}
-	raw, err := d.Gemini.GenerateJSON(gctx, sys, text, planSchema)
+	raw, err := hedged(gctx, func(ctx context.Context) ([]byte, error) { return d.Gemini.GenerateJSON(ctx, sys, text, planSchema) })
 	if err != nil {
 		return Plan{}, "", err
 	}

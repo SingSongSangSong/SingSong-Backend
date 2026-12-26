@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -24,6 +25,7 @@ type askGemini struct {
 	check  func(songs []string) string
 	delay  time.Duration // of the check call
 	status int           // of the check call, 0 = 200
+	hang   int           // how many first calls never answer
 	mu     sync.Mutex
 	bodies []string
 }
@@ -37,7 +39,12 @@ func (a *askGemini) start(t *testing.T) *Gemini {
 		}
 		a.mu.Lock()
 		a.bodies = append(a.bodies, string(b))
+		hang := len(a.bodies) <= a.hang
 		a.mu.Unlock()
+		if hang {
+			<-r.Context().Done()
+			return
+		}
 		if !strings.Contains(string(b), checkMark) {
 			geminiReply(w, a.plan)
 			return
@@ -75,12 +82,20 @@ func ask(t *testing.T, db *sql.DB, a *askGemini, u User, text, lang string, shar
 	return res
 }
 
-func pickAll(songs []string) string {
+func numbers(songs []string) string {
 	var p []string
 	for i := range songs {
-		p = append(p, fmt.Sprintf(`{"n":%d,"fit":3}`, i+1))
+		p = append(p, strconv.Itoa(i+1))
 	}
-	return `{"reply":"신나는 곡 위주로 골랐어요","picks":[` + strings.Join(p, ",") + `]}`
+	return "[" + strings.Join(p, ",") + "]"
+}
+
+func pickAll(songs []string) string {
+	return `{"reply":"신나는 곡 위주로 골랐어요","perfect":` + numbers(songs) + `,"good":[],"wrong":[]}`
+}
+
+func rejectAll(songs []string) string {
+	return `{"reply":"x","perfect":[],"good":[],"wrong":` + numbers(songs) + `}`
 }
 
 func TestAskKeepsOnlyCheckedSongs(t *testing.T) {
@@ -97,9 +112,13 @@ func TestAskKeepsOnlyCheckedSongs(t *testing.T) {
 			}
 			return 0
 		}
-		// a repeated number, numbers that do not exist and a poor fit are all ignored
-		return fmt.Sprintf(`{"reply":"잔잔한 곡으로 골랐어요","picks":[{"n":%d,"fit":2},{"n":%d,"fit":2},{"n":%d,"fit":3},{"n":%d,"fit":3},{"n":0,"fit":3},{"n":99,"fit":3},{"n":%d,"fit":1}]}`,
-			at("곡2"), at("곡9"), at("곡1"), at("곡1"), at("곡5"))
+		var wrong []string
+		for _, n := range []int{0, 3, 4, 5, 6, 7, 8} {
+			wrong = append(wrong, strconv.Itoa(at(fmt.Sprintf("곡%d", n))))
+		}
+		// a repeated number and numbers that do not exist are ignored
+		return fmt.Sprintf(`{"reply":"잔잔한 곡으로 골랐어요","good":[%d,%d],"perfect":[%d,%d,0,99],"wrong":[%s]}`,
+			at("곡2"), at("곡9"), at("곡1"), at("곡1"), strings.Join(wrong, ","))
 	}}
 	res := ask(t, db, a, User{}, "발라드", "", false)
 	assert.Equal(t, []string{"곡1", "곡9", "곡2"}, titlesOf(res)) // fit first, then Melon likes
@@ -122,7 +141,7 @@ func TestAskCount(t *testing.T) {
 func TestAskNothingFits(t *testing.T) {
 	db := pkg.NewTestPG(t)
 	likesPool(t, db, "곡", 5, 20000)
-	res := ask(t, db, &askGemini{plan: `{"tags":["ballads"]}`, check: func([]string) string { return `{"picks":[],"reply":"x"}` }}, User{}, "노래", "", false)
+	res := ask(t, db, &askGemini{plan: `{"tags":["ballads"]}`, check: rejectAll}, User{}, "노래", "", false)
 	assert.Empty(t, res.Songs)
 	assert.Equal(t, "검색 결과가 없습니다.", res.Message)
 }
@@ -282,7 +301,7 @@ func TestAskOwnSongsAllRejected(t *testing.T) {
 	a := &askGemini{plan: `{"my_songs":"keep","tags":["dance"]}`}
 	a.check = func(songs []string) string {
 		if len(songs) == 1 {
-			return `{"picks":[],"reply":"없어요"}`
+			return `{"perfect":[],"good":[],"wrong":[],"reply":"없어요"}` // unlisted is not picked: their own songs are never filled up
 		}
 		return pickAll(songs)
 	}
@@ -314,7 +333,7 @@ func TestAskOwnSongsKeepMoodWithoutSharing(t *testing.T) {
 func TestAskIncompleteCheckShowsCandidates(t *testing.T) {
 	db := pkg.NewTestPG(t)
 	likesPool(t, db, "곡", 25, 20000)
-	for _, reply := range []string{`{"picks":[{"n":1},{"n":2}],"reply":"x"}`, `{"reply":"x"}`, `{}`, `null`, `{"picks":[{"n":99,"fit":3}]}`} {
+	for _, reply := range []string{`{"reply":"x"}`, `{}`, `null`, `{"perfect":[99],"good":[],"wrong":[]}`} {
 		res := ask(t, db, &askGemini{plan: `{"tags":["ballads"]}`, check: func([]string) string { return reply }}, User{}, "노래", "", false)
 		assert.Len(t, res.Songs, 20, reply)
 		assert.Equal(t, "plan_unchecked", res.Path, reply)
@@ -360,7 +379,7 @@ func TestAskTypedTitleComesFirst(t *testing.T) {
 	assert.Equal(t, "붉은노을", titlesOf(res)[0])
 	assert.Len(t, res.Songs, 11)
 
-	a = &askGemini{plan: `{"songs":[{"title":"없는제목"}]}`, check: func([]string) string { return `{"picks":[],"reply":""}` }}
+	a = &askGemini{plan: `{"songs":[{"title":"없는제목"}]}`, check: func([]string) string { return `{"perfect":[],"good":[],"wrong":[],"reply":""}` }}
 	assert.Empty(t, ask(t, db, a, User{}, "없는제목", "", false).Songs) // not 20 unrelated songs
 }
 
@@ -387,10 +406,48 @@ func TestAskNothingToJudgeSkipsCheck(t *testing.T) {
 		ids = append(ids, addSong(t, db, tsong{name: fmt.Sprintf("내곡%d", i), artist: fmt.Sprintf("나%d", i), likes: 100}))
 	}
 	me := User{MemberID: addMember(t, db, ids...)}
-	none := func([]string) string { return `{"picks":[],"reply":"x"}` }
-	res := ask(t, db, &askGemini{plan: `{"my_songs":"keep","count":10}`, check: none}, me, "내 보관함에서 10곡", "", true)
+	res := ask(t, db, &askGemini{plan: `{"my_songs":"keep","count":10}`, check: rejectAll}, me, "내 보관함에서 10곡", "", true)
 	assert.Len(t, res.Songs, 10)
 	assert.Equal(t, "내 보관함에서 골랐어요.", res.Message)
-	res = ask(t, db, &askGemini{plan: `{"new_to_me":true}`, check: none}, User{}, "새로운 노래", "", false)
+	res = ask(t, db, &askGemini{plan: `{"new_to_me":true}`, check: rejectAll}, User{}, "새로운 노래", "", false)
 	assert.Len(t, res.Songs, 20)
+}
+
+// The check used to leave 2 of 40 songs for "발성체크": songs it did not call wrong now fill the answer up to ten.
+func TestAskTopsUpShortAnswers(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	likesPool(t, db, "곡", 25, 20000)
+	var first, bad string
+	check := func(songs []string) string {
+		title := func(i int) string { return strings.Fields(songs[i])[1] }
+		first, bad = title(4), title(0)
+		return `{"perfect":[5],"good":[],"wrong":[1],"reply":"x"}`
+	}
+	got := titlesOf(ask(t, db, &askGemini{plan: `{"tags":["ballads"]}`, check: check}, User{}, "발성체크", "", false))
+	require.Len(t, got, 10)
+	assert.Equal(t, first, got[0])
+	assert.NotContains(t, got, bad)
+	assert.Len(t, ask(t, db, &askGemini{plan: `{"count":3,"tags":["ballads"]}`, check: check}, User{}, "3곡", "", false).Songs, 3)
+}
+
+// Gemini's free tier often leaves one call hanging while the next one answers at once.
+func TestAskAsksAgainWhenGeminiHangs(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	likesPool(t, db, "곡", 25, 20000)
+	defer func(d time.Duration) { hedgeAfter = d }(hedgeAfter)
+	hedgeAfter = 100 * time.Millisecond
+	a := &askGemini{plan: `{"tags":["ballads"]}`, check: pickAll, hang: 1}
+	start := time.Now()
+	res := ask(t, db, a, User{}, "노래", "", false)
+	assert.Equal(t, "plan", res.Path)
+	assert.Less(t, time.Since(start), 2*time.Second)
+}
+
+func TestHedgedReturnsAnErrorAtOnce(t *testing.T) {
+	calls := 0
+	start := time.Now()
+	_, err := hedged(context.Background(), func(context.Context) ([]byte, error) { calls++; return nil, ErrRateLimited })
+	assert.ErrorIs(t, err, ErrRateLimited)
+	assert.Equal(t, 1, calls)
+	assert.Less(t, time.Since(start), hedgeAfter)
 }
