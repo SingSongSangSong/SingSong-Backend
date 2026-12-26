@@ -118,7 +118,7 @@ func ParseWithGemini(ctx context.Context, g *Gemini, v Vocab, text string, forei
 		"like_artists are singers used only as a reference for the vibe (X 같은, X 스타일, X 느낌, X 분위기, X랑 비슷한); do not also put them in artists. " +
 		"A singer can be in both like_artists and exclude_artists (X 좋아하는데 X 말고 비슷한)."
 	if foreign {
-		sys += " This request may be in English, Vietnamese, Thai, Indonesian, Chinese or another language; read it the same way. " +
+		sys += " This request may be in English, Vietnamese, Thai, Indonesian, Chinese, Japanese or another language; read it the same way. " +
 			"Keep song titles and singer names as written, or in their official Korean spelling."
 	}
 	raw, err := g.GenerateJSON(ctx, sys, text, querySchema)

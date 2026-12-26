@@ -198,7 +198,7 @@ create table member_device_token (
     member_id bigint not null,
     device_token varchar(255) not null,
     is_activate boolean default true,
-    lang varchar(5), -- 앱 언어 en·vi·th·id·zh·zh-TW, null은 한국어
+    lang varchar(5), -- 앱 언어 en·vi·th·id·zh·zh-TW·ja, null은 한국어
     created_at timestamptz default now(),
     updated_at timestamptz default now(),
     deleted_at timestamptz

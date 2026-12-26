@@ -32,7 +32,7 @@ const (
 )
 
 var (
-	singLangs  = []string{"en", "vi", "th", "id", "zh", "zh-TW"} // zh는 간체, zh-TW는 번체
+	singLangs  = []string{"en", "vi", "th", "id", "zh", "zh-TW", "ja"} // zh는 간체, zh-TW는 번체
 	singEvents = []string{"home", "artist", "list", "find", "number", "card", "share", "mine"}
 	singTabs   = []string{"KOR", "ENG", "JPN"}
 	singSetRe  = regexp.MustCompile(`^\d{1,9}(-\d{1,9}){0,4}$`)
@@ -139,7 +139,7 @@ func (s *sing) write(c *gin.Context, status int, page, path string, data gin.H) 
 		q = "?lang=" + lang // 직접 고른 언어는 다음 화면까지 따라간다
 	}
 	langs := []singLink{}
-	for i, name := range []string{"English", "Tiếng Việt", "ไทย", "Bahasa Indonesia", "简体中文", "繁體中文"} {
+	for i, name := range []string{"English", "Tiếng Việt", "ไทย", "Bahasa Indonesia", "简体中文", "繁體中文", "日本語"} {
 		langs = append(langs, singLink{name, path + "?lang=" + singLangs[i], singLangs[i], singLangs[i] == lang})
 	}
 	all := gin.H{"Page": page, "Lang": lang, "Q": q, "T": singText[lang], "Langs": langs, "Origin": "https://" + c.Request.Host, "Path": path, "Songs": []singSong{}}
