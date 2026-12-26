@@ -66,8 +66,8 @@ func LoadVocab(ctx context.Context, db *sql.DB) (Vocab, error) {
 	var v Vocab
 	var err error
 	// Melon stores compound genres ("발라드, 국내드라마"); the vocab holds the single parts.
-	rows, err := db.QueryContext(ctx, `select distinct trim(g) from song_info, unnest(string_to_array(genre, ',')) g
-		where deleted_at is null and trim(g) <> ''`)
+	rows, err := db.QueryContext(ctx, `select distinct btrim(g, E' \n\r\t') from song_info, unnest(string_to_array(genre, ',')) g
+		where deleted_at is null and btrim(g, E' \n\r\t') <> ''`)
 	if err != nil {
 		return v, err
 	}

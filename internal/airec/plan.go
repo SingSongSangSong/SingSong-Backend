@@ -8,6 +8,7 @@ import (
 	"errors"
 	"maps"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -71,7 +72,7 @@ genres: from ` + strings.Join(v.Genres, ", ") + `.
 tags: moods they want, from ` + strings.Join(Tags, ", ") + ` (finale: last song of the night, office: company dinner, ssum: flirting, classics: old favourites). exclude_tags: moods they do not want or that clash with the request, from the same list.
 How to read common requests:
 - 여자키로/남자키로 means singing in another key. Keep the original singer's gender as stated, put high in exclude_tags.
-- 목풀기, 발성체크, 노래연습 means comfortable songs to warm up or practise with: difficulty easy, exclude high, leave vocal empty.
+- 목풀기, 발성체크, 노래연습 means comfortable songs to warm up or practise with: difficulty easy, tags ballads, exclude_tags high, dance and hiphop, leave vocal empty.
 - A song to sing for a boyfriend, girlfriend or a wedding is a love song: put breakup in exclude_tags. It is not a duet unless they say so.`
 	if taste != "" {
 		s += "\nAbout this person (use it only to choose among songs that fit; the request always wins):\n" + taste
@@ -84,7 +85,7 @@ How to read common requests:
 func PlanCached(ctx context.Context, d Deps, v Vocab, text, lang, taste string) (Plan, string, error) {
 	text = Normalize(text)
 	sum := sha1.Sum([]byte(text + "\x00" + lang + "\x00" + taste))
-	key := "airec:p2:" + hex.EncodeToString(sum[:])
+	key := "airec:p3:" + hex.EncodeToString(sum[:])
 	var p Plan
 	if d.RDB != nil {
 		if b, err := d.RDB.Get(ctx, key).Bytes(); err == nil && json.Unmarshal(b, &p) == nil {
@@ -167,6 +168,13 @@ func decodePlan(raw []byte, v Vocab) (Plan, error) {
 		Fame: one(r.Fame, "everyone", "hidden"), Mine: one(r.MySongs, "keep", "sung", "similar"), New: r.NewToMe, Like: r.SongsLike}
 	if p.Count < 1 {
 		p.Count = maxCount
+	}
+	// Few songs have difficulty reviews, so the search goes by pitch: hard songs are high, easy ones are not.
+	switch high := "high"; {
+	case q.Difficulty == "hard" && !slices.Contains(p.ExcludeTags, high) && !slices.Contains(q.Tags, high):
+		p.Cond.Tags = append(p.Cond.Tags, high)
+	case q.Difficulty == "easy" && !slices.Contains(p.ExcludeTags, high) && !slices.Contains(q.Tags, high):
+		p.ExcludeTags = append(p.ExcludeTags, high)
 	}
 	for _, t := range r.Titles {
 		if t.Title != "" && t.Artist != "" && len(p.Titles) < maxTitles { // without a singer the wrong song would match

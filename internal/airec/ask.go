@@ -89,7 +89,7 @@ func Ask(ctx context.Context, d Deps, u User, text, lang string, share bool) (Re
 		case private && !share:
 			rec.Unchecked = "skip"
 			kept = withMood(songs, pl.Cond)
-		case namesOnly(pl):
+		case nothingToJudge(pl, taste):
 			rec.Unchecked = "skip"
 		default:
 			t = time.Now()
@@ -126,11 +126,13 @@ func Ask(ctx context.Context, d Deps, u User, text, lang string, share bool) (Re
 	return res, nil
 }
 
-// namesOnly: the question is just singers, so there is nothing for the AI to judge.
-func namesOnly(p Plan) bool {
+// nothingToJudge: the question is just singers, the member's own songs or new songs, so the AI could only throw good songs away.
+// With a taste to go by it still picks among new and similar songs.
+func nothingToJudge(p Plan, taste string) bool {
 	c := p.Cond
 	c.Artists = nil
-	return len(p.Cond.Artists) > 0 && !c.HasConditions() && p.Fame == "" && !p.New && p.Mine == "" && len(p.ExcludeTags)+len(p.Titles) == 0
+	stated := len(p.Cond.Artists) > 0 || p.Mine == "keep" || p.Mine == "sung" || (p.New || p.Mine == "similar") && taste == ""
+	return stated && !c.HasConditions() && p.Fame == "" && len(p.ExcludeTags)+len(p.Titles) == 0
 }
 
 // withMood keeps the songs with an asked mood, for lists the AI may not see.

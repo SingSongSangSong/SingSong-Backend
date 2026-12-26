@@ -89,7 +89,7 @@ func hardWhere(q Query, arg func(any) string) (where string) {
 	}
 	if len(q.Genres) > 0 {
 		// Melon stores compound genres like "발라드, 국내드라마"; match any part.
-		where += " and exists (select 1 from unnest(string_to_array(s.genre, ',')) g where trim(g) = any(" + arg(q.Genres) + "))"
+		where += " and exists (select 1 from unnest(string_to_array(s.genre, ',')) g where btrim(g, E' \n\r\t') = any(" + arg(q.Genres) + "))"
 	}
 	return where
 }
@@ -155,9 +155,11 @@ func addSeedCandidates(ctx context.Context, db *sql.DB, p pool, q Query) ([]stri
 	for _, ref := range q.Songs[:min(len(q.Songs), 3)] {
 		var seedID int64
 		var title, artist string
-		err := db.QueryRowContext(ctx, `select song_info_id, song_name, artist_name from song_info
-			where deleted_at is null and ($1::text = '' or similarity(song_name, $1) > 0.3) and ($2::text = '' or similarity(artist_name, $2) > 0.3)
-			order by similarity(song_name, $1) + similarity(artist_name, $2) desc, coalesce(melon_likes,0) desc, coalesce(tj_score,0) desc limit 1`, ref.Title, ref.Artist).Scan(&seedID, &title, &artist)
+		// the same title counts as equal however it is spaced ("붉은노을" is filed as 붉은 노을); then the most liked one is meant
+		err := db.QueryRowContext(ctx, `select song_info_id, song_name, artist_name from (select *, case when $3::text <> '' and `+sqlKey("song_name")+` = $3 then 1
+				else similarity(song_name, $1) end sim from song_info where deleted_at is null) s
+			where ($1::text = '' or sim > 0.3) and ($2::text = '' or similarity(artist_name, $2) > 0.3)
+			order by sim + similarity(artist_name, $2) desc, coalesce(melon_likes,0) desc, coalesce(tj_score,0) desc, length(song_name) limit 1`, ref.Title, ref.Artist, squash(ref.Title)).Scan(&seedID, &title, &artist)
 		// "Spring Day" is filed as 봄날, and a lookalike title must not win over it
 		if (err == nil || err == sql.ErrNoRows) && ref.Title != "" && !hangul.MatchString(ref.Title) && squash(title) != squash(ref.Title) {
 			enErr := db.QueryRowContext(ctx, `select s.song_info_id, s.song_name, s.artist_name from song_foreign_name f join song_info s using (song_info_id)

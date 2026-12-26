@@ -145,3 +145,12 @@ func TestPlanSchemaRequiresEveryField(t *testing.T) {
 		t.Errorf("the AI must say what it understood before it fills in the rest: %v", order)
 	}
 }
+
+// Few songs have difficulty reviews, so easy and hard must also steer the search by pitch.
+func TestPlanDifficultyMeansPitch(t *testing.T) {
+	assert.Equal(t, []string{"high"}, parsePlan(t, `{"difficulty":"hard"}`, "완전 어려운 노래", "").Cond.Tags)
+	assert.Equal(t, []string{"high"}, parsePlan(t, `{"difficulty":"hard","tags":["high"]}`, "완전 어려운 노래", "").Cond.Tags)
+	assert.Empty(t, parsePlan(t, `{"difficulty":"hard","exclude_tags":["high"]}`, "고음 없는 어려운 노래", "").Cond.Tags)
+	assert.Equal(t, []string{"high"}, parsePlan(t, `{"difficulty":"easy"}`, "쉬운 노래", "").ExcludeTags)
+	assert.Empty(t, parsePlan(t, `{"difficulty":"easy","tags":["high"]}`, "쉬운 고음 노래", "").ExcludeTags)
+}

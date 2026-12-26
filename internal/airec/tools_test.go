@@ -266,3 +266,52 @@ func TestSameArtistNeedsAName(t *testing.T) {
 	assert.False(t, sameArtist("빅뱅", "(드라마 OST)"))
 	assert.False(t, sameArtist("(드라마 OST)", "(드라마 OST)"))
 }
+
+// Dynamite is filed with nine remixes that share its likes, so a draw nearly always picked a remix.
+func TestGatherLeavesOutRemixes(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	addSong(t, db, tsong{name: "Dynamite(Tropical Remix)", artist: "방탄소년단", likes: 450000})
+	addSong(t, db, tsong{name: "Butter(Rocking Vibe Mix)", artist: "방탄소년단", likes: 290000})
+	kept := addSong(t, db, tsong{name: "Bad Boy(PREP Remix)", artist: "레드벨벳", likes: 170000})
+	addSong(t, db, tsong{name: "Dynamite", artist: "방탄소년단", likes: 450000})
+	addSong(t, db, tsong{name: "사이렌 Remix", artist: "호미들", likes: 180000}) // the hit itself is a remix
+	got, _ := gathered(t, db, User{}, Plan{})
+	assert.ElementsMatch(t, []string{"Dynamite", "사이렌 Remix"}, got)
+	got, _ = gathered(t, db, User{MemberID: addMember(t, db, kept)}, Plan{Mine: "keep"})
+	assert.Equal(t, []string{"Bad Boy(PREP Remix)"}, got)
+}
+
+// Some genres are stored with a line break at the end ("댄스\n": IVE's I AM).
+func TestGatherGenreWithLineBreak(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	addSong(t, db, tsong{name: "I AM", artist: "IVE(아이브)", genre: "댄스\n", likes: 220000})
+	got, _ := gathered(t, db, User{}, Plan{Cond: Query{Genres: []string{"댄스"}}})
+	assert.Equal(t, []string{"I AM"}, got)
+	v, err := LoadVocab(context.Background(), db)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"댄스"}, v.Genres)
+}
+
+// "붉은노을" without its space must find the famous "붉은 노을", not the one filed without a space.
+func TestGatherSeedIgnoresSpacing(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	addSong(t, db, tsong{name: "붉은노을", artist: "MC Sniper", likes: 1286})
+	red := addSong(t, db, tsong{name: "붉은 노을", artist: "빅뱅", likes: 132600})
+	near := addSong(t, db, tsong{name: "가까운곡", artist: "나", likes: 90000})
+	addEmb(t, db, red, axisVec(1, 2, 0))
+	addEmb(t, db, near, axisVec(1, 2, 0.1))
+	p := pool{}
+	_, err := addSeedCandidates(context.Background(), db, p, Query{Songs: []SongRef{{"붉은노을", ""}}})
+	require.NoError(t, err)
+	require.Contains(t, p, near)
+	assert.Equal(t, "붉은 노을", p[near].SeedTitle)
+}
+
+// "러시안 룰렛 (Russian Roulette)" has no English name on file; the bracket holds it.
+func TestTitleSongsReadsBrackets(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	id := addSong(t, db, tsong{name: "러시안 룰렛 (Russian Roulette)", artist: "레드벨벳"})
+	got, err := titleSongs(context.Background(), db, Query{}, []SongRef{{"Russian Roulette", "레드벨벳"}})
+	require.NoError(t, err)
+	assert.Equal(t, []int64{id}, got)
+}

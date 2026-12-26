@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"math"
 	"math/rand"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -160,7 +161,7 @@ func titleSongs(ctx context.Context, db *sql.DB, q Query, refs []SongRef) ([]int
 	}
 	var r row
 	var rows []row
-	if err := scan(ctx, db, `select * from (select s.song_info_id, `+sqlKey("s.song_name")+` k, `+sqlKey("coalesce(f.name_en,'')")+` en, s.artist_name, coalesce(f.artist_en,'')
+	if err := scan(ctx, db, `select * from (select s.song_info_id, `+sqlKey("s.song_name")+` k, `+sqlKey(`coalesce(nullif(f.name_en,''), substring(s.song_name from '\(([^)]*)\)'), '')`)+` en, s.artist_name, coalesce(f.artist_en,'')
 			from song_info s left join song_foreign_name f using (song_info_id) where s.deleted_at is null`+mrLive+`
 			order by coalesce(s.melon_likes,0) desc, length(s.song_name), s.song_info_id) a where k = any($3) or en = any($3)`,
 		[]any{q.WantMR, q.WantLive, keys}, func() []any { return []any{&r.id, &r.key, &r.en, &r.artist, &r.artEn} }, func() { rows = append(rows, r) }); err != nil {
@@ -233,6 +234,9 @@ func searchSongs(ctx context.Context, db *sql.DB, p pool, pl Plan) error {
 	return scan(ctx, db, `select s.song_info_id from song_info s where `+where+` order by `+matched+order+` limit `+strconv.Itoa(limit), args, func() []any { return []any{&id} }, func() { p.get(id) })
 }
 
+// remixTitle is a remix or another mix filed beside the song itself. A hit whose own title is "... Remix" has no brackets.
+var remixTitle = regexp.MustCompile(`(?i)[(\[][^)\]]*\b(remix|mix)[)\]]|(?i)[(\[](piano|acoustic|japanese|english) ver`)
+
 // misses reports whether c breaks a stated condition. known only counts what the DB really knows: a blank is not a miss.
 func misses(q Query, c Candidate, known bool) bool {
 	blank := func(empty bool) bool { return known && empty }
@@ -277,6 +281,9 @@ func narrow(ctx context.Context, d Deps, u User, pl Plan, p pool, picked map[int
 		if misses(q, s.Candidate, isPicked(s)) || excluded(q, s.Artist) || slices.Contains(skip, s.SongInfoID) ||
 			pl.Like && isSeed(s) ||
 			slices.ContainsFunc(pl.ExcludeTags, func(t string) bool { return slices.Contains(s.Tags, t) }) {
+			return true
+		}
+		if !isPicked(s) && remixTitle.MatchString(s.Title) {
 			return true
 		}
 		return !exempt(s) && (pl.Fame == "everyone" && !Known(s.Candidate) ||
