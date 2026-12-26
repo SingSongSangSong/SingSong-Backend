@@ -5,7 +5,8 @@
   "th": "ห้องคาราโอเกะของ {name}",
   "id": "Ruang karaoke {name}",
   "zh": "{name} 的 KTV 房间",
-  "zh-TW": "{name} 的 KTV 房間"
+  "zh-TW": "{name} 的 KTV 房間",
+  "ja": "{name}のカラオケルーム"
  },
  "설치 없이 들어와서 같이 곡을 골라요": {
   "en": "Join without installing anything and pick songs together",
@@ -13,7 +14,8 @@
   "th": "เข้าได้เลยไม่ต้องติดตั้ง มาเลือกเพลงด้วยกัน",
   "id": "Masuk tanpa instal dan pilih lagu bareng",
   "zh": "不用安装就能进来，一起选歌",
-  "zh-TW": "不用安裝就能進來，一起選歌"
+  "zh-TW": "不用安裝就能進來，一起選歌",
+  "ja": "インストールなしで入って、一緒に曲を選びましょう"
  },
  "싱송생송 코노 방": {
   "en": "SingSong karaoke room",
@@ -21,7 +23,8 @@
   "th": "ห้องคาราโอเกะ SingSong",
   "id": "Ruang karaoke SingSong",
   "zh": "SingSong KTV 房间",
-  "zh-TW": "SingSong KTV 房間"
+  "zh-TW": "SingSong KTV 房間",
+  "ja": "SingSong カラオケルーム"
  },
  "연결이 끊겼어요. 다시 연결하는 중이에요": {
   "en": "Connection lost. Reconnecting…",
@@ -29,7 +32,8 @@
   "th": "การเชื่อมต่อหลุด กำลังเชื่อมต่อใหม่…",
   "id": "Koneksi terputus. Menyambung lagi…",
   "zh": "连接已断开，正在重新连接…",
-  "zh-TW": "連線已中斷，正在重新連線…"
+  "zh-TW": "連線已中斷，正在重新連線…",
+  "ja": "接続が切れました。再接続しています…"
  },
  "불러오는 중이에요": {
   "en": "Loading…",
@@ -37,7 +41,8 @@
   "th": "กำลังโหลด…",
   "id": "Memuat…",
   "zh": "加载中…",
-  "zh-TW": "載入中…"
+  "zh-TW": "載入中…",
+  "ja": "読み込み中…"
  },
  "싱송생송": {
   "en": "SingSong",
@@ -45,7 +50,8 @@
   "th": "SingSong",
   "id": "SingSong",
   "zh": "SingSong",
-  "zh-TW": "SingSong"
+  "zh-TW": "SingSong",
+  "ja": "SingSong"
  },
  "이름 (8자까지)": {
   "en": "Name (up to 8 letters)",
@@ -53,7 +59,8 @@
   "th": "ชื่อ (ไม่เกิน 8 ตัวอักษร)",
   "id": "Nama (maks. 8 huruf)",
   "zh": "名字（最多 8 个字）",
-  "zh-TW": "名字（最多 8 個字）"
+  "zh-TW": "名字（最多 8 個字）",
+  "ja": "名前(8文字まで)"
  },
  "이름": {
   "en": "Name",
@@ -61,7 +68,8 @@
   "th": "ชื่อ",
   "id": "Nama",
   "zh": "名字",
-  "zh-TW": "名字"
+  "zh-TW": "名字",
+  "ja": "名前"
  },
  "들어가기": {
   "en": "Join",
@@ -69,7 +77,8 @@
   "th": "เข้าห้อง",
   "id": "Masuk",
   "zh": "进入",
-  "zh-TW": "進入"
+  "zh-TW": "進入",
+  "ja": "入る"
  },
  "이름은 이 방 사람에게 보여요. 함께한 사람이 \"오늘 우리 방\" 카드에 넣어 공유할 수도 있어요": {
   "en": "People in this room see your name. They may also put it on the \"Our room today\" card and share it",
@@ -77,7 +86,8 @@
   "th": "คนในห้องนี้จะเห็นชื่อคุณ และอาจใส่ชื่อในการ์ด \"ห้องของเราวันนี้\" แล้วแชร์ได้",
   "id": "Orang di ruang ini melihat namamu. Mereka juga bisa menaruhnya di kartu \"Ruang kita hari ini\" lalu membagikannya",
   "zh": "房间里的人会看到你的名字，也可能把它放进“今天我们的房间”卡片里分享",
-  "zh-TW": "房間裡的人會看到你的名字，也可能把它放進「今天我們的房間」卡片裡分享"
+  "zh-TW": "房間裡的人會看到你的名字，也可能把它放進「今天我們的房間」卡片裡分享",
+  "ja": "名前はこのルームの人に表示されます。一緒にいる人が「今日の私たち」カードに入れて共有することもあります"
  },
  "초대": {
   "en": "Invite",
@@ -85,7 +95,8 @@
   "th": "เชิญ",
   "id": "Undang",
   "zh": "邀请",
-  "zh-TW": "邀請"
+  "zh-TW": "邀請",
+  "ja": "招待"
  },
  "순서 정하기 🚦": {
   "en": "Sing order 🚦",
@@ -93,7 +104,8 @@
   "th": "ใครร้องก่อน 🚦",
   "id": "Siapa duluan? 🚦",
   "zh": "决定顺序 🚦",
-  "zh-TW": "決定順序 🚦"
+  "zh-TW": "決定順序 🚦",
+  "ja": "順番決め 🚦"
  },
  "미션 뽑기 🎯": {
   "en": "Mission 🎯",
@@ -101,7 +113,8 @@
   "th": "สุ่มภารกิจ 🎯",
   "id": "Ambil misi 🎯",
   "zh": "抽任务 🎯",
-  "zh-TW": "抽任務 🎯"
+  "zh-TW": "抽任務 🎯",
+  "ja": "ミッション 🎯"
  },
  "부를 곡을 쭉 넣어 두면 한 번에 예약할 수 있어요": {
   "en": "Add the songs you want to sing, then queue them all on the machine",
@@ -109,7 +122,8 @@
   "th": "เพิ่มเพลงที่อยากร้องไว้ แล้วจองทีเดียวที่เครื่อง",
   "id": "Tambahkan lagu yang mau dinyanyikan, lalu antrekan sekaligus di mesin",
   "zh": "先把想唱的歌都加进来，就能一次全部预约",
-  "zh-TW": "先把想唱的歌都加進來，就能一次全部預約"
+  "zh-TW": "先把想唱的歌都加進來，就能一次全部預約",
+  "ja": "歌いたい曲を入れておくと、まとめて予約できます"
  },
  "오늘 우리 방 카드 🎤": {
   "en": "Our room today card 🎤",
@@ -117,7 +131,8 @@
   "th": "การ์ดห้องของเราวันนี้ 🎤",
   "id": "Kartu ruang kita hari ini 🎤",
   "zh": "今天我们的房间卡片 🎤",
-  "zh-TW": "今天我們的房間卡片 🎤"
+  "zh-TW": "今天我們的房間卡片 🎤",
+  "ja": "今日の私たちカード 🎤"
  },
  "오늘 우리 방 카드": {
   "en": "Our room today card",
@@ -125,7 +140,8 @@
   "th": "การ์ดห้องของเราวันนี้",
   "id": "Kartu ruang kita hari ini",
   "zh": "今天我们的房间卡片",
-  "zh-TW": "今天我們的房間卡片"
+  "zh-TW": "今天我們的房間卡片",
+  "ja": "今日の私たちカード"
  },
  "오늘 우리 방 🎤": {
   "en": "Our room today 🎤",
@@ -133,7 +149,8 @@
   "th": "ห้องของเราวันนี้ 🎤",
   "id": "Ruang kita hari ini 🎤",
   "zh": "今天我们的房间 🎤",
-  "zh-TW": "今天我們的房間 🎤"
+  "zh-TW": "今天我們的房間 🎤",
+  "ja": "今日の私たち 🎤"
  },
  "방 닫기": {
   "en": "Close room",
@@ -141,7 +158,8 @@
   "th": "ปิดห้อง",
   "id": "Tutup ruang",
   "zh": "关闭房间",
-  "zh-TW": "關閉房間"
+  "zh-TW": "關閉房間",
+  "ja": "ルームを閉じる"
  },
  "곡 넣기": {
   "en": "Add songs",
@@ -149,7 +167,8 @@
   "th": "เพิ่มเพลง",
   "id": "Tambah lagu",
   "zh": "加歌",
-  "zh-TW": "加歌"
+  "zh-TW": "加歌",
+  "ja": "曲を追加"
  },
  "번호 보고 예약": {
   "en": "Enter numbers",
@@ -157,7 +176,8 @@
   "th": "จองด้วยหมายเลข",
   "id": "Antre pakai nomor",
   "zh": "看编号预约",
-  "zh-TW": "看編號預約"
+  "zh-TW": "看編號預約",
+  "ja": "番号を見て予約"
  },
  "다 넣었어요": {
   "en": "Done",
@@ -165,7 +185,8 @@
   "th": "เสร็จแล้ว",
   "id": "Selesai",
   "zh": "加好了",
-  "zh-TW": "加好了"
+  "zh-TW": "加好了",
+  "ja": "入れ終わりました"
  },
  "찾기": {
   "en": "Search",
@@ -173,7 +194,8 @@
   "th": "ค้นหา",
   "id": "Cari",
   "zh": "搜索",
-  "zh-TW": "搜尋"
+  "zh-TW": "搜尋",
+  "ja": "検索"
  },
  "내 보관함": {
   "en": "My lists",
@@ -181,7 +203,8 @@
   "th": "ลิสต์ของฉัน",
   "id": "Daftarku",
   "zh": "我的歌单",
-  "zh-TW": "我的歌單"
+  "zh-TW": "我的歌單",
+  "ja": "マイリスト"
  },
  "노래 제목이나 가수": {
   "en": "Song or artist",
@@ -189,7 +212,8 @@
   "th": "ชื่อเพลงหรือศิลปิน",
   "id": "Judul lagu atau penyanyi",
   "zh": "歌名或歌手",
-  "zh-TW": "歌名或歌手"
+  "zh-TW": "歌名或歌手",
+  "ja": "曲名または歌手"
  },
  "다시": {
   "en": "Try again",
@@ -197,7 +221,8 @@
   "th": "ลองใหม่",
   "id": "Coba lagi",
   "zh": "重试",
-  "zh-TW": "再試一次"
+  "zh-TW": "再試一次",
+  "ja": "もう一度"
  },
  "닫기": {
   "en": "Close",
@@ -205,7 +230,8 @@
   "th": "ปิด",
   "id": "Tutup",
   "zh": "关闭",
-  "zh-TW": "關閉"
+  "zh-TW": "關閉",
+  "ja": "閉じる"
  },
  "TJ 노래방 번호예요. 리모컨에 누르고, 누른 줄을 탭하세요": {
   "en": "These are TJ machine numbers. Enter one on the remote, then tap its line here",
@@ -213,7 +239,8 @@
   "th": "นี่คือหมายเลขของเครื่อง TJ กดที่รีโมต แล้วแตะบรรทัดนั้นที่นี่",
   "id": "Ini nomor mesin TJ. Tekan di remote, lalu ketuk barisnya di sini",
   "zh": "这些是 TJ 点歌机的编号。用遥控器输入后，点一下那一行",
-  "zh-TW": "這些是 TJ 點歌機的編號。用遙控器輸入後，點一下那一行"
+  "zh-TW": "這些是 TJ 點歌機的編號。用遙控器輸入後，點一下那一行",
+  "ja": "TJカラオケの番号です。リモコンに入力したら、その行をタップしてください"
  },
  "예약할 곡이 없어요": {
   "en": "No songs to queue",
@@ -221,7 +248,8 @@
   "th": "ยังไม่มีเพลงให้จอง",
   "id": "Belum ada lagu untuk diantrekan",
   "zh": "没有要预约的歌",
-  "zh-TW": "沒有要預約的歌"
+  "zh-TW": "沒有要預約的歌",
+  "ja": "予約する曲がありません"
  },
  "친구 부르기": {
   "en": "Invite friends",
@@ -229,7 +257,8 @@
   "th": "ชวนเพื่อน",
   "id": "Undang teman",
   "zh": "邀请朋友",
-  "zh-TW": "邀請朋友"
+  "zh-TW": "邀請朋友",
+  "ja": "友だちを招待"
  },
  "카메라로 찍으면 설치 없이 들어와요": {
   "en": "Scan with a camera to join, no install needed",
@@ -237,7 +266,8 @@
   "th": "สแกนด้วยกล้องแล้วเข้าได้เลย ไม่ต้องติดตั้ง",
   "id": "Pindai dengan kamera untuk masuk, tanpa instal",
   "zh": "用相机扫一扫，不用安装就能进来",
-  "zh-TW": "用相機掃一掃，不用安裝就能進來"
+  "zh-TW": "用相機掃一掃，不用安裝就能進來",
+  "ja": "カメラで読み取ると、インストールなしで入れます"
  },
  "방 QR 코드": {
   "en": "Room QR code",
@@ -245,7 +275,8 @@
   "th": "คิวอาร์โค้ดของห้อง",
   "id": "Kode QR ruang",
   "zh": "房间二维码",
-  "zh-TW": "房間 QR Code"
+  "zh-TW": "房間 QR Code",
+  "ja": "ルームのQRコード"
  },
  "앱에서는 이 코드로 들어와요": {
   "en": "In the app, join with this code",
@@ -253,7 +284,8 @@
   "th": "ในแอป ให้เข้าด้วยรหัสนี้",
   "id": "Di aplikasi, masuk dengan kode ini",
   "zh": "在应用里用这个代码进入",
-  "zh-TW": "在 App 裡用這個代碼進入"
+  "zh-TW": "在 App 裡用這個代碼進入",
+  "ja": "アプリではこのコードで入れます"
  },
  "링크 보내기": {
   "en": "Send link",
@@ -261,7 +293,8 @@
   "th": "ส่งลิงก์",
   "id": "Kirim tautan",
   "zh": "发送链接",
-  "zh-TW": "傳送連結"
+  "zh-TW": "傳送連結",
+  "ja": "リンクを送る"
  },
  "방으로 가기": {
   "en": "Go to the room",
@@ -269,7 +302,8 @@
   "th": "ไปที่ห้อง",
   "id": "Ke ruang",
   "zh": "回到房间",
-  "zh-TW": "回到房間"
+  "zh-TW": "回到房間",
+  "ja": "ルームに戻る"
  },
  "{name}의 코노 방이 끝났어요": {
   "en": "{name}'s karaoke room has ended",
@@ -277,7 +311,8 @@
   "th": "ห้องคาราโอเกะของ {name} จบแล้ว",
   "id": "Ruang karaoke {name} sudah selesai",
   "zh": "{name} 的 KTV 房间已结束",
-  "zh-TW": "{name} 的 KTV 房間已結束"
+  "zh-TW": "{name} 的 KTV 房間已結束",
+  "ja": "{name}のカラオケルームは終了しました"
  },
  "앱에서 이 곡들을 보관함에 담을 수 있어요": {
   "en": "You can save these songs to a list in the app",
@@ -285,7 +320,8 @@
   "th": "บันทึกเพลงเหล่านี้ลงลิสต์ได้ในแอป",
   "id": "Kamu bisa menyimpan lagu-lagu ini di aplikasi",
   "zh": "可以在应用里把这些歌加入歌单",
-  "zh-TW": "可以在 App 裡把這些歌加入歌單"
+  "zh-TW": "可以在 App 裡把這些歌加入歌單",
+  "ja": "アプリでこの曲をリストに保存できます"
  },
  "싱송생송 받기": {
   "en": "Get SingSong",
@@ -293,7 +329,8 @@
   "th": "ดาวน์โหลด SingSong",
   "id": "Unduh SingSong",
   "zh": "下载 SingSong",
-  "zh-TW": "下載 SingSong"
+  "zh-TW": "下載 SingSong",
+  "ja": "SingSongを入手"
  },
  "앱을 받은 뒤 놀이터의 \"코드로 들어가기\"에 {code}를 넣으면 이 목록이 다시 열려요. 7일 동안 볼 수 있어요.": {
   "en": "In the app, go to Play, tap \"Join with a code\" and enter {code} to open this list again. It stays for 7 days.",
@@ -301,7 +338,8 @@
   "th": "ในแอป ไปที่ เล่น แตะ \"เข้าด้วยรหัส\" แล้วใส่ {code} เพื่อเปิดรายการนี้อีกครั้ง ดูได้ 7 วัน",
   "id": "Di aplikasi, buka Main, ketuk \"Masuk dengan kode\" lalu isi {code} untuk membuka daftar ini lagi. Bisa dilihat selama 7 hari.",
   "zh": "下载应用后，在“玩乐”中点击“用代码进入”并输入 {code}，就能再次打开这个列表。7 天内都可以查看。",
-  "zh-TW": "下載 App 後，在「玩樂」中點擊「用代碼進入」並輸入 {code}，就能再次打開這個清單。7 天內都可以查看。"
+  "zh-TW": "下載 App 後，在「玩樂」中點擊「用代碼進入」並輸入 {code}，就能再次打開這個清單。7 天內都可以查看。",
+  "ja": "アプリの「あそぶ」で「コードで入る」に{code}を入力すると、このリストをもう一度開けます。7日間見られます。"
  },
  "없는 방이에요": {
   "en": "This room doesn't exist",
@@ -309,7 +347,8 @@
   "th": "ไม่มีห้องนี้",
   "id": "Ruang ini tidak ada",
   "zh": "没有这个房间",
-  "zh-TW": "沒有這個房間"
+  "zh-TW": "沒有這個房間",
+  "ja": "このルームはありません"
  },
  "주소를 다시 확인하거나 방 연 친구에게 새 링크를 받아 주세요": {
   "en": "Check the address, or ask the friend who opened the room for a new link",
@@ -317,7 +356,8 @@
   "th": "ตรวจสอบที่อยู่อีกครั้ง หรือขอลิงก์ใหม่จากเพื่อนที่เปิดห้อง",
   "id": "Periksa alamatnya, atau minta tautan baru ke teman yang membuka ruang",
   "zh": "请检查网址，或向开房间的朋友要一个新链接",
-  "zh-TW": "請檢查網址，或向開房間的朋友要一個新連結"
+  "zh-TW": "請檢查網址，或向開房間的朋友要一個新連結",
+  "ja": "アドレスをもう一度確認するか、ルームを開いた友だちに新しいリンクをもらってください"
  },
  "잠시 후 다시 시도해 주세요": {
   "en": "Please try again in a moment",
@@ -325,7 +365,8 @@
   "th": "ลองใหม่อีกครั้งในอีกสักครู่",
   "id": "Coba lagi sebentar lagi",
   "zh": "请稍后再试",
-  "zh-TW": "請稍後再試"
+  "zh-TW": "請稍後再試",
+  "ja": "しばらくしてからもう一度お試しください"
  },
  "연결되면 바로 열어 드릴게요": {
   "en": "It will open as soon as you're back online",
@@ -333,7 +374,8 @@
   "th": "จะเปิดทันทีเมื่อเชื่อมต่อได้",
   "id": "Akan terbuka begitu kamu online lagi",
   "zh": "连接后会马上打开",
-  "zh-TW": "連線後會馬上打開"
+  "zh-TW": "連線後會馬上打開",
+  "ja": "つながったらすぐに開きます"
  },
  "순서 정하기를 접었어요": {
   "en": "The game was closed",
@@ -341,7 +383,8 @@
   "th": "ปิดเกมแล้ว",
   "id": "Permainan ditutup",
   "zh": "决定顺序已关闭",
-  "zh-TW": "決定順序已關閉"
+  "zh-TW": "決定順序已關閉",
+  "ja": "順番決めを終了しました"
  },
  "이름을 넣어 주세요": {
   "en": "Enter a name",
@@ -349,7 +392,8 @@
   "th": "ใส่ชื่อก่อน",
   "id": "Isi nama dulu",
   "zh": "请输入名字",
-  "zh-TW": "請輸入名字"
+  "zh-TW": "請輸入名字",
+  "ja": "名前を入力してください"
  },
  "이름은 8자까지예요": {
   "en": "Names can be up to 8 letters",
@@ -357,7 +401,8 @@
   "th": "ชื่อยาวได้ไม่เกิน 8 ตัวอักษร",
   "id": "Nama maksimal 8 huruf",
   "zh": "名字最多 8 个字",
-  "zh-TW": "名字最多 8 個字"
+  "zh-TW": "名字最多 8 個字",
+  "ja": "名前は8文字までです"
  },
  "빼기": {
   "en": "Remove",
@@ -365,7 +410,8 @@
   "th": "เอาออก",
   "id": "Hapus",
   "zh": "移除",
-  "zh-TW": "移除"
+  "zh-TW": "移除",
+  "ja": "削除"
  },
  "{song} 빼기": {
   "en": "Remove {song}",
@@ -373,7 +419,8 @@
   "th": "เอา {song} ออก",
   "id": "Hapus {song}",
   "zh": "移除《{song}》",
-  "zh-TW": "移除《{song}》"
+  "zh-TW": "移除《{song}》",
+  "ja": "{song}を削除"
  },
  "{n}명": {
   "en": "{n} {n|person|people}",
@@ -381,7 +428,8 @@
   "th": "{n} คน",
   "id": "{n} orang",
   "zh": "{n} 人",
-  "zh-TW": "{n} 人"
+  "zh-TW": "{n} 人",
+  "ja": "{n}人"
  },
  "방에 있는 사람 {n}명 보기": {
   "en": "See the {n} {n|person|people} in the room",
@@ -389,7 +437,8 @@
   "th": "ดูคนในห้อง {n} คน",
   "id": "Lihat {n} orang di ruang",
   "zh": "查看房间里的 {n} 人",
-  "zh-TW": "查看房間裡的 {n} 人"
+  "zh-TW": "查看房間裡的 {n} 人",
+  "ja": "ルームにいる{n}人を見る"
  },
  "순서: {names}": {
   "en": "Order: {names}",
@@ -397,7 +446,8 @@
   "th": "ลำดับ: {names}",
   "id": "Urutan: {names}",
   "zh": "顺序：{names}",
-  "zh-TW": "順序：{names}"
+  "zh-TW": "順序：{names}",
+  "ja": "順番: {names}"
  },
  "예약할 곡 {n} (TJ 번호)": {
   "en": "{n} to queue (TJ numbers)",
@@ -405,7 +455,8 @@
   "th": "รอจอง {n} เพลง (หมายเลข TJ)",
   "id": "{n} lagu belum diantrekan (nomor TJ)",
   "zh": "待预约 {n} 首（TJ 编号）",
-  "zh-TW": "待預約 {n} 首（TJ 編號）"
+  "zh-TW": "待預約 {n} 首（TJ 編號）",
+  "ja": "予約する曲 {n} (TJ番号)"
  },
  "예약한 곡 {n}": {
   "en": "{n} queued",
@@ -413,7 +464,8 @@
   "th": "จองแล้ว {n} เพลง",
   "id": "{n} lagu sudah diantrekan",
   "zh": "已预约 {n} 首",
-  "zh-TW": "已預約 {n} 首"
+  "zh-TW": "已預約 {n} 首",
+  "ja": "予約した曲 {n}"
  },
  "되돌리기": {
   "en": "Undo",
@@ -421,7 +473,8 @@
   "th": "ยกเลิก",
   "id": "Batalkan",
   "zh": "撤销",
-  "zh-TW": "復原"
+  "zh-TW": "復原",
+  "ja": "元に戻す"
  },
  "{song} 되돌리기": {
   "en": "Undo {song}",
@@ -429,7 +482,8 @@
   "th": "ยกเลิก {song}",
   "id": "Batalkan {song}",
   "zh": "撤销《{song}》",
-  "zh-TW": "復原《{song}》"
+  "zh-TW": "復原《{song}》",
+  "ja": "{song}を元に戻す"
  },
  "방에 있는 사람": {
   "en": "People in the room",
@@ -437,7 +491,8 @@
   "th": "คนในห้อง",
   "id": "Orang di ruang",
   "zh": "房间里的人",
-  "zh-TW": "房間裡的人"
+  "zh-TW": "房間裡的人",
+  "ja": "ルームにいる人"
  },
  "(나)": {
   "en": "(me)",
@@ -445,7 +500,8 @@
   "th": "(ฉัน)",
   "id": "(saya)",
   "zh": "（我）",
-  "zh-TW": "（我）"
+  "zh-TW": "（我）",
+  "ja": "(自分)"
  },
  "내보내기": {
   "en": "Remove",
@@ -453,7 +509,8 @@
   "th": "ให้ออก",
   "id": "Keluarkan",
   "zh": "请出房间",
-  "zh-TW": "請出房間"
+  "zh-TW": "請出房間",
+  "ja": "退出させる"
  },
  "{name}님을 내보낼까요?": {
   "en": "Remove {name}?",
@@ -461,7 +518,8 @@
   "th": "ให้ {name} ออกจากห้องไหม",
   "id": "Keluarkan {name}?",
   "zh": "要把 {name} 请出房间吗？",
-  "zh-TW": "要把 {name} 請出房間嗎？"
+  "zh-TW": "要把 {name} 請出房間嗎？",
+  "ja": "{name}さんを退出させますか？"
  },
  "다시 들어올 수 없어요": {
   "en": "They won't be able to come back",
@@ -469,7 +527,8 @@
   "th": "จะกลับเข้ามาไม่ได้อีก",
   "id": "Orang ini tidak bisa masuk lagi",
   "zh": "之后将无法再进来",
-  "zh-TW": "之後將無法再進來"
+  "zh-TW": "之後將無法再進來",
+  "ja": "もう一度入ることはできません"
  },
  "방을 닫을까요?": {
   "en": "Close the room?",
@@ -477,7 +536,8 @@
   "th": "ปิดห้องไหม",
   "id": "Tutup ruang?",
   "zh": "要关闭房间吗？",
-  "zh-TW": "要關閉房間嗎？"
+  "zh-TW": "要關閉房間嗎？",
+  "ja": "ルームを閉じますか？"
  },
  "모두에게 오늘 고른 곡 목록이 보이고, 더는 바꿀 수 없어요": {
   "en": "Everyone will see today's song list, and it can't be changed anymore",
@@ -485,7 +545,8 @@
   "th": "ทุกคนจะเห็นรายการเพลงวันนี้ และแก้ไขไม่ได้อีก",
   "id": "Semua orang akan melihat daftar lagu hari ini dan tidak bisa diubah lagi",
   "zh": "大家会看到今天选的歌单，之后不能再更改",
-  "zh-TW": "大家會看到今天選的歌單，之後不能再更改"
+  "zh-TW": "大家會看到今天選的歌單，之後不能再更改",
+  "ja": "全員に今日選んだ曲のリストが表示され、これ以上変更できません"
  },
  "취소": {
   "en": "Cancel",
@@ -493,7 +554,8 @@
   "th": "ยกเลิก",
   "id": "Batal",
   "zh": "取消",
-  "zh-TW": "取消"
+  "zh-TW": "取消",
+  "ja": "キャンセル"
  },
  "넣기": {
   "en": "Add",
@@ -501,7 +563,8 @@
   "th": "เพิ่ม",
   "id": "Tambah",
   "zh": "添加",
-  "zh-TW": "加入"
+  "zh-TW": "加入",
+  "ja": "追加"
  },
  "넣음 ✓": {
   "en": "Added ✓",
@@ -509,7 +572,8 @@
   "th": "เพิ่มแล้ว ✓",
   "id": "Ditambah ✓",
   "zh": "已添加 ✓",
-  "zh-TW": "已加入 ✓"
+  "zh-TW": "已加入 ✓",
+  "ja": "追加済み ✓"
  },
  "{song} 넣음": {
   "en": "{song} added",
@@ -517,7 +581,8 @@
   "th": "เพิ่ม {song} แล้ว",
   "id": "{song} sudah ditambah",
   "zh": "已添加《{song}》",
-  "zh-TW": "已加入《{song}》"
+  "zh-TW": "已加入《{song}》",
+  "ja": "{song}を追加しました"
  },
  "{song} 넣기": {
   "en": "Add {song}",
@@ -525,7 +590,8 @@
   "th": "เพิ่ม {song}",
   "id": "Tambah {song}",
   "zh": "添加《{song}》",
-  "zh-TW": "加入《{song}》"
+  "zh-TW": "加入《{song}》",
+  "ja": "{song}を追加"
  },
  "검색 결과": {
   "en": "Results",
@@ -533,7 +599,8 @@
   "th": "ผลการค้นหา",
   "id": "Hasil",
   "zh": "搜索结果",
-  "zh-TW": "搜尋結果"
+  "zh-TW": "搜尋結果",
+  "ja": "検索結果"
  },
  "요즘 인기곡": {
   "en": "Popular now",
@@ -541,7 +608,8 @@
   "th": "ฮิตตอนนี้",
   "id": "Populer sekarang",
   "zh": "近期热门",
-  "zh-TW": "近期熱門"
+  "zh-TW": "近期熱門",
+  "ja": "今の人気曲"
  },
  "찾는 곡이 없어요": {
   "en": "No songs found",
@@ -549,7 +617,8 @@
   "th": "ไม่พบเพลง",
   "id": "Lagu tidak ditemukan",
   "zh": "没有找到歌曲",
-  "zh-TW": "找不到歌曲"
+  "zh-TW": "找不到歌曲",
+  "ja": "曲が見つかりません"
  },
  "불러오지 못했어요": {
   "en": "Couldn't load",
@@ -557,7 +626,8 @@
   "th": "โหลดไม่สำเร็จ",
   "id": "Gagal memuat",
   "zh": "加载失败",
-  "zh-TW": "無法載入"
+  "zh-TW": "無法載入",
+  "ja": "読み込めませんでした"
  },
  "아직 담은 곡이 없어요": {
   "en": "No saved songs yet",
@@ -565,7 +635,8 @@
   "th": "ยังไม่มีเพลงที่บันทึก",
   "id": "Belum ada lagu tersimpan",
   "zh": "还没有收藏的歌",
-  "zh-TW": "還沒有收藏的歌"
+  "zh-TW": "還沒有收藏的歌",
+  "ja": "まだ保存した曲がありません"
  },
  "코노 방으로 들어와! 설치 없이 바로 돼 🎤": {
   "en": "Join my karaoke room! No install needed 🎤",
@@ -573,7 +644,8 @@
   "th": "เข้ามาห้องคาราโอเกะของเราสิ ไม่ต้องติดตั้ง 🎤",
   "id": "Masuk ke ruang karaokeku! Tanpa instal 🎤",
   "zh": "快来我的 KTV 房间！不用安装，马上就能进 🎤",
-  "zh-TW": "快來我的 KTV 房間！不用安裝，馬上就能進 🎤"
+  "zh-TW": "快來我的 KTV 房間！不用安裝，馬上就能進 🎤",
+  "ja": "カラオケルームに入って！インストールなしですぐ使えるよ 🎤"
  },
  "링크를 복사했어요": {
   "en": "Link copied",
@@ -581,7 +653,8 @@
   "th": "คัดลอกลิงก์แล้ว",
   "id": "Tautan disalin",
   "zh": "链接已复制",
-  "zh-TW": "連結已複製"
+  "zh-TW": "連結已複製",
+  "ja": "リンクをコピーしました"
  },
  "나간 사람": {
   "en": "Someone who left",
@@ -589,7 +662,8 @@
   "th": "คนที่ออกไปแล้ว",
   "id": "Orang yang sudah keluar",
   "zh": "已离开的人",
-  "zh-TW": "已離開的人"
+  "zh-TW": "已離開的人",
+  "ja": "退出した人"
  },
  "누가 미션을 할까요?": {
   "en": "Who does the mission?",
@@ -597,7 +671,8 @@
   "th": "ใครจะทำภารกิจ",
   "id": "Siapa yang menjalankan misi?",
   "zh": "谁来做任务？",
-  "zh-TW": "誰來做任務？"
+  "zh-TW": "誰來做任務？",
+  "ja": "誰がミッションをしますか？"
  },
  "아무나 🎲": {
   "en": "Anyone 🎲",
@@ -605,7 +680,8 @@
   "th": "ใครก็ได้ 🎲",
   "id": "Siapa saja 🎲",
   "zh": "随机 🎲",
-  "zh-TW": "隨機 🎲"
+  "zh-TW": "隨機 🎲",
+  "ja": "誰でも 🎲"
  },
  "{name}의 미션 보기 🎯": {
   "en": "See {name}'s mission 🎯",
@@ -613,7 +689,8 @@
   "th": "ดูภารกิจของ {name} 🎯",
   "id": "Lihat misi {name} 🎯",
   "zh": "查看 {name} 的任务 🎯",
-  "zh-TW": "查看 {name} 的任務 🎯"
+  "zh-TW": "查看 {name} 的任務 🎯",
+  "ja": "{name}のミッションを見る 🎯"
  },
  "{name}의 미션 🎯": {
   "en": "{name}'s mission 🎯",
@@ -621,7 +698,8 @@
   "th": "ภารกิจของ {name} 🎯",
   "id": "Misi {name} 🎯",
   "zh": "{name} 的任务 🎯",
-  "zh-TW": "{name} 的任務 🎯"
+  "zh-TW": "{name} 的任務 🎯",
+  "ja": "{name}のミッション 🎯"
  },
  "순서 정하기 하는 중! 나도 하기 🚦": {
   "en": "Game on! Join in 🚦",
@@ -629,7 +707,8 @@
   "th": "กำลังเล่นอยู่ ร่วมด้วย 🚦",
   "id": "Sedang main! Ikut 🚦",
   "zh": "正在决定顺序！我也要玩 🚦",
-  "zh-TW": "正在決定順序！我也要玩 🚦"
+  "zh-TW": "正在決定順序！我也要玩 🚦",
+  "ja": "順番決めの最中！参加する 🚦"
  },
  "이 순서로 불러요!": {
   "en": "Sing in this order!",
@@ -637,7 +716,8 @@
   "th": "ร้องตามลำดับนี้",
   "id": "Nyanyi sesuai urutan ini!",
   "zh": "就按这个顺序唱！",
-  "zh-TW": "就照這個順序唱！"
+  "zh-TW": "就照這個順序唱！",
+  "ja": "この順番で歌いましょう！"
  },
  "빨간불이 초록불로 바뀌면 바로 탭! 빠른 사람부터 불러요.": {
   "en": "Tap as soon as red turns green! The fastest sings first.",
@@ -645,7 +725,8 @@
   "th": "แตะทันทีที่ไฟแดงเปลี่ยนเป็นเขียว คนเร็วที่สุดร้องก่อน",
   "id": "Ketuk begitu merah jadi hijau! Yang tercepat nyanyi duluan.",
   "zh": "红灯变绿灯时马上点！最快的人先唱。",
-  "zh-TW": "紅燈變綠燈時馬上點！最快的人先唱。"
+  "zh-TW": "紅燈變綠燈時馬上點！最快的人先唱。",
+  "ja": "赤が緑に変わったらすぐタップ！速い人から歌います。"
  },
  "한 명 더 기다리는 중이에요": {
   "en": "Waiting for one more person",
@@ -653,7 +734,8 @@
   "th": "รออีกหนึ่งคน",
   "id": "Menunggu satu orang lagi",
   "zh": "还在等一个人",
-  "zh-TW": "還在等一個人"
+  "zh-TW": "還在等一個人",
+  "ja": "あと一人を待っています"
  },
  "{n}명 시작!": {
   "en": "Start with {n}!",
@@ -661,7 +743,8 @@
   "th": "เริ่ม {n} คน!",
   "id": "Mulai dengan {n} orang!",
   "zh": "{n} 人开始！",
-  "zh-TW": "{n} 人開始！"
+  "zh-TW": "{n} 人開始！",
+  "ja": "{n}人でスタート！"
  },
  "나도 할래요": {
   "en": "I'm in",
@@ -669,7 +752,8 @@
   "th": "เล่นด้วย",
   "id": "Aku ikut",
   "zh": "我也参加",
-  "zh-TW": "我也參加"
+  "zh-TW": "我也參加",
+  "ja": "参加する"
  },
  "게임 말고 그냥 섞기": {
   "en": "Skip the game, just shuffle",
@@ -677,7 +761,8 @@
   "th": "ไม่เล่นเกม สุ่มเลย",
   "id": "Tanpa permainan, acak saja",
   "zh": "不玩游戏，直接随机排序",
-  "zh-TW": "不玩遊戲，直接隨機排序"
+  "zh-TW": "不玩遊戲，直接隨機排序",
+  "ja": "ゲームなしで混ぜる"
  },
  "안 할래요": {
   "en": "Not me",
@@ -685,7 +770,8 @@
   "th": "ไม่เล่น",
   "id": "Aku tidak ikut",
   "zh": "我不参加",
-  "zh-TW": "我不參加"
+  "zh-TW": "我不參加",
+  "ja": "参加しない"
  },
  "다른 사람을 기다리는 중이에요 ({n}/{total})": {
   "en": "Waiting for the others ({n}/{total})",
@@ -693,7 +779,8 @@
   "th": "รอคนอื่นอยู่ ({n}/{total})",
   "id": "Menunggu yang lain ({n}/{total})",
   "zh": "正在等其他人（{n}/{total}）",
-  "zh-TW": "正在等其他人（{n}/{total}）"
+  "zh-TW": "正在等其他人（{n}/{total}）",
+  "ja": "ほかの人を待っています({n}/{total})"
  },
  "부정 출발 😂": {
   "en": "Too early 😂",
@@ -701,7 +788,8 @@
   "th": "ออกตัวก่อน 😂",
   "id": "Terlalu cepat 😂",
   "zh": "抢跑了 😂",
-  "zh-TW": "偷跑了 😂"
+  "zh-TW": "偷跑了 😂",
+  "ja": "フライング 😂"
  },
  "못 눌렀어요": {
   "en": "Didn't tap",
@@ -709,7 +797,8 @@
   "th": "ไม่ได้แตะ",
   "id": "Tidak mengetuk",
   "zh": "没点到",
-  "zh-TW": "沒點到"
+  "zh-TW": "沒點到",
+  "ja": "押せませんでした"
  },
  "꼴등 {name}에게 미션 🎯": {
   "en": "Mission for {name}, who came last 🎯",
@@ -717,7 +806,8 @@
   "th": "ภารกิจให้ {name} ที่ได้ที่โหล่ 🎯",
   "id": "Misi untuk {name} yang terakhir 🎯",
   "zh": "给最后一名 {name} 的任务 🎯",
-  "zh-TW": "給最後一名 {name} 的任務 🎯"
+  "zh-TW": "給最後一名 {name} 的任務 🎯",
+  "ja": "最下位の{name}にミッション 🎯"
  },
  "확인": {
   "en": "OK",
@@ -725,7 +815,8 @@
   "th": "ตกลง",
   "id": "OK",
   "zh": "确定",
-  "zh-TW": "確定"
+  "zh-TW": "確定",
+  "ja": "OK"
  },
  "{n}초": {
   "en": "{n}s",
@@ -733,7 +824,8 @@
   "th": "{n} วินาที",
   "id": "{n} detik",
   "zh": "{n} 秒",
-  "zh-TW": "{n} 秒"
+  "zh-TW": "{n} 秒",
+  "ja": "{n}秒"
  },
  "기다려요…": {
   "en": "Wait…",
@@ -741,7 +833,8 @@
   "th": "รอก่อน…",
   "id": "Tunggu…",
   "zh": "等一等…",
-  "zh-TW": "等一等…"
+  "zh-TW": "等一等…",
+  "ja": "待って…"
  },
  "초록불이 되면 탭! 내 화면만 보세요": {
   "en": "Tap when it turns green! Watch only your own screen",
@@ -749,7 +842,8 @@
   "th": "แตะเมื่อเป็นสีเขียว ดูแค่หน้าจอของคุณ",
   "id": "Ketuk saat hijau! Lihat layarmu sendiri saja",
   "zh": "变绿灯就点！只看自己的屏幕",
-  "zh-TW": "變綠燈就點！只看自己的螢幕"
+  "zh-TW": "變綠燈就點！只看自己的螢幕",
+  "ja": "緑になったらタップ！自分の画面だけを見てください"
  },
  "지금 탭!": {
   "en": "Tap now!",
@@ -757,7 +851,8 @@
   "th": "แตะเลย!",
   "id": "Ketuk sekarang!",
   "zh": "现在点！",
-  "zh-TW": "現在點！"
+  "zh-TW": "現在點！",
+  "ja": "今タップ！"
  },
  "(성공 {yes} · 실패 {no})": {
   "en": "(Yes {yes} · No {no})",
@@ -765,7 +860,8 @@
   "th": "(ผ่าน {yes} · ไม่ผ่าน {no})",
   "id": "(Berhasil {yes} · Gagal {no})",
   "zh": "（成功 {yes} · 失败 {no}）",
-  "zh-TW": "（成功 {yes} · 失敗 {no}）"
+  "zh-TW": "（成功 {yes} · 失敗 {no}）",
+  "ja": "(成功 {yes} · 失敗 {no})"
  },
  "성공! 👏": {
   "en": "They did it! 👏",
@@ -773,7 +869,8 @@
   "th": "สำเร็จ! 👏",
   "id": "Berhasil! 👏",
   "zh": "成功！👏",
-  "zh-TW": "成功！👏"
+  "zh-TW": "成功！👏",
+  "ja": "成功！ 👏"
  },
  "성공 👏": {
   "en": "They did it 👏",
@@ -781,7 +878,8 @@
   "th": "ผ่าน 👏",
   "id": "Berhasil 👏",
   "zh": "成功 👏",
-  "zh-TW": "成功 👏"
+  "zh-TW": "成功 👏",
+  "ja": "成功 👏"
  },
  "실패 😈": {
   "en": "Failed 😈",
@@ -789,7 +887,8 @@
   "th": "ไม่ผ่าน 😈",
   "id": "Gagal 😈",
   "zh": "失败 😈",
-  "zh-TW": "失敗 😈"
+  "zh-TW": "失敗 😈",
+  "ja": "失敗 😈"
  },
  "벌칙: {penalty}": {
   "en": "Penalty: {penalty}",
@@ -797,7 +896,8 @@
   "th": "บทลงโทษ: {penalty}",
   "id": "Hukuman: {penalty}",
   "zh": "惩罚：{penalty}",
-  "zh-TW": "懲罰：{penalty}"
+  "zh-TW": "懲罰：{penalty}",
+  "ja": "罰ゲーム: {penalty}"
  },
  "노래하면서 해 보세요! 끝나면 친구들이 투표해요.": {
   "en": "Do it while you sing! Your friends vote when you finish.",
@@ -805,7 +905,8 @@
   "th": "ทำไปร้องไปเลย ร้องจบแล้วเพื่อนๆ จะโหวต",
   "id": "Lakukan sambil bernyanyi! Setelah selesai, teman-teman memberi suara.",
   "zh": "边唱边做！唱完后朋友们来投票。",
-  "zh-TW": "邊唱邊做！唱完後朋友們來投票。"
+  "zh-TW": "邊唱邊做！唱完後朋友們來投票。",
+  "ja": "歌いながらやってみましょう！終わったら友だちが投票します。"
  },
  "투표했어요. 다른 사람을 기다리는 중이에요.": {
   "en": "You voted. Waiting for the others.",
@@ -813,7 +914,8 @@
   "th": "โหวตแล้ว รอคนอื่นอยู่",
   "id": "Kamu sudah memilih. Menunggu yang lain.",
   "zh": "你已投票，正在等其他人。",
-  "zh-TW": "你已投票，正在等其他人。"
+  "zh-TW": "你已投票，正在等其他人。",
+  "ja": "投票しました。ほかの人を待っています。"
  },
  "노래가 끝나면 투표해 주세요.": {
   "en": "Vote when the song ends.",
@@ -821,7 +923,8 @@
   "th": "โหวตเมื่อเพลงจบ",
   "id": "Beri suara setelah lagu selesai.",
   "zh": "歌曲结束后请投票。",
-  "zh-TW": "歌曲結束後請投票。"
+  "zh-TW": "歌曲結束後請投票。",
+  "ja": "曲が終わったら投票してください。"
  },
  "결과 보기 ({n}명 투표함)": {
   "en": "See the result ({n} {n|vote|votes})",
@@ -829,7 +932,8 @@
   "th": "ดูผล (โหวตแล้ว {n} คน)",
   "id": "Lihat hasil ({n} suara)",
   "zh": "查看结果（{n} 人已投票）",
-  "zh-TW": "查看結果（{n} 人已投票）"
+  "zh-TW": "查看結果（{n} 人已投票）",
+  "ja": "結果を見る({n}人が投票)"
  },
  "다른 미션으로": {
   "en": "Another mission",
@@ -837,7 +941,8 @@
   "th": "เปลี่ยนภารกิจ",
   "id": "Misi lain",
   "zh": "换一个任务",
-  "zh-TW": "換一個任務"
+  "zh-TW": "換一個任務",
+  "ja": "別のミッションにする"
  },
  "곡 목록 보기": {
   "en": "Back to the songs",
@@ -845,7 +950,8 @@
   "th": "ดูรายการเพลง",
   "id": "Lihat daftar lagu",
   "zh": "返回歌曲列表",
-  "zh-TW": "返回歌曲清單"
+  "zh-TW": "返回歌曲清單",
+  "ja": "曲のリストを見る"
  },
  "미션 그만하기": {
   "en": "Stop the mission",
@@ -853,7 +959,8 @@
   "th": "เลิกทำภารกิจ",
   "id": "Hentikan misi",
   "zh": "结束任务",
-  "zh-TW": "結束任務"
+  "zh-TW": "結束任務",
+  "ja": "ミッションをやめる"
  },
  "{people}명이 고른 {n}곡": {
   "en": "{n} {n|song|songs} by {people} people",
@@ -861,7 +968,8 @@
   "th": "{n} เพลงจาก {people} คน",
   "id": "{n} lagu dari {people} orang",
   "zh": "{people} 人选了 {n} 首歌",
-  "zh-TW": "{people} 人選了 {n} 首歌"
+  "zh-TW": "{people} 人選了 {n} 首歌",
+  "ja": "{people}人が選んだ{n}曲"
  },
  "고른 노래 {n}곡": {
   "en": "{n} {n|song|songs} picked",
@@ -869,7 +977,8 @@
   "th": "เลือกแล้ว {n} เพลง",
   "id": "{n} lagu pilihan",
   "zh": "选了 {n} 首歌",
-  "zh-TW": "選了 {n} 首歌"
+  "zh-TW": "選了 {n} 首歌",
+  "ja": "選んだ曲 {n}曲"
  },
  "외 {n}곡": {
   "en": "and {n} more",
@@ -877,7 +986,8 @@
   "th": "และอีก {n} เพลง",
   "id": "dan {n} lagu lain",
   "zh": "还有 {n} 首",
-  "zh-TW": "還有 {n} 首"
+  "zh-TW": "還有 {n} 首",
+  "ja": "ほか{n}曲"
  },
  "순서 정하기 1등 👑 {name}": {
   "en": "Sings first 👑 {name}",
@@ -885,7 +995,8 @@
   "th": "ร้องคนแรก 👑 {name}",
   "id": "Nyanyi pertama 👑 {name}",
   "zh": "第一个唱 👑 {name}",
-  "zh-TW": "第一個唱 👑 {name}"
+  "zh-TW": "第一個唱 👑 {name}",
+  "ja": "順番決め1位 👑 {name}"
  },
  "오늘 우리 방 카드. 고른 노래 {n}곡": {
   "en": "Our room today card. {n} {n|song|songs}",
@@ -893,7 +1004,8 @@
   "th": "การ์ดห้องของเราวันนี้ {n} เพลง",
   "id": "Kartu ruang kita hari ini. {n} lagu",
   "zh": "今天我们的房间卡片。选了 {n} 首歌",
-  "zh-TW": "今天我們的房間卡片。選了 {n} 首歌"
+  "zh-TW": "今天我們的房間卡片。選了 {n} 首歌",
+  "ja": "今日の私たちカード。選んだ曲{n}曲"
  },
  "오늘 우리 방 카드. 고른 노래 {n}곡, 친구 이름 있음": {
   "en": "Our room today card. {n} {n|song|songs}, with names",
@@ -901,7 +1013,8 @@
   "th": "การ์ดห้องของเราวันนี้ {n} เพลง มีชื่อเพื่อน",
   "id": "Kartu ruang kita hari ini. {n} lagu, dengan nama teman",
   "zh": "今天我们的房间卡片。选了 {n} 首歌，含朋友的名字",
-  "zh-TW": "今天我們的房間卡片。選了 {n} 首歌，含朋友的名字"
+  "zh-TW": "今天我們的房間卡片。選了 {n} 首歌，含朋友的名字",
+  "ja": "今日の私たちカード。選んだ曲{n}曲、友だちの名前あり"
  },
  "친구 이름 넣기": {
   "en": "Add friends' names",
@@ -909,7 +1022,8 @@
   "th": "ใส่ชื่อเพื่อน",
   "id": "Tambah nama teman",
   "zh": "加上朋友的名字",
-  "zh-TW": "加上朋友的名字"
+  "zh-TW": "加上朋友的名字",
+  "ja": "友だちの名前を入れる"
  },
  "친구 이름 넣기 ✓": {
   "en": "Add friends' names ✓",
@@ -917,7 +1031,8 @@
   "th": "ใส่ชื่อเพื่อน ✓",
   "id": "Tambah nama teman ✓",
   "zh": "加上朋友的名字 ✓",
-  "zh-TW": "加上朋友的名字 ✓"
+  "zh-TW": "加上朋友的名字 ✓",
+  "ja": "友だちの名前を入れる ✓"
  },
  "공유하기": {
   "en": "Share",
@@ -925,7 +1040,8 @@
   "th": "แชร์",
   "id": "Bagikan",
   "zh": "分享",
-  "zh-TW": "分享"
+  "zh-TW": "分享",
+  "ja": "共有する"
  },
  "공유하지 못했어요. 카드를 길게 눌러 저장해 주세요": {
   "en": "Couldn't share. Press and hold the card to save it",
@@ -933,7 +1049,8 @@
   "th": "แชร์ไม่สำเร็จ กดค้างที่การ์ดเพื่อบันทึก",
   "id": "Gagal membagikan. Tekan lama kartunya untuk menyimpan",
   "zh": "分享失败。请长按卡片保存",
-  "zh-TW": "分享失敗。請長按卡片儲存"
+  "zh-TW": "分享失敗。請長按卡片儲存",
+  "ja": "共有できませんでした。カードを長押しして保存してください"
  },
  "이미지 저장": {
   "en": "Save image",
@@ -941,7 +1058,8 @@
   "th": "บันทึกรูป",
   "id": "Simpan gambar",
   "zh": "保存图片",
-  "zh-TW": "儲存圖片"
+  "zh-TW": "儲存圖片",
+  "ja": "画像を保存"
  },
  "카드를 길게 눌러 저장할 수도 있어요": {
   "en": "You can also press and hold the card to save it",
@@ -949,7 +1067,8 @@
   "th": "กดค้างที่การ์ดเพื่อบันทึกก็ได้",
   "id": "Kamu juga bisa menekan lama kartunya untuk menyimpan",
   "zh": "也可以长按卡片保存",
-  "zh-TW": "也可以長按卡片儲存"
+  "zh-TW": "也可以長按卡片儲存",
+  "ja": "カードを長押しして保存することもできます"
  },
  "오늘 고른 곡 {n}": {
   "en": "{n} {n|song|songs} picked today",
@@ -957,7 +1076,8 @@
   "th": "วันนี้เลือก {n} เพลง",
   "id": "{n} lagu pilihan hari ini",
   "zh": "今天选的歌 {n}",
-  "zh-TW": "今天選的歌 {n}"
+  "zh-TW": "今天選的歌 {n}",
+  "ja": "今日選んだ曲 {n}"
  },
  "담기": {
   "en": "Save",
@@ -965,7 +1085,8 @@
   "th": "บันทึก",
   "id": "Simpan",
   "zh": "收藏",
-  "zh-TW": "收藏"
+  "zh-TW": "收藏",
+  "ja": "保存"
  },
  "담음 ✓": {
   "en": "Saved ✓",
@@ -973,7 +1094,8 @@
   "th": "บันทึกแล้ว ✓",
   "id": "Tersimpan ✓",
   "zh": "已收藏 ✓",
-  "zh-TW": "已收藏 ✓"
+  "zh-TW": "已收藏 ✓",
+  "ja": "保存済み ✓"
  },
  "{song} 보관함에 담기": {
   "en": "Save {song} to a list",
@@ -981,7 +1103,8 @@
   "th": "บันทึก {song} ลงลิสต์",
   "id": "Simpan {song} ke daftar",
   "zh": "将《{song}》加入歌单",
-  "zh-TW": "將《{song}》加入歌單"
+  "zh-TW": "將《{song}》加入歌單",
+  "ja": "{song}をリストに保存"
  },
  "끝난 방이에요": {
   "en": "This room has ended",
@@ -989,7 +1112,8 @@
   "th": "ห้องนี้จบแล้ว",
   "id": "Ruang ini sudah selesai",
   "zh": "这个房间已结束",
-  "zh-TW": "這個房間已結束"
+  "zh-TW": "這個房間已結束",
+  "ja": "終了したルームです"
  },
  "이름을 넣고 들어와 주세요": {
   "en": "Enter your name to join",
@@ -997,7 +1121,8 @@
   "th": "ใส่ชื่อเพื่อเข้าห้อง",
   "id": "Isi namamu untuk masuk",
   "zh": "请输入名字后进入",
-  "zh-TW": "請輸入名字後進入"
+  "zh-TW": "請輸入名字後進入",
+  "ja": "名前を入力して入ってください"
  },
  "이 방에는 들어갈 수 없어요": {
   "en": "You can't join this room",
@@ -1005,7 +1130,8 @@
   "th": "คุณเข้าห้องนี้ไม่ได้",
   "id": "Kamu tidak bisa masuk ke ruang ini",
   "zh": "你不能进入这个房间",
-  "zh-TW": "你不能進入這個房間"
+  "zh-TW": "你不能進入這個房間",
+  "ja": "このルームには入れません"
  },
  "천천히 눌러 주세요": {
   "en": "Slow down a little",
@@ -1013,7 +1139,8 @@
   "th": "กดช้าลงหน่อย",
   "id": "Pelan-pelan ya",
   "zh": "请慢一点",
-  "zh-TW": "請慢一點"
+  "zh-TW": "請慢一點",
+  "ja": "もう少しゆっくり押してください"
  },
  "없는 노래예요": {
   "en": "This song isn't available",
@@ -1021,7 +1148,8 @@
   "th": "ไม่มีเพลงนี้",
   "id": "Lagu ini tidak ada",
   "zh": "没有这首歌",
-  "zh-TW": "沒有這首歌"
+  "zh-TW": "沒有這首歌",
+  "ja": "この曲はありません"
  },
  "방 연 사람만 할 수 있어요": {
   "en": "Only the person who opened the room can do that",
@@ -1029,7 +1157,8 @@
   "th": "เฉพาะคนที่เปิดห้องเท่านั้นที่ทำได้",
   "id": "Hanya yang membuka ruang yang bisa melakukannya",
   "zh": "只有开房间的人可以操作",
-  "zh-TW": "只有開房間的人可以操作"
+  "zh-TW": "只有開房間的人可以操作",
+  "ja": "ルームを開いた人だけができます"
  },
  "검색어가 너무 길어요": {
   "en": "That search is too long",
@@ -1037,7 +1166,8 @@
   "th": "คำค้นหายาวเกินไป",
   "id": "Pencarian terlalu panjang",
   "zh": "搜索内容太长了",
-  "zh-TW": "搜尋內容太長了"
+  "zh-TW": "搜尋內容太長了",
+  "ja": "検索する言葉が長すぎます"
  },
  "방이 꽉 찼어요 ({n}명)": {
   "en": "The room is full ({n} people)",
@@ -1045,7 +1175,8 @@
   "th": "ห้องเต็มแล้ว ({n} คน)",
   "id": "Ruang penuh ({n} orang)",
   "zh": "房间已满（{n} 人）",
-  "zh-TW": "房間已滿（{n} 人）"
+  "zh-TW": "房間已滿（{n} 人）",
+  "ja": "ルームが満員です({n}人)"
  },
  "미션이 끝나면 할 수 있어요": {
   "en": "You can do that after the mission",
@@ -1053,7 +1184,8 @@
   "th": "ทำได้หลังภารกิจจบ",
   "id": "Bisa dilakukan setelah misi selesai",
   "zh": "任务结束后才能操作",
-  "zh-TW": "任務結束後才能操作"
+  "zh-TW": "任務結束後才能操作",
+  "ja": "ミッションが終わるとできます"
  },
  "순서 정하기가 끝나면 할 수 있어요": {
   "en": "You can do that after the game",
@@ -1061,7 +1193,8 @@
   "th": "ทำได้หลังเกมจบ",
   "id": "Bisa dilakukan setelah permainan selesai",
   "zh": "决定顺序结束后才能操作",
-  "zh-TW": "決定順序結束後才能操作"
+  "zh-TW": "決定順序結束後才能操作",
+  "ja": "順番決めが終わるとできます"
  },
  "이미 있어요": {
   "en": "It's already in the list",
@@ -1069,7 +1202,8 @@
   "th": "มีอยู่แล้ว",
   "id": "Sudah ada di daftar",
   "zh": "已经在列表里了",
-  "zh-TW": "已經在清單裡了"
+  "zh-TW": "已經在清單裡了",
+  "ja": "もう入っています"
  },
  "{n}곡까지 넣을 수 있어요": {
   "en": "You can add up to {n} songs",
@@ -1077,7 +1211,8 @@
   "th": "เพิ่มได้สูงสุด {n} เพลง",
   "id": "Maksimal {n} lagu",
   "zh": "最多可以添加 {n} 首",
-  "zh-TW": "最多可以加入 {n} 首"
+  "zh-TW": "最多可以加入 {n} 首",
+  "ja": "追加できるのは{n}曲までです"
  },
  "내가 넣은 곡만 뺄 수 있어요": {
   "en": "You can only remove songs you added",
@@ -1085,7 +1220,8 @@
   "th": "เอาออกได้เฉพาะเพลงที่คุณเพิ่ม",
   "id": "Kamu hanya bisa menghapus lagu yang kamu tambahkan",
   "zh": "只能移除自己添加的歌",
-  "zh-TW": "只能移除自己加入的歌"
+  "zh-TW": "只能移除自己加入的歌",
+  "ja": "自分が追加した曲だけ削除できます"
  },
  "잘못된 요청이에요": {
   "en": "Something went wrong",
@@ -1093,7 +1229,8 @@
   "th": "เกิดข้อผิดพลาด",
   "id": "Terjadi kesalahan",
   "zh": "请求有误",
-  "zh-TW": "請求有誤"
+  "zh-TW": "請求有誤",
+  "ja": "正しくないリクエストです"
  },
  "2명부터 할 수 있어요": {
   "en": "You need at least 2 people",
@@ -1101,7 +1238,8 @@
   "th": "ต้องมีอย่างน้อย 2 คน",
   "id": "Butuh minimal 2 orang",
   "zh": "至少需要 2 人",
-  "zh-TW": "至少需要 2 人"
+  "zh-TW": "至少需要 2 人",
+  "ja": "2人からできます"
  },
  "미션을 받은 사람은 투표할 수 없어요": {
   "en": "You can't vote on your own mission",
@@ -1109,7 +1247,8 @@
   "th": "โหวตภารกิจของตัวเองไม่ได้",
   "id": "Kamu tidak bisa memilih untuk misimu sendiri",
   "zh": "接到任务的人不能投票",
-  "zh-TW": "接到任務的人不能投票"
+  "zh-TW": "接到任務的人不能投票",
+  "ja": "ミッションを受けた人は投票できません"
  },
  "방에 없는 사람이에요": {
   "en": "That person isn't in the room",
@@ -1117,7 +1256,8 @@
   "th": "คนนี้ไม่อยู่ในห้อง",
   "id": "Orang itu tidak ada di ruang",
   "zh": "这个人不在房间里",
-  "zh-TW": "這個人不在房間裡"
+  "zh-TW": "這個人不在房間裡",
+  "ja": "ルームにいない人です"
  },
  "후렴은 옆 사람 보면서 부르기": {
   "en": "Sing the chorus looking at the person next to you",
@@ -1125,7 +1265,8 @@
   "th": "ร้องท่อนฮุกโดยมองคนข้างๆ",
   "id": "Nyanyikan reff sambil menatap orang di sebelahmu",
   "zh": "看着旁边的人唱副歌",
-  "zh-TW": "看著旁邊的人唱副歌"
+  "zh-TW": "看著旁邊的人唱副歌",
+  "ja": "サビは隣の人を見ながら歌う"
  },
  "1절은 앉아서, 2절은 일어나서 부르기": {
   "en": "First verse sitting, second verse standing",
@@ -1133,7 +1274,8 @@
   "th": "ท่อนแรกนั่งร้อง ท่อนสองยืนร้อง",
   "id": "Bait pertama duduk, bait kedua berdiri",
   "zh": "第一段坐着唱，第二段站着唱",
-  "zh-TW": "第一段坐著唱，第二段站著唱"
+  "zh-TW": "第一段坐著唱，第二段站著唱",
+  "ja": "1番は座って、2番は立って歌う"
  },
  "두 키 올려서 부르기": {
   "en": "Sing it 2 keys higher",
@@ -1141,7 +1283,8 @@
   "th": "ร้องสูงขึ้น 2 คีย์",
   "id": "Nyanyi 2 nada lebih tinggi",
   "zh": "升两个调来唱",
-  "zh-TW": "升兩個調來唱"
+  "zh-TW": "升兩個調來唱",
+  "ja": "キーを2つ上げて歌う"
  },
  "두 키 내려서 부르기": {
   "en": "Sing it 2 keys lower",
@@ -1149,7 +1292,8 @@
   "th": "ร้องต่ำลง 2 คีย์",
   "id": "Nyanyi 2 nada lebih rendah",
   "zh": "降两个调来唱",
-  "zh-TW": "降兩個調來唱"
+  "zh-TW": "降兩個調來唱",
+  "ja": "キーを2つ下げて歌う"
  },
  "후렴마다 마이크 잡는 손 바꾸기": {
   "en": "Switch the mic to your other hand at every chorus",
@@ -1157,7 +1301,8 @@
   "th": "สลับมือถือไมค์ทุกท่อนฮุก",
   "id": "Ganti tangan yang memegang mik di setiap reff",
   "zh": "每到副歌就换手拿麦克风",
-  "zh-TW": "每到副歌就換手拿麥克風"
+  "zh-TW": "每到副歌就換手拿麥克風",
+  "ja": "サビのたびにマイクを持つ手を替える"
  },
  "한 소절씩 옆 사람과 번갈아 부르기": {
   "en": "Take turns with the person next to you, line by line",
@@ -1165,7 +1310,8 @@
   "th": "ร้องสลับกับคนข้างๆ ทีละท่อน",
   "id": "Bergantian per baris dengan orang di sebelahmu",
   "zh": "和旁边的人一句一句轮流唱",
-  "zh-TW": "和旁邊的人一句一句輪流唱"
+  "zh-TW": "和旁邊的人一句一句輪流唱",
+  "ja": "隣の人と1フレーズずつ交代で歌う"
  },
  "눈 감고 1절 부르기": {
   "en": "Sing the first verse with your eyes closed",
@@ -1173,7 +1319,8 @@
   "th": "หลับตาร้องท่อนแรก",
   "id": "Nyanyikan bait pertama dengan mata tertutup",
   "zh": "闭着眼睛唱第一段",
-  "zh-TW": "閉著眼睛唱第一段"
+  "zh-TW": "閉著眼睛唱第一段",
+  "ja": "目を閉じて1番を歌う"
  },
  "뮤지컬 배우처럼 부르기": {
   "en": "Sing like a musical actor",
@@ -1181,7 +1328,8 @@
   "th": "ร้องแบบนักแสดงละครเพลง",
   "id": "Nyanyi seperti aktor musikal",
   "zh": "像音乐剧演员一样唱",
-  "zh-TW": "像音樂劇演員一樣唱"
+  "zh-TW": "像音樂劇演員一樣唱",
+  "ja": "ミュージカル俳優のように歌う"
  },
  "트로트처럼 꺾어서 부르기": {
   "en": "Sing it trot style, bending every note",
@@ -1189,7 +1337,8 @@
   "th": "ร้องแบบเพลงทรอต เอื้อนทุกโน้ต",
   "id": "Nyanyi gaya trot dengan cengkok",
   "zh": "像唱 Trot 一样带转音唱",
-  "zh-TW": "像唱 Trot 一樣帶轉音唱"
+  "zh-TW": "像唱 Trot 一樣帶轉音唱",
+  "ja": "トロットのようにこぶしをきかせて歌う"
  },
  "1절은 속삭이듯이 부르기": {
   "en": "Whisper the first verse",
@@ -1197,7 +1346,8 @@
   "th": "ร้องท่อนแรกแบบกระซิบ",
   "id": "Bisikkan bait pertama",
   "zh": "像说悄悄话一样唱第一段",
-  "zh-TW": "像說悄悄話一樣唱第一段"
+  "zh-TW": "像說悄悄話一樣唱第一段",
+  "ja": "1番はささやくように歌う"
  },
  "후렴에서 모두 따라 부르게 만들기": {
   "en": "Get everyone singing along at the chorus",
@@ -1205,7 +1355,8 @@
   "th": "ทำให้ทุกคนร้องตามท่อนฮุก",
   "id": "Ajak semua orang ikut menyanyikan reff",
   "zh": "让所有人在副歌一起唱",
-  "zh-TW": "讓所有人在副歌一起唱"
+  "zh-TW": "讓所有人在副歌一起唱",
+  "ja": "サビでみんなに一緒に歌ってもらう"
  },
  "간주 동안 콘서트 온 가수처럼 인사하기": {
   "en": "Greet the crowd like a star during the instrumental",
@@ -1213,7 +1364,8 @@
   "th": "ทักทายแฟนๆ เหมือนอยู่คอนเสิร์ตช่วงดนตรีคั่น",
   "id": "Sapa penonton seperti bintang konser saat jeda musik",
   "zh": "间奏时像开演唱会一样打招呼",
-  "zh-TW": "間奏時像開演唱會一樣打招呼"
+  "zh-TW": "間奏時像開演唱會一樣打招呼",
+  "ja": "間奏の間、コンサートの歌手のようにあいさつする"
  },
  "마지막 소절 최대한 길게 끌기": {
   "en": "Hold the last line as long as you can",
@@ -1221,7 +1373,8 @@
   "th": "ลากเสียงท่อนสุดท้ายให้ยาวที่สุด",
   "id": "Tahan baris terakhir selama mungkin",
   "zh": "最后一句尽量拖长",
-  "zh-TW": "最後一句盡量拖長"
+  "zh-TW": "最後一句盡量拖長",
+  "ja": "最後のフレーズをできるだけ長く伸ばす"
  },
  "노래가 끝나면 1위 수상 소감 말하기": {
   "en": "Give a \"we're No. 1\" speech when the song ends",
@@ -1229,7 +1382,8 @@
   "th": "กล่าวขอบคุณแบบได้รางวัลที่ 1 เมื่อร้องจบ",
   "id": "Beri pidato juara 1 setelah lagu selesai",
   "zh": "唱完后发表冠军获奖感言",
-  "zh-TW": "唱完後發表冠軍得獎感言"
+  "zh-TW": "唱完後發表冠軍得獎感言",
+  "ja": "歌い終わったら1位の受賞コメントを言う"
  },
  "후렴 내내 박수 치면서 부르기": {
   "en": "Clap all through the chorus",
@@ -1237,7 +1391,8 @@
   "th": "ปรบมือตลอดท่อนฮุก",
   "id": "Bertepuk tangan sepanjang reff",
   "zh": "副歌全程拍手唱",
-  "zh-TW": "副歌全程拍手唱"
+  "zh-TW": "副歌全程拍手唱",
+  "ja": "サビの間ずっと手拍子しながら歌う"
  },
  "로봇처럼 움직이면서 부르기": {
   "en": "Move like a robot while you sing",
@@ -1245,7 +1400,8 @@
   "th": "ร้องพร้อมขยับตัวแบบหุ่นยนต์",
   "id": "Nyanyi sambil bergerak seperti robot",
   "zh": "像机器人一样边动边唱",
-  "zh-TW": "像機器人一樣邊動邊唱"
+  "zh-TW": "像機器人一樣邊動邊唱",
+  "ja": "ロボットのように動きながら歌う"
  },
  "가사 한 군데를 친구 이름으로 바꿔 부르기": {
   "en": "Put a friend's name in the lyrics once",
@@ -1253,7 +1409,8 @@
   "th": "เปลี่ยนเนื้อเพลงหนึ่งจุดเป็นชื่อเพื่อน",
   "id": "Ganti satu bagian lirik dengan nama teman",
   "zh": "把歌词中的一处换成朋友的名字",
-  "zh-TW": "把歌詞中的一處換成朋友的名字"
+  "zh-TW": "把歌詞中的一處換成朋友的名字",
+  "ja": "歌詞の1か所を友だちの名前に変えて歌う"
  },
  "끝까지 웃지 않고 부르기": {
   "en": "Sing to the end without laughing",
@@ -1261,7 +1418,8 @@
   "th": "ร้องจนจบโดยไม่หัวเราะ",
   "id": "Nyanyi sampai selesai tanpa tertawa",
   "zh": "从头到尾不笑地唱完",
-  "zh-TW": "從頭到尾不笑地唱完"
+  "zh-TW": "從頭到尾不笑地唱完",
+  "ja": "最後まで笑わずに歌う"
  },
  "뮤직비디오 주인공처럼 표정 연기하기": {
   "en": "Act like the star of the music video",
@@ -1269,7 +1427,8 @@
   "th": "แสดงสีหน้าเหมือนตัวเอกในเอ็มวี",
   "id": "Berakting seperti bintang video musik",
   "zh": "像 MV 主角一样演表情",
-  "zh-TW": "像 MV 主角一樣演表情"
+  "zh-TW": "像 MV 主角一樣演表情",
+  "ja": "MVの主人公のように表情で演じる"
  },
  "아나운서처럼 곡을 소개하고 시작하기": {
   "en": "Introduce the song like a TV host first",
@@ -1277,7 +1436,8 @@
   "th": "แนะนำเพลงแบบพิธีกรก่อนเริ่มร้อง",
   "id": "Perkenalkan lagunya seperti pembawa acara dulu",
   "zh": "像主持人一样介绍歌曲后再开始",
-  "zh-TW": "像主持人一樣介紹歌曲後再開始"
+  "zh-TW": "像主持人一樣介紹歌曲後再開始",
+  "ja": "アナウンサーのように曲を紹介してから始める"
  },
  "음료수 쏘기": {
   "en": "Buy everyone a soft drink",
@@ -1285,7 +1445,8 @@
   "th": "เลี้ยงน้ำอัดลมทุกคน",
   "id": "Traktir minuman ringan",
   "zh": "请大家喝饮料",
-  "zh-TW": "請大家喝飲料"
+  "zh-TW": "請大家喝飲料",
+  "ja": "飲み物をおごる"
  },
  "옆 사람 선곡 부르기": {
   "en": "Sing a song the person next to you picks",
@@ -1293,7 +1454,8 @@
   "th": "ร้องเพลงที่คนข้างๆ เลือก",
   "id": "Nyanyikan lagu pilihan orang di sebelahmu",
   "zh": "唱旁边的人选的歌",
-  "zh-TW": "唱旁邊的人選的歌"
+  "zh-TW": "唱旁邊的人選的歌",
+  "ja": "隣の人が選んだ曲を歌う"
  },
  "다음 곡 바로 부르기": {
   "en": "Sing the next song too",
@@ -1301,7 +1463,8 @@
   "th": "ร้องเพลงถัดไปด้วย",
   "id": "Langsung nyanyikan lagu berikutnya",
   "zh": "下一首也由你唱",
-  "zh-TW": "下一首也由你唱"
+  "zh-TW": "下一首也由你唱",
+  "ja": "次の曲もすぐ歌う"
  },
  "고음 곡 도전": {
   "en": "Try a song with high notes",
@@ -1309,7 +1472,8 @@
   "th": "ลองร้องเพลงเสียงสูง",
   "id": "Coba lagu bernada tinggi",
   "zh": "挑战高音歌曲",
-  "zh-TW": "挑戰高音歌曲"
+  "zh-TW": "挑戰高音歌曲",
+  "ja": "高音の曲に挑戦"
  },
  "춤추며 1절 부르기": {
   "en": "Dance through the first verse",
@@ -1317,7 +1481,8 @@
   "th": "เต้นไปร้องท่อนแรกไป",
   "id": "Menari sambil menyanyikan bait pertama",
   "zh": "边跳舞边唱第一段",
-  "zh-TW": "邊跳舞邊唱第一段"
+  "zh-TW": "邊跳舞邊唱第一段",
+  "ja": "踊りながら1番を歌う"
  },
  "애교 한 번": {
   "en": "Do something cute",
@@ -1325,7 +1490,8 @@
   "th": "ทำท่าน่ารักหนึ่งครั้ง",
   "id": "Bergaya imut sekali",
   "zh": "撒个娇",
-  "zh-TW": "撒個嬌"
+  "zh-TW": "撒個嬌",
+  "ja": "かわいいポーズをする"
  },
  "트로트 한 곡": {
   "en": "Sing one trot song",
@@ -1333,6 +1499,7 @@
   "th": "ร้องเพลงทรอตหนึ่งเพลง",
   "id": "Nyanyikan satu lagu trot",
   "zh": "唱一首 Trot",
-  "zh-TW": "唱一首 Trot"
+  "zh-TW": "唱一首 Trot",
+  "ja": "トロットを1曲"
  }
 }

@@ -561,12 +561,13 @@ func TestRoomPageLang(t *testing.T) {
 		{"", "", "ko", "선우의 코노 방"}, // 카카오톡 미리보기
 		{"", "ko-KR,ko;q=0.9,en;q=0.8", "ko", "선우의 코노 방"},
 		{"", "en-US,ko;q=0.5", "en", ""},
-		{"", "ja-JP", "en", ""},
+		{"", "fr-FR", "en", ""},
 		{"?lang=th", "ko-KR", "th", ""},
 		{"?lang=ko", "en-US", "ko", "선우의 코노 방"},
 		{"?lang=xx", "vi", "vi", ""},
 		{"", "zh-HK,zh;q=0.9", "zh-TW", ""},
 		{"?lang=zh", "ko-KR", "zh", ""},
+		{"", "ja-JP", "ja", ""},
 	} {
 		req := httptest.NewRequest("GET", "/api/room/"+e.code+tc.query, nil)
 		req.Header.Set("Accept-Language", tc.header)

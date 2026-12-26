@@ -37,7 +37,7 @@ func TestSingText(t *testing.T) {
 func TestSingLang(t *testing.T) {
 	for _, tc := range []struct{ query, header, want string }{
 		{"", "", "en"}, {"", "th-TH,th;q=0.9,en;q=0.8", "th"}, {"", "ko-KR,ko;q=0.9,en-US;q=0.8", "en"}, {"", "ko", "en"},
-		{"", "in-ID", "id"}, {"", "ja,vi;q=0.5", "vi"}, {"?lang=vi", "th", "vi"}, {"?lang=xx", "th", "th"}, {"", ";;,,q=", "en"},
+		{"", "in-ID", "id"}, {"", "fr,vi;q=0.5", "vi"}, {"", "ja-JP,ja;q=0.9,en;q=0.8", "ja"}, {"?lang=ja", "th", "ja"}, {"?lang=vi", "th", "vi"}, {"?lang=xx", "th", "th"}, {"", ";;,,q=", "en"},
 		{"", "zh-CN,zh;q=0.9,en;q=0.8", "zh"}, {"", "zh-TW,zh;q=0.9", "zh-TW"}, {"", "zh-HK", "zh-TW"}, {"", "zh-Hant-MO", "zh-TW"},
 		{"", "zh-Hans-HK", "zh"}, {"", "zh", "zh"}, {"?lang=zh-TW", "zh-CN", "zh-TW"}, {"?lang=zh", "zh-TW", "zh"},
 	} {
