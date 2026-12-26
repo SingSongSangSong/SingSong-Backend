@@ -18,20 +18,22 @@ const (
 
 // Plan is how the AI understood a question: the conditions hold for the whole question, the rest says where to look.
 type Plan struct {
-	Understood  string
-	Count       int
-	Cond        Query
-	ExcludeTags []string  // moods the member does not want
-	Fame        string    // everyone|hidden|""
-	Mine        string    // keep|sung: only the member's own songs; similar: songs like them; "" elsewhere
-	New         bool      // leave out songs the member already keeps or sang
-	Titles      []SongRef // songs the AI knows fit; used only when song_info has them
+	Understood  string    `json:"understood"`
+	Count       int       `json:"count"`
+	Cond        Query     `json:"cond"`
+	ExcludeTags []string  `json:"excludeTags,omitempty"` // moods the member does not want
+	Fame        string    `json:"fame,omitempty"`        // everyone|hidden|""
+	Mine        string    `json:"mine,omitempty"`        // keep|sung: only the member's own songs; similar: songs like them; "" elsewhere
+	Like        bool      `json:"like,omitempty"`        // the named song is only a reference: leave it out
+	New         bool      `json:"new,omitempty"`         // leave out songs the member already keeps or sang
+	Titles      []SongRef `json:"titles,omitempty"`      // songs the AI knows fit; used only when song_info has them
 }
 
 var planSchema = func() map[string]any {
 	props := maps.Clone(querySchema["properties"].(map[string]any))
 	props["understood"], props["fame"], props["my_songs"] = str(), str(), str()
-	props["count"], props["new_to_me"] = map[string]any{"type": "INTEGER"}, map[string]any{"type": "BOOLEAN"}
+	boolean := map[string]any{"type": "BOOLEAN"}
+	props["count"], props["new_to_me"], props["songs_like"] = map[string]any{"type": "INTEGER"}, boolean, boolean
 	props["exclude_tags"], props["titles"] = strs(), props["songs"]
 	return map[string]any{"type": "OBJECT", "properties": props}
 }()
@@ -50,7 +52,7 @@ new_to_me: true when they want songs they have not tried yet.
 fame: "everyone" for songs everybody knows, famous songs, title tracks or sing-alongs; "hidden" for little-known gems; else empty.
 titles: up to 25 real songs you are sure exist, with their singers, that fit the request. Fill it whenever the request needs knowledge about music ` +
 		`(idols, generations, title tracks, a drama, an occasion, a purpose, a mood, songs like another song). Spread them over many singers. Leave it empty when my_songs is keep or sung.
-songs: only songs the request itself names as a reference. artists: singers whose own songs are wanted. exclude_artists: singers to leave out (X 말고, X 빼고). ` +
+songs: only songs the request itself names. songs_like: true when they want songs like it, false when they just typed the title. artists: singers whose own songs are wanted. exclude_artists: singers to leave out (X 말고, X 빼고). ` +
 		`like_artists: singers named only for the vibe (X 같은, X 스타일); not also in artists.
 gender: male, female or mixed, the singer's gender (girl group is female, boy group is male). difficulty: easy or hard. vocal: high or low, only when they speak about pitch.
 country: one of ` + strings.Join(v.Countries, ", ") + `, only when they ask for pop, J-pop or one country's songs.
@@ -120,13 +122,14 @@ func decodePlan(raw []byte, v Vocab) (Plan, error) {
 		Fame        string
 		MySongs     string `json:"my_songs"`
 		NewToMe     bool   `json:"new_to_me"`
+		SongsLike   bool   `json:"songs_like"`
 		Titles      []SongRef
 	}
 	if err := json.Unmarshal(raw, &r); err != nil {
 		return Plan{}, err
 	}
 	p := Plan{Understood: strings.TrimSpace(r.Understood), Count: min(r.Count, maxCount), Cond: q, ExcludeTags: allowed(r.ExcludeTags, Tags),
-		Fame: one(r.Fame, "everyone", "hidden"), Mine: one(r.MySongs, "keep", "sung", "similar"), New: r.NewToMe}
+		Fame: one(r.Fame, "everyone", "hidden"), Mine: one(r.MySongs, "keep", "sung", "similar"), New: r.NewToMe, Like: r.SongsLike}
 	if p.Count < 1 {
 		p.Count = maxCount
 	}

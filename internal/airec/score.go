@@ -23,6 +23,7 @@ type Candidate struct {
 	CondMatched, CondTotal                int
 	HardMiss                              bool // misses a hard condition (artist, gender, year, genre, MR/live, country)
 	SeedTitle                             string
+	Taste                                 float64 // 0..1, how well it suits the member; set by ScoreAll
 }
 
 // KnownMinLikes is the Melon-likes floor for "a song most people know"; raise it if members see too many unfamiliar songs.
@@ -111,7 +112,8 @@ func ScoreAll(q Query, p Pref, cs []Candidate) []Scored {
 		if c.HardMiss {
 			bonus -= 1 // ...and a known song that misses a hard condition never jumps a lesser-known true match
 		}
-		out[i] = Scored{c, wMatch*match + wPop*pop + 0.2*personal(q, p, c) + bonus, reasons(q, c, pop, nTJ)}
+		c.Taste = personal(q, p, c)
+		out[i] = Scored{c, wMatch*match + wPop*pop + 0.2*c.Taste + bonus, reasons(q, c, pop, nTJ)}
 	}
 	return out
 }

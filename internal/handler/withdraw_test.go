@@ -21,6 +21,8 @@ func TestWithdrawErasesPersonalData(t *testing.T) {
 		require.NoError(t, err)
 		_, err = db.Exec(`insert into song_review (member_id, gender, birthyear, song_info_id, song_review_option_id) values ($1, 'FEMALE', 1995, $2, 1)`, id, song)
 		require.NoError(t, err)
+		_, err = db.Exec(`insert into llm_search_log (member_id, search_text, plan) values ($1, '발라드', '{"understood":"x"}')`, id)
+		require.NoError(t, err)
 		_, err = db.Exec(`insert into member_song_key (member_id, song_info_id, song_key) values ($1, $2, -2)`, id, song)
 		require.NoError(t, err)
 		return id
@@ -34,6 +36,8 @@ func TestWithdrawErasesPersonalData(t *testing.T) {
 	assert.Equal(t, 1, countRows(t, db, "member where member_id = $1 and email = 'stay@t.com'", stay))
 	assert.Equal(t, 0, countRows(t, db, "member_song_key where member_id = $1", gone))
 	assert.Equal(t, 1, countRows(t, db, "member_song_key where member_id = $1", stay))
+	assert.Equal(t, 1, countRows(t, db, "llm_search_log where member_id = $1 and plan is null", gone))
+	assert.Equal(t, 1, countRows(t, db, "llm_search_log where member_id = $1 and plan is not null", stay))
 	for _, table := range []string{"member", "member_action", "song_review"} {
 		assert.Equal(t, 1, countRows(t, db, table+" where member_id = $1 and gender is null and birthyear is null", gone), table)
 		assert.Equal(t, 1, countRows(t, db, table+" where member_id = $1 and gender = 'FEMALE' and birthyear = 1995", stay), table)

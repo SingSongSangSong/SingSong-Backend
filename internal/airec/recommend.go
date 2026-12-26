@@ -42,6 +42,7 @@ type Result struct {
 	Message    string
 	Path       string
 	Candidates int
+	Plan       []byte // Ask only: JSON for llm_search_log.plan
 }
 
 // LoadPref returns answered=false when the member has no preference row.
@@ -117,7 +118,11 @@ func Recommend(ctx context.Context, d Deps, u User, text string) (Result, error)
 	}()
 	go func() { defer wg.Done(); vec = queryVector(ctx, d, text) }()
 	wg.Wait()
+	return recommendQuery(ctx, d, u, q, path, vec)
+}
 
+// recommendQuery finds and ranks songs for conditions already read from the question.
+func recommendQuery(ctx context.Context, d Deps, u User, q Query, path string, vec []float32) (Result, error) {
 	p := pool{}
 	if err := addLikeArtistCandidates(ctx, d.DB, p, &q); err != nil {
 		return Result{}, err
