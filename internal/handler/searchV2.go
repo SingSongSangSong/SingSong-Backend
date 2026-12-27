@@ -551,11 +551,14 @@ func searchSongsByWords(ctx context.Context, db *sql.DB, words []string, limit, 
 	).All(ctx, db)
 }
 
+// artistWordsMax: 낱말마다 조건이 늘어 긴 글을 넣으면 몇 초씩 걸린다. 이보다 긴 가수 이름은 순서를 바꿔 찾지 않는다.
+const artistWordsMax = 8
+
 // searchSongsByArtist는 가수로 찾는다. 하나도 없으면 "Utada Hikaru"처럼 성과 이름의 순서가 다른 것으로 보고 다시 찾는다.
 func searchSongsByArtist(ctx context.Context, db *sql.DB, keyword string, limit, offset int) (models.SongInfoSlice, error) {
 	songs, err := searchSongsByArtistName(ctx, db, keyword, limit, offset)
 	words := searchWords(keyword)
-	if err != nil || len(songs) > 0 || len(words) < 2 || hangul.MatchString(keyword) {
+	if err != nil || len(songs) > 0 || len(words) < 2 || len(words) > artistWordsMax || hangul.MatchString(keyword) {
 		return songs, err
 	}
 	if offset > 0 { // 이름 그대로 나온 검색의 끝 쪽이면 다른 곡을 붙이지 않는다
@@ -566,7 +569,7 @@ func searchSongsByArtist(ctx context.Context, db *sql.DB, keyword string, limit,
 	return searchSongsByArtistWords(ctx, db, words, limit, offset)
 }
 
-// searchSongsByArtistWords는 모든 낱말이 가수의 이름 하나에 든 곡을 찾는다.
+// searchSongsByArtistWords는 모든 낱말이 가수의 이름 하나에 온전한 낱말로 든 곡을 찾는다. "my you"는 Lim Young Woong이 아니다.
 func searchSongsByArtistWords(ctx context.Context, db *sql.DB, words []string, limit, offset int) (models.SongInfoSlice, error) {
 	typed, folded := wordPatterns(words)
 	found, args := []string{}, []any{}
@@ -574,7 +577,9 @@ func searchSongsByArtistWords(ctx context.Context, db *sql.DB, words []string, l
 		for _, patterns := range [][]string{typed, folded} {
 			every := []string{} // ilike all(배열)은 이름 색인을 못 쓴다
 			for _, p := range patterns {
-				every, args = append(every, "replace("+from.col+", ' ', '') ilike ?"), append(args, p)
+				word := strings.Trim(p, "%")
+				every = append(every, "replace("+from.col+", ' ', '') ilike ? and "+from.col+" ~* ?") // 색인은 앞의 조건이 쓴다
+				args = append(args, p, "(^|[^a-z0-9])"+regexp.QuoteMeta(word)+"($|[^a-z0-9])")
 			}
 			found = append(found, "select song_info_id from "+from.table+" where "+strings.Join(every, " and "))
 		}

@@ -5,6 +5,7 @@ import (
 	"SingSong-Server/internal/pkg"
 	"context"
 	"database/sql"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -305,6 +306,10 @@ func TestSearchSongsFolded(t *testing.T) {
 	addSearchSong(t, db, "Automatic", "宇多田ヒカル", 7, 100, false, false)
 	addForeignName(t, db, 6, "", "", "Hikaru Utada")
 	addForeignName(t, db, 7, "", "", "Hikaru Utada")
+	addSearchSong(t, db, "사랑은 늘 도망가", "임영웅", 8, 100, false, false)
+	addForeignName(t, db, 8, "", "", "Lim Young Woong") // 낱말의 가운데에 my와 you가 들어 있다
+	addSearchSong(t, db, "다시 사랑한다면", "김필", 9, 100, false, false)
+	addForeignName(t, db, 9, "", "", "Kim Feel")
 
 	byName := func(kw string, limit, offset int) []int {
 		songs, err := searchSongsByName(ctx, db, kw, limit, offset)
@@ -319,7 +324,8 @@ func TestSearchSongsFolded(t *testing.T) {
 	}
 	assert.Equal(t, []int{3}, byName("愛", 1, 0))
 	assert.Equal(t, []int{4}, byName("愛", 1, 1))
-	for kw, want := range map[string][]int{"鄧紫棋": {1}, "ROSÉ": {5}, "Hikaru Utada": {6, 7}, "Utada Hikaru": {6, 7}, "utada": {6, 7}, "Utada Nobody": {}} {
+	for kw, want := range map[string][]int{"鄧紫棋": {1}, "ROSÉ": {5}, "Hikaru Utada": {6, 7}, "Utada Hikaru": {6, 7}, "utada": {6, 7}, "Utada Nobody": {},
+		"my you": {}, "i feel": {}, "Woong Lim Young": {8}, "Mars ROSÉ": {5}, strings.Repeat("Utada Hikaru ", 5): {}} {
 		assert.Equal(t, want, byArtist(kw, 20, 0), kw)
 	}
 	assert.Equal(t, []int{7}, byArtist("Utada Hikaru", 1, 1))
@@ -336,4 +342,29 @@ func TestWebSongRowsHiddenName(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, songs, 2)
 	assert.Equal(t, 2, songs[0].SongNumber)
+}
+
+// 가수 이름과 똑같은 제목이 있으면 그 제목만 앞에 오고, 말이 들어 있기만 한 제목은 가수의 곡 뒤로 간다.
+// 악센트를 떼어야 맞는 제목은 똑같은 제목이 아니다.
+func TestWebSongRowsExactTitleThenArtist(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	addSearchSong(t, db, "Mayday", "빅톤", 1, 9000, false, false)
+	addSearchSong(t, db, "Mayday Parade", "다른 가수", 2, 8000, false, false)
+	addSearchSong(t, db, "突然好想你", "五月天", 3, 10, false, false)
+	addForeignName(t, db, 3, "", "", "Mayday")
+	addSearchSong(t, db, "Rose", "이하이", 4, 9000, false, false)
+	addSearchSong(t, db, "BLACK SHOUT", "Roselia", 5, 8000, false, false)
+	addSearchSong(t, db, "Gone", "로제(ROSE)", 6, 100, false, false)
+	addForeignName(t, db, 6, "", "", "ROSÉ")
+	addSearchSong(t, db, "APT.", "로제(ROSE),Bruno Mars", 7, 9000, false, false)
+	addForeignName(t, db, 7, "", "", "ROSÉ, Bruno Mars")
+	for kw, want := range map[string][]int{"Mayday": {1, 3, 2}, "ROSÉ": {6, 7, 5, 4}} {
+		songs, err := webSongRows(context.Background(), db, kw, 20)
+		require.NoError(t, err)
+		got := []int{}
+		for _, s := range songs {
+			got = append(got, s.SongNumber)
+		}
+		assert.Equal(t, want, got, kw)
+	}
 }
