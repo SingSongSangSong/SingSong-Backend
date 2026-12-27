@@ -233,6 +233,19 @@ func TestAiFlag(t *testing.T) {
 	t.Setenv("AI_PLAN", "all")
 	_, listed = aiFlag("AI_PLAN", 7)
 	assert.False(t, listed)
+	// everyone on, the test account still named: it keeps skipping the daily limit
+	for _, v := range []string{"all,7", "all, 7", "7,all"} {
+		t.Setenv("AI_PLAN", v)
+		on, listed := aiFlag("AI_PLAN", 7)
+		assert.True(t, on && listed, v)
+		on, listed = aiFlag("AI_PLAN", 8)
+		assert.True(t, on, v)
+		assert.False(t, listed, v)
+	}
+	t.Setenv("AI_PLAN", "all")
+	on, listed := aiFlag("AI_PLAN", 0)
+	assert.True(t, on)
+	assert.False(t, listed)
 }
 
 func TestAiFlagIgnoresMissingMember(t *testing.T) {
