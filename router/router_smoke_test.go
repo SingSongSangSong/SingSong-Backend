@@ -59,6 +59,7 @@ var smokeReqs = []smokeReq{
 	{method: "GET", path: "/api/v2/songs/1/related", want200: true},
 	{method: "POST", path: "/api/v2/recommend/recommendation/functionCallingWithTypes", body: `{"userInput":"신나는 노래"}`, list: true},
 	{method: "GET", path: "/api/v2/recommend/recommendation/searchLog"},
+	{method: "PUT", path: "/api/v2/recommend/recommendation/searchLog/1/feedback", body: `{"good":true}`},
 	{method: "GET", path: "/api/v1/pick?genre=ballad&gender=any", list: true},
 	{method: "GET", path: "/api/v1/me/card", want200: true},
 	{method: "GET", path: "/api/v1/songs/1"},

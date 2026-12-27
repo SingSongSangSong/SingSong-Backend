@@ -90,21 +90,32 @@ func TestAiRecommendLogsSearch(t *testing.T) {
 	assert.Equal(t, 3, songs)
 }
 
-// The server may roll out before the path/song_ids columns exist; the search is still logged.
-func TestAiRecommendLogsSearchWithoutNewColumns(t *testing.T) {
+// The app rates an answer by this number.
+func TestAiRecommendReturnsLogId(t *testing.T) {
 	db := pkg.NewTestPG(t)
-	_, err := db.Exec(`alter table llm_search_log drop column path, drop column song_ids, drop column plan`)
+	id := addTestMember(t, db)
+	seedSongs(t, db, 3)
+	code, d := callAi(t, db, id, `{"userInput":"발라드"}`)
+	require.Equal(t, http.StatusOK, code)
+	require.Contains(t, d, "logId")
+	var member int64
+	var text string
+	require.NoError(t, db.QueryRow(`select member_id, search_text from llm_search_log where llm_search_log_id = $1`, d["logId"]).Scan(&member, &text))
+	assert.Equal(t, id, member)
+	assert.Equal(t, "발라드", text)
+}
+
+// A failed log never costs the member the answer; there is just nothing to rate.
+func TestAiRecommendAnswersWhenLogFails(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	_, err := db.Exec(`alter table llm_search_log drop column plan`)
 	require.NoError(t, err)
 	id := addTestMember(t, db)
 	seedSongs(t, db, 3)
-	code, _ := callAi(t, db, id, `{"userInput":"발라드"}`)
+	code, d := callAi(t, db, id, `{"userInput":"발라드"}`)
 	require.Equal(t, http.StatusOK, code)
-	var n int
-	for i := 0; i < 20 && n == 0; i++ {
-		time.Sleep(50 * time.Millisecond)
-		require.NoError(t, db.QueryRow(`select count(*) from llm_search_log where member_id = $1`, id).Scan(&n))
-	}
-	assert.Equal(t, 1, n)
+	assert.Len(t, d["songs"], 3)
+	assert.NotContains(t, d, "logId")
 }
 
 func TestAiRecommendNoLimitByDefault(t *testing.T) {
@@ -140,6 +151,7 @@ func TestAiRecommendLimited(t *testing.T) {
 	assert.Equal(t, true, d["canWatchAd"])
 	assert.Equal(t, []any{}, d["songs"])
 	assert.Equal(t, "오늘 AI 추천 5번을 다 썼어요", d["message"])
+	assert.NotContains(t, d, "logId") // nothing was answered, nothing to rate
 	var n int
 	for i := 0; i < 20; i++ {
 		require.NoError(t, db.QueryRow(`select count(*) from llm_search_log where member_id = $1`, id).Scan(&n))
