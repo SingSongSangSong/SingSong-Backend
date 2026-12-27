@@ -230,3 +230,64 @@ func TestSearchSongsLatinPunctuation(t *testing.T) {
 		assert.Equal(t, want, searchNumbers(t, songs, err), kw)
 	}
 }
+
+// 외국인은 "dynamite bts"처럼 제목과 가수를 함께 쓴다. 제목만으로 나오는 검색은 달라지지 않는다.
+func TestSearchSongsTitleAndArtist(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	ctx := context.Background()
+	addSearchSong(t, db, "Dynamite(Holiday Remix)", "방탄소년단", 1, 500, false, false)
+	addSearchSong(t, db, "Dynamite", "방탄소년단", 2, 500, false, false)
+	addSearchSong(t, db, "Dynamite", "방탄소년단", 3, 500, true, false)
+	addSearchSong(t, db, "Dynamite", "Taio Cruz", 4, 9000, false, false)
+	addSearchSong(t, db, "봄날", "방탄소년단", 5, 900, false, false)
+	addSearchSong(t, db, "TOMBOY", "(여자)아이들", 6, 10, false, false)
+	addSearchSong(t, db, "특", "스트레이 키즈", 7, 10, false, false)
+	addSearchSong(t, db, "Kids", "Stray", 8, 10, false, false)
+	addSearchSong(t, db, "APT.", "로제(ROSE),Bruno Mars", 9, 10, false, false)
+	addSearchSong(t, db, "뱅뱅뱅 (Bang Bang Bang)", "빅뱅", 10, 10, false, false)
+	addSearchSong(t, db, "봄여름가을겨울 (Still Life)", "빅뱅", 11, 900, false, false)
+	addForeignName(t, db, 10, "", "", "BIGBANG")
+	addForeignName(t, db, 11, "Still Life", "", "BIGBANG")
+	for _, n := range []int{1, 2, 3, 5} {
+		addForeignName(t, db, n, map[int]string{5: "Spring Day"}[n], "", "BTS")
+	}
+	addForeignName(t, db, 6, "", "", "i-dle")
+	addForeignName(t, db, 7, "S-Class", "teuk", "Stray Kids")
+
+	byName := func(kw string, limit, offset int) []int {
+		songs, err := searchSongsByName(ctx, db, kw, limit, offset)
+		return searchNumbers(t, songs, err)
+	}
+	for kw, want := range map[string][]int{
+		"dynamite bts": {2, 1, 3}, "BTS Dynamite": {2, 1, 3}, "dynamite - bts": {2, 1, 3}, "Dynamite by BTS": {2, 1, 3},
+		"spring day bts": {5}, "봄날 방탄소년단": {5}, "tomboy idle": {6}, "rose apt": {9}, "bang bang bang bigbang": {10}, "s-class stray kids": {7},
+		"dynamite":    {4, 2, 1, 3}, // 제목만으로 나오면 그대로
+		"stray kids":  {8},          // 가수 이름뿐이면 그 가수의 곡을 제목 결과에 섞지 않는다
+		"dynamite iu": {}, "% _": {}, "- -": {},
+	} {
+		assert.ElementsMatch(t, want, byName(kw, 20, 0), kw)
+	}
+	assert.Equal(t, []int{2, 1, 3}, byName("dynamite bts", 20, 0), "원곡, 짧은 제목, 반주 순")
+	assert.Equal(t, []int{1}, byName("dynamite bts", 1, 1), "다음 쪽도 이어진다")
+	assert.Empty(t, byName("spring day", 20, 20), "제목만으로 나온 검색의 끝에 다른 곡을 붙이지 않는다")
+}
+
+// "PSY"로 찾으면 Psycho보다 싸이의 곡이 먼저다. 이름이 같은 가수가 있어도 똑같은 제목이 있으면 제목이 먼저다.
+func TestWebSongRowsSameArtistFirst(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	addSearchSong(t, db, "Psycho", "레드벨벳", 1, 9000, false, false)
+	addSearchSong(t, db, "강남스타일", "싸이", 2, 100, false, false)
+	addForeignName(t, db, 2, "Gangnam Style", "gangnamseutail", "PSY")
+	addSearchSong(t, db, "어땠을까", "싸이,IU", 5, 200, false, false) // 함께 부른 곡에는 가수의 영어 이름이 없다
+	addSearchSong(t, db, "Golden", "HUNTR/X", 3, 9000, false, false)
+	addSearchSong(t, db, "나의 노래", "Golden", 4, 10, false, false)
+	for kw, want := range map[string][]int{"psy": {5, 2, 1}, "golden": {3, 4}} {
+		songs, err := webSongRows(context.Background(), db, kw, 20)
+		require.NoError(t, err)
+		got := []int{}
+		for _, s := range songs {
+			got = append(got, s.SongNumber)
+		}
+		assert.Equal(t, want, got, kw)
+	}
+}

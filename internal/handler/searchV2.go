@@ -474,13 +474,59 @@ func searchSongsLatin(ctx context.Context, db *sql.DB, col string, names []strin
 
 func noSpaces(s string) string { return strings.Join(strings.Fields(s), "") }
 
+// searchSongsByName은 제목으로 찾는다. 하나도 없으면 "dynamite bts"처럼 제목과 가수를 함께 쓴 것으로 보고 다시 찾는다.
 func searchSongsByName(ctx context.Context, db *sql.DB, keyword string, limit, offset int) (models.SongInfoSlice, error) {
+	songs, err := searchSongsByTitle(ctx, db, keyword, limit, offset)
+	words := searchWords(keyword)
+	if err != nil || len(songs) > 0 || len(words) < 2 {
+		return songs, err
+	}
+	if offset > 0 { // 제목으로 나온 검색의 끝 쪽이면 다른 곡을 붙이지 않는다
+		if first, err := searchSongsByTitle(ctx, db, keyword, 1, 0); err != nil || len(first) > 0 {
+			return songs, err
+		}
+	}
+	return searchSongsByWords(ctx, db, words, limit, offset)
+}
+
+func searchSongsByTitle(ctx context.Context, db *sql.DB, keyword string, limit, offset int) (models.SongInfoSlice, error) {
 	kw := noSpaces(keyword)
 	if !hangul.MatchString(kw) {
 		return searchSongsLatin(ctx, db, "song_name", []string{"name_en", "name_roman"},
 			bareTitle("song_info.song_name")+" = any(?::text[])", []string{strings.ToLower(kw)}, limit, offset)
 	}
 	return searchSongs(ctx, db, "song_name", "similarity(song_name, ?)", kw, []string{kw}, limit, offset)
+}
+
+// searchWords는 부호를 뺀 낱말들이다. "dynamite by bts"의 by는 뺀다.
+func searchWords(keyword string) []string {
+	words := []string{}
+	for _, w := range strings.Fields(strings.ToLower(keyword)) {
+		if w = asciiPunct.ReplaceAllString(w, ""); w != "" && w != "by" {
+			words = append(words, w)
+		}
+	}
+	return words
+}
+
+// searchSongsByWords는 모든 낱말이 제목이나 가수에 있고, 하나는 제목에 있는 곡을 찾는다. 가수만 맞는 곡은 가수 검색의 몫이다.
+// shortcut: 색인 없이 모든 곡을 본다(7만 곡에 0.3초). 이 검색이 잦아지면 이름을 합친 칸과 색인을 만든다.
+func searchSongsByWords(ctx context.Context, db *sql.DB, words []string, limit, offset int) (models.SongInfoSlice, error) {
+	patterns := []string{}
+	for _, w := range words {
+		patterns = append(patterns, "%"+w+"%")
+	}
+	bare := func(text string) string {
+		return "regexp_replace(" + text + ", '" + asciiPunct.String() + "', '', 'g')"
+	}
+	const title = `concat_ws(' ', song_info.song_name, f.name_en, f.name_roman)`
+	const all = title + ` || ' ' || concat_ws(' ', song_info.artist_name, f.artist_en)`
+	return models.SongInfos(
+		qm.LeftOuterJoin("song_foreign_name f on f.song_info_id = song_info.song_info_id"),
+		qm.Where(bare(all)+` ilike all(?::text[]) and `+bare(title)+` ilike any(?::text[])`, patterns, patterns),
+		qm.OrderBy(`(coalesce(song_info.is_mr, false) or coalesce(song_info.is_live, false)), song_info.melon_likes desc nulls last, length(song_info.song_name), song_info.song_info_id`),
+		qm.Limit(limit), qm.Offset(offset),
+	).All(ctx, db)
 }
 
 func searchSongsByArtist(ctx context.Context, db *sql.DB, keyword string, limit, offset int) (models.SongInfoSlice, error) {
