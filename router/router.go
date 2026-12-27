@@ -162,6 +162,7 @@ func SetupRouter(db *sql.DB, rdb *redis.Client, firebaseApp *firebase.App) *gin.
 		recommendV2.POST("/recommendation/functionCallingWithTypes", middleware.AuthMiddleware(db), handler.FunctionCallingWithTypesRecommedation(db, rdb, aiDeps))
 		recommendV2.POST("/recommendation/ai-bonus", middleware.AuthMiddleware(db), handler.AiBonus(rdb))
 		recommendV2.GET("/recommendation/searchLog", middleware.AuthMiddleware(db), handler.GetSearchResultsForLLMV2(db))
+		recommendV2.PUT("/recommendation/searchLog/:logId/feedback", middleware.AuthMiddleware(db), handler.AiFeedback(db))
 	}
 
 	tagsV4 := r.Group("/api/v4/tags")
