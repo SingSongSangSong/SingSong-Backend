@@ -139,11 +139,15 @@ func FunctionCallingWithTypesRecommedation(db *sql.DB, rdb *redis.Client, deps a
 			plan = string(res.Plan)
 		}
 		var logID *int64
-		lctx, cancel := context.WithTimeout(c.Request.Context(), 3*time.Second)
+		// 1s: the answer is ready and the app gives up at 10s; a stuck log must not cost the member the answer
+		lctx, cancel := context.WithTimeout(c.Request.Context(), time.Second)
 		var id int64
 		if err := db.QueryRowContext(lctx, `insert into llm_search_log (member_id, search_text, path, song_ids, plan) values ($1, $2, $3, $4, $5)
 			returning llm_search_log_id`, memberId.(int64), text, res.Path, ids, plan).Scan(&id); err != nil {
 			log.Printf("llm_search_log insert failed: %v", err) // never log the text; the answer still goes out
+			if c.Request.Context().Err() == nil {               // a member who hung up is not our failure
+				pkg.SendToSentryWithStack(c, fmt.Errorf("llm_search_log insert failed: %w", err))
+			}
 		} else {
 			logID = &id
 		}
