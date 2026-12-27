@@ -331,18 +331,18 @@ func (s *sing) find(c *gin.Context) {
 	if s.limited(c, "find") {
 		return
 	}
-	songs := []singSong{}
+	found := singFound{Titles: []singSong{}, Artists: []singSong{}}
 	if q != "" {
 		artists, err := s.artists(c.Request.Context())
 		if err == nil {
-			songs, err = findSing(c.Request.Context(), s.db, artists, q)
+			found, err = findSing(c.Request.Context(), s.db, artists, q)
 		}
 		if err != nil {
 			webFail(c, err)
 			return
 		}
 	}
-	pkg.BaseResponse(c, http.StatusOK, "success", gin.H{"songs": songs})
+	pkg.BaseResponse(c, http.StatusOK, "success", found)
 }
 
 // count adds one to today's number for this event and language. Nothing about the visitor is kept.

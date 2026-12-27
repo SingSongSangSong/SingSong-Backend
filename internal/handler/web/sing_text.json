@@ -58,5 +58,10 @@
   "noNumber": {"en": "Search by title on the remote. The 한/영 button switches between Korean and English letters.", "vi": "Tìm theo tên bài trên điều khiển. Nút 한/영 chuyển giữa chữ Hàn và chữ Anh.", "th": "ค้นหาด้วยชื่อเพลงบนรีโมต ปุ่ม 한/영 ใช้สลับตัวอักษรเกาหลีกับอังกฤษ", "id": "Cari judulnya di remote. Tombol 한/영 mengganti huruf Korea dan Inggris.", "zh": "可以用遥控器按歌名搜索。按 한/영 切换韩文和英文字母。", "zh-TW": "可以用遙控器按歌名搜尋。按 한/영 切換韓文和英文字母。", "ja": "リモコンで曲名を検索できます。한/영ボタンでハングルと英字を切り替えます。"},
   "howLine": {"en": "Find a song → type the number → Start (시작)", "vi": "Tìm bài hát → nhập mã số → Start (시작)", "th": "หาเพลง → กดหมายเลข → Start (시작)", "id": "Cari lagu → ketik nomor → Start (시작)", "zh": "找歌曲 → 输入编号 → Start（시작）", "zh-TW": "找歌曲 → 輸入編號 → Start（시작）", "ja": "曲を探す → 番号を入力 → 開始(시작)"},
   "artistSearch": {"en": "Search {artist} songs", "vi": "Tìm bài hát của {artist}", "th": "ค้นหาเพลงของ {artist}", "id": "Cari lagu {artist}", "zh": "搜索 {artist} 的歌曲", "zh-TW": "搜尋 {artist} 的歌曲", "ja": "{artist}の曲を検索"},
-  "noneHere": {"en": "No songs found here. Try another spelling", "vi": "Không tìm thấy bài hát ở đây. Hãy thử cách viết khác", "th": "ไม่พบเพลงในหน้านี้ ลองสะกดแบบอื่น", "id": "Lagu tidak ditemukan di sini. Coba ejaan lain", "zh": "这里没有找到歌曲。试试别的写法", "zh-TW": "這裡找不到歌曲。試試別的寫法", "ja": "ここでは曲が見つかりません。別の書き方で試してください"}
+  "noneHere": {"en": "No songs found here. Try another spelling", "vi": "Không tìm thấy bài hát ở đây. Hãy thử cách viết khác", "th": "ไม่พบเพลงในหน้านี้ ลองสะกดแบบอื่น", "id": "Lagu tidak ditemukan di sini. Coba ejaan lain", "zh": "这里没有找到歌曲。试试别的写法", "zh-TW": "這裡找不到歌曲。試試別的寫法", "ja": "ここでは曲が見つかりません。別の書き方で試してください"},
+  "kindAll": {"en": "All", "vi": "Tất cả", "th": "ทั้งหมด", "id": "Semua", "zh": "全部", "zh-TW": "全部", "ja": "すべて"},
+  "kindTitle": {"en": "Title", "vi": "Tên bài", "th": "ชื่อเพลง", "id": "Judul", "zh": "歌名", "zh-TW": "歌名", "ja": "曲名"},
+  "kindArtist": {"en": "Artist", "vi": "Ca sĩ", "th": "ศิลปิน", "id": "Artis", "zh": "歌手", "zh-TW": "歌手", "ja": "歌手名"},
+  "seeAll": {"en": "See all", "vi": "Xem tất cả", "th": "ดูทั้งหมด", "id": "Lihat semua", "zh": "查看全部", "zh-TW": "查看全部", "ja": "すべて見る"},
+  "artistAll": {"en": "All {artist} songs", "vi": "Tất cả bài hát của {artist}", "th": "เพลงทั้งหมดของ {artist}", "id": "Semua lagu {artist}", "zh": "{artist} 的全部歌曲", "zh-TW": "{artist} 的全部歌曲", "ja": "{artist}の全曲"}
 }

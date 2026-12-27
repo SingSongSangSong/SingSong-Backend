@@ -85,9 +85,18 @@ func TestSingArtistsAndSongs(t *testing.T) {
 	assert.Equal(t, []int{10}, numbers(popularSing(ctx, db, artists, "ENG")))
 	assert.Equal(t, []int{9, 1}, numbers(pickSing(ctx, db, artists, []int64{collab, gone, spring, 999})), "순서대로, 없는 곡은 뺀다")
 	assert.Equal(t, []int{12, 3}, numbers(pickSing(ctx, db, artists, []int64{remix, butter})), "직접 고른 두 판은 합치지 않는다")
-	assert.Equal(t, []int{1}, numbers(findSing(ctx, db, artists, "봄날")))
-	assert.Equal(t, []int{1, 2, 8, 3, 7, 9}, numbers(findSing(ctx, db, artists, "bts")), "찾기도 원곡 번호를 보인다")
-	assert.Empty(t, numbers(findSing(ctx, db, artists, "MR 곡")), "반주는 찾기에 나오지 않는다")
+	find := func(q string) (titles, singers []int) {
+		f, err := findSing(ctx, db, artists, q)
+		return numbers(f.Titles, err), numbers(f.Artists, err)
+	}
+	titles, singers := find("봄날")
+	assert.Equal(t, []int{1}, titles)
+	assert.Empty(t, singers)
+	titles, singers = find("bts")
+	assert.Empty(t, titles)
+	assert.Equal(t, []int{1, 2, 8, 3, 7, 9}, singers, "찾기도 원곡 번호를 보인다")
+	titles, singers = find("MR 곡")
+	assert.Empty(t, append(titles, singers...), "반주는 찾기에 나오지 않는다")
 
 	songs, err := pickSing(ctx, db, artists, []int64{spring, collab, pop})
 	require.NoError(t, err)
@@ -98,6 +107,32 @@ func TestSingArtistsAndSongs(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, idle, songs[0].ID)
 	assert.Equal(t, "i-dle", songs[1].Artist, "영어 이름이 빈 곡도 가수의 영어 이름으로")
+}
+
+// 검색어가 가수 이름이면 가수 칸이 위로 온다. 이름이 같은 더 유명한 노래가 있으면 노래가 먼저다.
+func TestFindSingArtistFirst(t *testing.T) {
+	db, ctx := pkg.NewTestPG(t), t.Context()
+	addNamedSong(t, db, "Ditto", "NewJeans", 1, 1000)
+	addNamedSong(t, db, "Unknown", "Ditto", 2, 5)
+	addNamedSong(t, db, "Whatever", "Oasis", 3, 1000)
+	addNamedSong(t, db, "Oasis", "Crush", 4, 500)
+	addNamedSong(t, db, "BTS Cypher", "방탄소년단", 5, 9000)
+	bts := addNamedSong(t, db, "봄날", "방탄소년단", 6, 100)
+	_, err := db.Exec(`insert into song_foreign_name (song_info_id, name_en, artist_en) values ($1, 'Spring Day', 'BTS')`, bts)
+	require.NoError(t, err)
+	artists, err := loadSingArtists(ctx, db)
+	require.NoError(t, err)
+	for q, want := range map[string]struct {
+		slug  string
+		first bool
+	}{
+		"ditto": {"ditto", false}, "Oasis": {"oasis", true}, "new jeans": {"newjeans", true}, "bts": {"bts", true}, "방탄 소년단": {"bts", true}, "spring": {"", false},
+	} {
+		f, err := findSing(ctx, db, artists, q)
+		require.NoError(t, err)
+		assert.Equal(t, want.slug, f.Slug, q)
+		assert.Equal(t, want.first, f.ArtistFirst, q)
+	}
 }
 
 func TestCachedSingArtists(t *testing.T) {

@@ -36,10 +36,10 @@ button, .btn { display: inline-flex; align-items: center; justify-content: cente
 .primary { background: #2BB3E0; color: #06222C; }
 :focus-visible { outline: 2px solid #2BB3E0; outline-offset: 2px; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
-.chips a { display: flex; align-items: center; min-height: 44px; padding: 6px 14px; border-radius: 22px; background: #22252C; color: #F2F4F7; font-size: 15px; text-decoration: none; }
+.chips a, .chips button { display: flex; align-items: center; min-height: 44px; padding: 6px 14px; border-radius: 22px; background: #22252C; color: #F2F4F7; font-size: 15px; font-weight: 400; text-decoration: none; }
 .row { flex-wrap: nowrap; overflow-x: auto; margin: 0 -16px; padding: 4px 16px 8px; }
 .row a { flex: none; }
-.chips a[aria-current] { background: #12506A; }
+.chips a[aria-current], .chips [aria-pressed=true] { background: #12506A; }
 ul, ol { padding: 0; list-style: none; }
 .songs li { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid #22252C; }
 .open { flex: 1; min-width: 0; justify-content: space-between; gap: 12px; padding: 10px 0; background: none; font-weight: 400; text-align: left; }
@@ -50,6 +50,9 @@ ul, ol { padding: 0; list-style: none; }
 .add { flex: none; width: 44px; min-height: 44px; padding: 0; font-size: 20px; }
 .add[aria-pressed=true] { background: #12506A; }
 body:not(.js) .add, body:not(.js) #q { display: none; }
+.head { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; }
+.head h2 { margin: 0; }
+.more { min-height: 44px; padding: 0 0 0 16px; background: none; color: #5CC8EC; font-size: 14px; font-weight: 400; }
 .how { display: inline-flex; align-items: center; min-height: 44px; font-size: 14px; text-decoration: none; }
 .stack { display: grid; gap: 12px; }
 .bar { position: fixed; left: 0; right: 0; bottom: 0; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: #0E0F12; border-top: 1px solid #22252C; }
@@ -84,10 +87,10 @@ dialog::backdrop { background: rgba(0, 0, 0, .7); }
   <h1>{{.T.home}}</h1>
   <p class="muted">{{.T.lead}}</p>
   <input id="q" type="search" enterkeyhint="search" autocomplete="off" maxlength="50" placeholder="{{.T.search}}" aria-label="{{.T.search}}">
-  <section id="found" hidden>
-    <h2>{{.T.results}}</h2>
+  <section id="found" aria-label="{{.T.results}}" hidden>
     <p id="status" class="muted" role="status"></p>
-    <ul id="foundSongs" class="songs"></ul>
+    <div id="kinds" class="chips" style="margin-top:16px"></div>
+    <div id="foundSongs"></div>
   </section>
   <div id="browse">
     <p><a class="how" href="/api/sing/guide{{.Q}}">{{.T.howLine}} ›</a></p>
@@ -238,33 +241,70 @@ dialog::backdrop { background: rgba(0, 0, 0, .7); }
   // ---- 찾기
   if (page === 'home') {
     var timer = 0, asked = 0;
+    // 앱처럼 제목이 맞은 곡과 가수가 맞은 곡을 나눠 보인다. 한쪽만 맞으면 고를 것이 없어 그 칸을 다 보인다
+    var show = function (r, kind) {
+      var kinds = [{id: 'title', name: T.kindTitle, songs: r.titles}, {id: 'artist', name: T.kindArtist, songs: r.artists}];
+      if (r.artistFirst) { kinds.reverse(); }
+      kinds = kinds.filter(function (k) { return k.songs.length; });
+      var button = function (id, name, cls) {
+        var b = el('button', name, cls);
+        b.onclick = function () { show(r, id); $('kinds').querySelector('[aria-pressed=true]').focus(); };
+        return b;
+      };
+      $('kinds').replaceChildren.apply($('kinds'), kinds.length < 2 ? [] : [{id: 'all', name: T.kindAll}].concat(kinds).map(function (k) {
+        var b = button(k.id, k.name);
+        b.setAttribute('aria-pressed', String(k.id === kind));
+        return b;
+      }));
+      $('foundSongs').replaceChildren.apply($('foundSongs'), kinds.filter(function (k) { return kind === 'all' || k.id === kind; }).map(function (k) {
+        var box = el('div'), head = el('div', '', 'head'), list = el('ul', '', 'songs'), few = kinds.length > 1 && kind === 'all' ? 5 : k.songs.length;
+        head.append(el('h2', k.name));
+        if (k.songs.length > few) {
+          var more = button(k.id, T.seeAll, 'more');
+          more.setAttribute('aria-label', T.seeAll + ' · ' + k.name);
+          head.append(more);
+        }
+        list.append.apply(list, k.songs.slice(0, few).map(row));
+        box.append(head, list);
+        if (k.id === 'artist' && r.slug) {
+          var link = el('a', say('artistAll', r.artist) + ' ›', 'how');
+          link.href = base + '/a/' + encodeURIComponent(r.slug) + q;
+          box.append(link);
+        }
+        return box;
+      }));
+      drawPicked();
+    };
+    var row = function (s) {
+      var li = el('li'), open = el('button', '', 'open'), add = el('button', '', 'add'), words = el('span');
+      add.value = s.id;
+      words.append(el('b', s.title), el('small', (s.sub ? s.sub + ' · ' : '') + s.artist));
+      open.append(words, el('span', String(s.number), 'no'));
+      li.append(open, add);
+      wire(li, s);
+      return li;
+    };
     var find = function () {
       var text = $('q').value.trim(), mine = ++asked;
       $('found').hidden = !text;
       $('browse').hidden = !!text;
+      history.replaceState({q: text}, ''); // 가수 화면에 갔다가 뒤로 와도 남게
       if (!text) { return; }
       $('status').textContent = T.searching;
       post('/songs', {q: text}).then(function (res) { if (!res.ok) { throw res.status; } return res.json(); }).then(function (j) {
         if (mine !== asked) { return; }
-        $('status').textContent = j.data.songs.length ? '' : T.none;
-        $('foundSongs').replaceChildren.apply($('foundSongs'), j.data.songs.map(function (s) {
-          var li = el('li'), open = el('button', '', 'open'), add = el('button', '', 'add'), words = el('span');
-          add.value = s.id;
-          words.append(el('b', s.title), el('small', (s.sub ? s.sub + ' · ' : '') + s.artist));
-          open.append(words, el('span', String(s.number), 'no'));
-          li.append(open, add);
-          wire(li, s);
-          return li;
-        }));
-        drawPicked();
+        $('status').textContent = j.data.titles.length + j.data.artists.length ? '' : T.none;
+        show(j.data, 'all');
         count('find');
       }).catch(function () {
         if (mine !== asked) { return; }
+        $('kinds').replaceChildren();
         $('foundSongs').replaceChildren();
         $('status').textContent = T.error;
       });
     };
     $('q').oninput = function () { clearTimeout(timer); timer = setTimeout(find, 350); };
+    $('q').value = $('q').value || (history.state || {}).q || '';
     if ($('q').value) { find(); } // 뒤로 와서 검색어가 남아 있을 때
   }
 
