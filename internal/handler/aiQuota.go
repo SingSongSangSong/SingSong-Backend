@@ -32,17 +32,18 @@ func aiDailyFree() int {
 	return n
 }
 
-// aiFlag reads a rollout switch: empty (off), "all", or comma-separated member ids. listed means the member is named one by one, i.e. a tester.
+// aiFlag reads a rollout switch: empty (off), or comma-separated member ids and "all" ("all,187"). listed means the member
+// is named one by one, i.e. a tester.
 func aiFlag(env string, memberID int64) (on, listed bool) {
-	v := os.Getenv(env)
-	if memberID > 0 {
-		for _, id := range strings.Split(v, ",") {
-			if strings.TrimSpace(id) == strconv.FormatInt(memberID, 10) {
-				return true, true
-			}
+	for _, id := range strings.Split(os.Getenv(env), ",") {
+		switch id = strings.TrimSpace(id); {
+		case memberID > 0 && id == strconv.FormatInt(memberID, 10):
+			return true, true
+		case id == "all":
+			on = true
 		}
 	}
-	return v == "all", false
+	return on, false
 }
 
 func aiKeys(memberID int64, now time.Time) (quotaKey, bonusKey string) {

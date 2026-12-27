@@ -27,11 +27,12 @@ const checkMark = "You check the songs picked for someone at a Korean coin karao
 // planLog is what llm_search_log.plan keeps: how the question was read and what the check did, never the member's data.
 type planLog struct {
 	Plan
-	Source     string `json:"source"` // plan|cache
+	Source     string `json:"source"` // plan|cache|fallback
 	Own        string `json:"own,omitempty"`
 	Candidates int    `json:"candidates"`
 	Rejected   int    `json:"rejected"`
 	Unchecked  string `json:"unchecked,omitempty"` // skip|error
+	Failed     string `json:"failed,omitempty"`    // why Gemini gave no answer: timeout|rate|busy|other
 	PlanMS     int64  `json:"planMs"`
 	FindMS     int64  `json:"findMs"`
 	CheckMS    int64  `json:"checkMs"`
@@ -67,7 +68,14 @@ func Ask(ctx context.Context, d Deps, u User, text, lang string, share bool) (Re
 	wg.Wait()
 	if perr != nil {
 		log.Printf("airec plan fallback: %v", perr) // errors carry status/URL only, never the sentence or key
-		return recommendQuery(ctx, d, u, ParseFallback(ctx, d.DB, v, text), "fallback", vec)
+		rec := planLog{Source: "fallback", Failed: failKind(perr), PlanMS: time.Since(start).Milliseconds()}
+		res, err := recommendQuery(ctx, d, u, ParseFallback(ctx, d.DB, v, text), "fallback", vec)
+		if err != nil {
+			return Result{}, err
+		}
+		rec.Candidates = res.Candidates
+		res.Plan, err = json.Marshal(rec)
+		return res, err
 	}
 	rec := planLog{Plan: pl, Source: source, PlanMS: time.Since(start).Milliseconds()}
 
@@ -81,7 +89,7 @@ func Ask(ctx context.Context, d Deps, u User, text, lang string, share bool) (Re
 	var res Result
 	for {
 		res.Path, res.Message, res.Candidates = "plan_unchecked", "", len(songs)
-		rec.Own, rec.Candidates, rec.Unchecked = own, len(songs), ""
+		rec.Own, rec.Candidates, rec.Unchecked, rec.Failed = own, len(songs), "", ""
 		private := own == mineUsed || own == mineSimilar // the list itself tells what the member keeps
 		kept := songs
 		switch {
@@ -101,7 +109,7 @@ func Ask(ctx context.Context, d Deps, u User, text, lang string, share bool) (Re
 			rec.CheckMS += time.Since(t).Milliseconds()
 			if err != nil {
 				log.Printf("airec check failed: %v", err)
-				rec.Unchecked = "error"
+				rec.Unchecked, rec.Failed = "error", failKind(err)
 				break
 			}
 			kept, res.Message, res.Path = checked, reply, "plan"
@@ -128,6 +136,19 @@ func Ask(ctx context.Context, d Deps, u User, text, lang string, share bool) (Re
 		return Result{}, err
 	}
 	return res, nil
+}
+
+// failKind names a Gemini failure for the log without its text.
+func failKind(err error) string {
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
+	case errors.Is(err, ErrRateLimited):
+		return "rate"
+	case errors.Is(err, errOverloaded):
+		return "busy"
+	}
+	return "other"
 }
 
 // nothingToJudge: the question is just singers, the member's own songs or new songs, so the AI could only throw good songs away.
@@ -194,7 +215,7 @@ var checkSchema = func() map[string]any {
 // enough songs, those it did not call wrong follow in their old order.
 func checkSongs(ctx context.Context, d Deps, text, lang, taste string, pl Plan, songs []Scored, enough int, limit time.Duration) ([]Scored, string, error) {
 	if limit < time.Second && limit < checkTimeout {
-		return nil, "", errors.New("no time left to check")
+		return nil, "", fmt.Errorf("no time left to check: %w", context.DeadlineExceeded)
 	}
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
