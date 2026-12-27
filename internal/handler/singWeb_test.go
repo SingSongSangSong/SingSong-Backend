@@ -2,6 +2,7 @@ package handler
 
 import (
 	"SingSong-Server/internal/pkg"
+	"encoding/xml"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -97,6 +98,7 @@ func TestSingPages(t *testing.T) {
 	for _, want := range []string{"Very Nice", "아주 NICE (aju NICE)", "1000", "ulgo sipji ana", "울고 싶지 않아", "SEVENTEEN"} {
 		assert.Contains(t, page, want)
 	}
+	assert.Contains(t, page, `<meta name="description" content="Very Nice 1000, ulgo sipji ana 1001,`, "검색 결과에 가수마다 다른 설명이 나온다")
 	assert.NotContains(t, page, "Spring Day")
 	assert.NotContains(t, page, "<b>x")
 	assert.NotContains(t, page, "</script><b>")
@@ -153,6 +155,47 @@ func TestSingFindAndCount(t *testing.T) {
 		codes[e.call("POST", "/api/sing/count", `{"event":"home","lang":"en"}`, "").Code]++
 	}
 	assert.Positive(t, codes[429])
+}
+
+// 구글에 알려주는 주소는 첫 화면, 이용법, 첫 화면에 단추가 있는 가수뿐이고 언어마다 하나씩 있다.
+func TestSingSitemap(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	for i := range singArtistMin {
+		addNamedSong(t, db, fmt.Sprintf("group song %d", i), "GROUP", 2000+i, 0)
+	}
+	addNamedSong(t, db, "one song", "SMALL", 3000, 100)
+	e := &singEnv{r: gin.New()}
+	SingRoutes(e.r, db, pkg.NewTestRedis(t), time.Now)
+	rec := e.call("GET", "/api/sitemap.xml", "", "")
+	assert.Equal(t, 200, rec.Code)
+	assert.Contains(t, rec.Header().Get("Content-Type"), "application/xml")
+	var got struct {
+		XMLName xml.Name `xml:"http://www.sitemaps.org/schemas/sitemap/0.9 urlset"`
+		Locs    []string `xml:"url>loc"`
+	}
+	require.NoError(t, xml.Unmarshal(rec.Body.Bytes(), &got))
+	assert.Len(t, got.Locs, 3*(1+len(singLangs)))
+	for _, want := range []string{"/api/sing", "/api/sing?lang=zh-TW", "/api/sing/guide", "/api/sing/guide?lang=ja", "/api/sing/a/group", "/api/sing/a/group?lang=en"} {
+		assert.Contains(t, got.Locs, "https://example.com"+want)
+	}
+	for _, loc := range got.Locs { // 목록에 있는 주소는 모두 열리고 자기 자신을 대표 주소로 적는다
+		page := e.call("GET", strings.TrimPrefix(loc, "https://example.com"), "", "")
+		assert.Equal(t, 200, page.Code, loc)
+		assert.Contains(t, page.Body.String(), `<link rel="canonical" href="`+loc+`">`)
+	}
+}
+
+func TestSingGuide(t *testing.T) {
+	e, count := newSingEnv(t, pkg.NewTestRedis(t))
+	page := e.call("GET", "/api/sing/guide?lang=ja", "", "").Body.String()
+	assert.Contains(t, page, "<title>"+singText["ja"]["guideTitle"]+"</title>")
+	assert.Contains(t, page, `<meta name="description" content="`+singText["ja"]["guideLead"]+`">`)
+	assert.Contains(t, page, "우선예약")
+	assert.Contains(t, page, `href="/api/sing?lang=ja"`)
+	assert.NotContains(t, page, `href="/api/sing/guide?lang=ja">`+singText["ja"]["guideLink"], "자기 자신으로 가는 단추는 없다")
+	assert.Contains(t, e.call("GET", "/api/sing", "", "").Body.String(), `href="/api/sing/guide"`)
+	assert.Equal(t, 204, e.call("POST", "/api/sing/count", `{"event":"guide","lang":"ja"}`, "Mozilla").Code)
+	assert.Equal(t, 1, count("sing_web_count where event = 'guide'"))
 }
 
 func TestSingRedisDown(t *testing.T) {

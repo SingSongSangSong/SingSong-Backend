@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	_ "embed"
 	"encoding/json"
+	"encoding/xml"
 	"html/template"
 	"log"
 	"net/http"
@@ -33,7 +34,7 @@ const (
 
 var (
 	singLangs  = []string{"en", "vi", "th", "id", "zh", "zh-TW", "ja"} // zh는 간체, zh-TW는 번체
-	singEvents = []string{"home", "artist", "list", "find", "number", "card", "share", "mine"}
+	singEvents = []string{"home", "artist", "list", "find", "number", "card", "share", "mine", "guide"}
 	singTabs   = []singTab{{"KOR", "K-pop", "kpop"}, {"ENG", "Pop", "pop"}, {"JPN", "J-pop", "jpop"}, {"CHN", "中文歌", "cpop"}}
 	singSetRe  = regexp.MustCompile(`^\d{1,9}(-\d{1,9}){0,4}$`)
 	singHantRe = regexp.MustCompile(`^zh-(hant|tw|hk|mo)`) // 번체를 쓰는 곳. zh-hans-hk는 간체다
@@ -122,8 +123,10 @@ type sing struct {
 // SingRoutes adds the pages for visitors who cannot read Hangul. The gateway only passes /api.
 func SingRoutes(r gin.IRouter, db *sql.DB, rdb *redis.Client, now func() time.Time) {
 	s := &sing{db, rdb, now, cachedSingArtists(db, now)}
+	r.GET("/api/sitemap.xml", s.sitemap) // /api에 있어야 그 아래 주소를 다 적을 수 있다
 	g := r.Group("/api/sing")
 	g.GET("", s.home)
+	g.GET("/guide", s.guide)
 	g.GET("/a/:artist", s.artist)
 	g.GET("/s/:ids", s.setlist)
 	g.GET("/card.png", func(c *gin.Context) {
@@ -165,6 +168,45 @@ func (s *sing) fail(c *gin.Context, err error) {
 	c.String(http.StatusInternalServerError, singText[singLang(c)]["error"])
 }
 
+// topArtists are the artists with a button on the first page.
+func topArtists(artists *singArtists) []singLink {
+	top := []singLink{}
+	for _, a := range artists.list {
+		if a.KPop && a.Songs >= singArtistMin && len(top) < singArtistsTop {
+			top = append(top, singLink{Name: a.Name, URL: "/api/sing/a/" + url.PathEscape(a.Slug)})
+		}
+	}
+	return top
+}
+
+// sitemap lists the pages a search engine should know, once for each language.
+func (s *sing) sitemap(c *gin.Context) {
+	artists, err := s.artists(c.Request.Context())
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	type loc struct {
+		Loc string `xml:"loc"`
+	}
+	set := struct {
+		XMLName xml.Name `xml:"http://www.sitemaps.org/schemas/sitemap/0.9 urlset"`
+		URLs    []loc    `xml:"url"`
+	}{}
+	for _, page := range append([]singLink{{URL: "/api/sing"}, {URL: "/api/sing/guide"}}, topArtists(artists)...) {
+		set.URLs = append(set.URLs, loc{"https://" + c.Request.Host + page.URL})
+		for _, lang := range singLangs {
+			set.URLs = append(set.URLs, loc{"https://" + c.Request.Host + page.URL + "?lang=" + lang})
+		}
+	}
+	c.XML(http.StatusOK, set)
+}
+
+func (s *sing) guide(c *gin.Context) {
+	text := singText[singLang(c)]
+	s.write(c, http.StatusOK, "guide", "/api/sing/guide", gin.H{"Title": text["guideTitle"], "About": text["guideLead"]})
+}
+
 func (s *sing) home(c *gin.Context) {
 	artists, err := s.artists(c.Request.Context())
 	if err != nil {
@@ -192,12 +234,6 @@ func (s *sing) home(c *gin.Context) {
 		s.fail(c, err)
 		return
 	}
-	top := []singLink{}
-	for _, a := range artists.list {
-		if a.KPop && a.Songs >= singArtistMin && len(top) < singArtistsTop {
-			top = append(top, singLink{Name: a.Name, URL: "/api/sing/a/" + url.PathEscape(a.Slug)})
-		}
-	}
 	tabs := []singLink{}
 	for i, t := range shown {
 		link := "/api/sing?c=" + strings.ToLower(t.code)
@@ -206,7 +242,7 @@ func (s *sing) home(c *gin.Context) {
 		}
 		tabs = append(tabs, singLink{Name: t.name, URL: link, On: i == at})
 	}
-	s.write(c, http.StatusOK, "home", "/api/sing", gin.H{"Title": singText[lang]["homeTitle"], "Songs": songs, "Artists": top, "ArtistsFirst": shown[at].code == "KOR", "Tabs": tabs})
+	s.write(c, http.StatusOK, "home", "/api/sing", gin.H{"Title": singText[lang]["homeTitle"], "Songs": songs, "Artists": topArtists(artists), "ArtistsFirst": shown[at].code == "KOR", "Tabs": tabs})
 }
 
 func (s *sing) artist(c *gin.Context) {
@@ -229,7 +265,11 @@ func (s *sing) artist(c *gin.Context) {
 		s.fail(c, err)
 		return
 	}
-	s.write(c, http.StatusOK, "artist", "/api/sing/a/"+url.PathEscape(a.Slug), gin.H{"Title": strings.ReplaceAll(text["artistTitle"], "{artist}", a.Name), "Artist": a.Name,
+	about := []string{}
+	for _, x := range songs[:min(5, len(songs))] {
+		about = append(about, x.Title+" "+strconv.Itoa(x.Number))
+	}
+	s.write(c, http.StatusOK, "artist", "/api/sing/a/"+url.PathEscape(a.Slug), gin.H{"Title": strings.ReplaceAll(text["artistTitle"], "{artist}", a.Name), "Artist": a.Name, "About": strings.Join(about, ", "),
 		"Count": strings.ReplaceAll(text["songCount"], "{n}", strconv.Itoa(len(songs))), "Songs": songs})
 }
 
