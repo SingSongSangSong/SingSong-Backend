@@ -57,7 +57,7 @@ func RefreshRecommendationV2(db *sql.DB, rdb *redis.Client) gin.HandlerFunc {
 			page = 1 // 최소 1페이지부터 시작
 		}
 		if page == 1 { // 목록을 연 것만 센다. 아래로 넘기는 것은 아니다
-			saveLastTag(c.Request.Context(), rdb, memberId.(int64), column)
+			go saveLastTag(rdb, memberId.(int64), column) // 목록은 Redis를 기다리지 않는다
 		}
 		offset := (page - 1) * pageSize
 

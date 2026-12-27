@@ -4,6 +4,7 @@ import (
 	"SingSong-Server/internal/pkg"
 	"context"
 	"encoding/json"
+	"net"
 	"testing"
 	"time"
 
@@ -128,13 +129,28 @@ func TestRefreshRecommendationV2RemembersTag(t *testing.T) {
 	open(dead, 1, `{"tag":"발라드송","page":1}`)
 	require.Equal(t, "", lastTag(t.Context(), dead, 1), "no Redis: the home just goes without a genre")
 
+	// Redis takes the connection and never answers: the list must not wait for it
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer l.Close()
+	start := time.Now()
+	open(redis.NewClient(&redis.Options{Addr: l.Addr().String()}), 1, `{"tag":"발라드송","page":1}`)
+	require.Less(t, time.Since(start), 2*time.Second)
+
 	rdb := pkg.NewTestRedis(t)
+	remembers := func(want, msg string) {
+		t.Helper()
+		require.Eventually(t, func() bool { return lastTag(t.Context(), rdb, 1) == want }, 2*time.Second, 5*time.Millisecond, msg)
+	}
 	open(rdb, 1, `{"tag":"발라드송","page":1}`)
+	remembers("ballads", "opening the list counts")
 	open(rdb, 1, `{"tag":"밴드송","page":2}`)
-	require.Equal(t, "ballads", lastTag(t.Context(), rdb, 1), "only opening the list counts, not scrolling")
+	time.Sleep(50 * time.Millisecond) // the save runs beside the request
+	remembers("ballads", "scrolling does not count")
 	open(rdb, 1, `{"tag":"밴드송"}`)
-	require.Equal(t, "band", lastTag(t.Context(), rdb, 1), "no page means page 1")
+	remembers("band", "no page means page 1")
 	require.InDelta(t, 30*24*time.Hour, rdb.TTL(t.Context(), "last_tag:1").Val(), float64(time.Minute))
 	open(rdb, 0, `{"tag":"밴드송","page":1}`)
+	time.Sleep(50 * time.Millisecond)
 	require.Equal(t, "", lastTag(t.Context(), rdb, 0), "no member: visitors must not share a genre")
 }
