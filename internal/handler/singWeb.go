@@ -269,7 +269,7 @@ func (s *sing) artist(c *gin.Context) {
 	for _, x := range songs[:min(5, len(songs))] {
 		about = append(about, x.Title+" "+strconv.Itoa(x.Number))
 	}
-	s.write(c, http.StatusOK, "artist", "/api/sing/a/"+url.PathEscape(a.Slug), gin.H{"Title": strings.ReplaceAll(text["artistTitle"], "{artist}", a.Name), "Artist": a.Name, "About": strings.Join(about, ", "),
+	s.write(c, http.StatusOK, "artist", "/api/sing/a/"+url.PathEscape(a.Slug), gin.H{"Title": strings.ReplaceAll(text["artistTitle"], "{artist}", a.Name), "Artist": a.Name, "About": strings.Join(about, ", "), "Search": strings.ReplaceAll(text["artistSearch"], "{artist}", a.Name),
 		"Count": strings.ReplaceAll(text["songCount"], "{n}", strconv.Itoa(len(songs))), "Songs": songs})
 }
 

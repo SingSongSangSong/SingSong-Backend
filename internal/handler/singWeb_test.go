@@ -185,6 +185,25 @@ func TestSingSitemap(t *testing.T) {
 	}
 }
 
+// 줄 전체가 번호를 여는 단추이고 카드에 담는 단추는 따로 있다. 첫 화면은 찾기 칸 바로 아래에 이용법이 온다.
+func TestSingFindFirst(t *testing.T) {
+	e, _ := newSingEnv(t, pkg.NewTestRedis(t))
+	home := e.call("GET", "/api/sing?lang=en", "", "").Body.String()
+	artist := e.call("GET", "/api/sing/a/seventeen?lang=en", "", "").Body.String()
+	at := func(want string) int {
+		t.Helper()
+		require.Contains(t, home, want)
+		return strings.Index(home, want)
+	}
+	assert.Less(t, at(`id="q"`), at(singText["en"]["howLine"]))
+	assert.Less(t, at(singText["en"]["howLine"]), at(`id="songs"`))
+	assert.Contains(t, home, `<span class="no">1000</span></button><button class="add"`)
+	assert.Contains(t, artist, `placeholder="Search SEVENTEEN songs"`)
+	assert.Contains(t, artist, `<span class="no">1000</span></button><button class="add"`)
+	list := e.call("GET", fmt.Sprintf("/api/sing/s/%d", e.ids[0]), "", "").Body.String()
+	assert.Contains(t, list, `<span class="no">1000</span></button></li>`, "세트리스트에는 담는 단추가 없다")
+}
+
 func TestSingGuide(t *testing.T) {
 	e, count := newSingEnv(t, pkg.NewTestRedis(t))
 	page := e.call("GET", "/api/sing/guide?lang=ja", "", "").Body.String()

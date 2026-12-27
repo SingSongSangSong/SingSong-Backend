@@ -37,16 +37,20 @@ button, .btn { display: inline-flex; align-items: center; justify-content: cente
 :focus-visible { outline: 2px solid #2BB3E0; outline-offset: 2px; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chips a { display: flex; align-items: center; min-height: 44px; padding: 6px 14px; border-radius: 22px; background: #22252C; color: #F2F4F7; font-size: 15px; text-decoration: none; }
+.row { flex-wrap: nowrap; overflow-x: auto; margin: 0 -16px; padding: 4px 16px 8px; }
+.row a { flex: none; }
 .chips a[aria-current] { background: #12506A; }
 ul, ol { padding: 0; list-style: none; }
 .songs li { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid #22252C; }
-.songs label { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 10px 0; }
-.songs input { flex: none; width: 22px; height: 22px; accent-color: #2BB3E0; }
-.songs label > span { min-width: 0; }
+.open { flex: 1; min-width: 0; justify-content: space-between; gap: 12px; padding: 10px 0; background: none; font-weight: 400; text-align: left; }
+.open > span { min-width: 0; }
 .songs b, .songs small { display: block; }
 .songs small { color: #9BA3B0; font-size: 14px; }
-.no { flex: none; min-width: 76px; padding: 8px; background: none; color: #5CC8EC; font-size: 18px; font-variant-numeric: tabular-nums; }
-body:not(.js) .songs input { display: none; }
+.open > .no { flex: none; padding: 0 8px; color: #5CC8EC; font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.add { flex: none; width: 44px; min-height: 44px; padding: 0; font-size: 20px; }
+.add[aria-pressed=true] { background: #12506A; }
+body:not(.js) .add, body:not(.js) #q { display: none; }
+.how { display: inline-flex; align-items: center; min-height: 44px; font-size: 14px; text-decoration: none; }
 .stack { display: grid; gap: 12px; }
 .bar { position: fixed; left: 0; right: 0; bottom: 0; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: #0E0F12; border-top: 1px solid #22252C; }
 .bar > div { display: flex; gap: 10px; max-width: 488px; margin: 0 auto; }
@@ -86,6 +90,7 @@ dialog::backdrop { background: rgba(0, 0, 0, .7); }
     <ul id="foundSongs" class="songs"></ul>
   </section>
   <div id="browse">
+    <p><a class="how" href="/api/sing/guide{{.Q}}">{{.T.howLine}} ›</a></p>
     {{if .ArtistsFirst}}{{template "artists" .}}{{end}}
     <h2>{{.T.popular}}</h2>
     <div class="chips">{{range .Tabs}}<a href="{{.URL}}"{{if .On}} aria-current="true"{{end}}>{{.Name}}</a>{{end}}</div>
@@ -95,6 +100,8 @@ dialog::backdrop { background: rgba(0, 0, 0, .7); }
   {{else if eq .Page "artist"}}
   <h1>{{.Title}}</h1>
   <p class="muted">{{.Count}} · {{.T.pickLead}}</p>
+  <input id="q" type="search" enterkeyhint="search" autocomplete="off" maxlength="50" placeholder="{{.Search}}" aria-label="{{.Search}}">
+  <p id="status" class="muted" role="status"></p>
   {{template "songs" .}}
   <p style="margin-top:20px"><a href="/api/sing{{.Q}}">{{.T.all}}</a></p>
   {{else if eq .Page "list"}}
@@ -196,17 +203,22 @@ dialog::backdrop { background: rgba(0, 0, 0, .7); }
     count('number');
   }
   function drawPicked() {
-    document.querySelectorAll('.songs input').forEach(function (box) { box.checked = picked.indexOf(Number(box.value)) >= 0; });
+    document.querySelectorAll('.add').forEach(function (add) {
+      var on = picked.indexOf(Number(add.value)) >= 0;
+      add.textContent = on ? '✓' : '+';
+      add.setAttribute('aria-pressed', String(on));
+    });
     if ($('bar')) {
       $('bar').hidden = !picked.length;
       $('make').textContent = say('make', picked.length);
     }
   }
   function wire(li, song) {
-    li.querySelector('.no').onclick = function () { openNumber(song); };
-    var box = li.querySelector('input');
-    if (!box) { return; }
-    box.onchange = function () {
+    li.querySelector('.open').onclick = function () { openNumber(song); };
+    var add = li.querySelector('.add');
+    if (!add) { return; }
+    add.setAttribute('aria-label', say('pick', song.title));
+    add.onclick = function () {
       var at = picked.indexOf(song.id);
       if (at >= 0) { picked.splice(at, 1); }
       else if (picked.length < max) { picked.push(song.id); }
@@ -236,13 +248,11 @@ dialog::backdrop { background: rgba(0, 0, 0, .7); }
         if (mine !== asked) { return; }
         $('status').textContent = j.data.songs.length ? '' : T.none;
         $('foundSongs').replaceChildren.apply($('foundSongs'), j.data.songs.map(function (s) {
-          var li = el('li'), label = el('label'), box = el('input'), words = el('span');
-          box.type = 'checkbox';
-          box.value = s.id;
-          box.setAttribute('aria-label', say('pick', s.title));
+          var li = el('li'), open = el('button', '', 'open'), add = el('button', '', 'add'), words = el('span');
+          add.value = s.id;
           words.append(el('b', s.title), el('small', (s.sub ? s.sub + ' · ' : '') + s.artist));
-          label.append(box, words);
-          li.append(label, el('button', String(s.number), 'no'));
+          open.append(words, el('span', String(s.number), 'no'));
+          li.append(open, add);
           wire(li, s);
           return li;
         }));
@@ -256,6 +266,22 @@ dialog::backdrop { background: rgba(0, 0, 0, .7); }
     };
     $('q').oninput = function () { clearTimeout(timer); timer = setTimeout(find, 350); };
     if ($('q').value) { find(); } // 뒤로 와서 검색어가 남아 있을 때
+  }
+
+  // ---- 가수 화면에 있는 곡 거르기
+  if (page === 'artist') {
+    var plain = function (s) { return s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').normalize('NFC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, ''); };
+    var names = songs.map(function (s) { return plain(s.title) + '\n' + plain(s.sub); });
+    var filter = function () {
+      var text = plain($('q').value), left = 0;
+      document.querySelectorAll('#songs li').forEach(function (li, i) {
+        li.hidden = names[i].indexOf(text) < 0;
+        if (!li.hidden) { left++; }
+      });
+      $('status').textContent = left ? '' : T.noneHere;
+    };
+    $('q').oninput = filter;
+    filter(); // 뒤로 와서 검색어가 남아 있을 때
   }
 
   // ---- 세트리스트와 카드
@@ -360,7 +386,7 @@ dialog::backdrop { background: rgba(0, 0, 0, .7); }
 </body>
 </html>
 {{define "artists"}}{{if .Artists}}<h2>{{.T.artists}}</h2>
-    <div class="chips">{{range .Artists}}<a href="{{.URL}}{{$.Q}}">{{.Name}}</a>{{end}}</div>{{end}}{{end}}
+    <div class="chips row">{{range .Artists}}<a href="{{.URL}}{{$.Q}}">{{.Name}}</a>{{end}}</div>{{end}}{{end}}
 {{define "songs"}}<ul id="songs" class="songs">{{range .Songs}}
-<li><label>{{if ne $.Page "list"}}<input type="checkbox" value="{{.ID}}" aria-label="{{.Title}}">{{end}}<span><b>{{.Title}}</b><small>{{.Sub}}{{if and .Sub (ne .Artist $.Artist)}} · {{end}}{{if ne .Artist $.Artist}}{{.Artist}}{{end}}</small></span></label><button class="no">{{.Number}}</button></li>{{end}}
+<li><button class="open"><span><b>{{.Title}}</b><small>{{.Sub}}{{if and .Sub (ne .Artist $.Artist)}} · {{end}}{{if ne .Artist $.Artist}}{{.Artist}}{{end}}</small></span><span class="no">{{.Number}}</span></button>{{if ne $.Page "list"}}<button class="add" value="{{.ID}}">+</button>{{end}}</li>{{end}}
 </ul>{{end}}
