@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -296,5 +297,53 @@ func TestResolveArtistsPicksTheMainEntry(t *testing.T) {
 		if got := resolveArtists(context.Background(), db, []string{in}); !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: got %v, want %v", in, got, want)
 		}
+	}
+}
+
+// Foreign members ask "K-pop girl group songs"; K-POP is also an obscure singer in song_info.
+func TestFallbackKpopIsNotASinger(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	addSong(t, db, tsong{name: "젊음", artist: "K-POP", likes: 2000})
+	addSong(t, db, tsong{name: "빨간 맛", artist: "레드벨벳", likes: 200000})
+	v := Vocab{Countries: []string{"ENG", "JPN", "KOR"}}
+	for _, text := range []string{"Upbeat K-pop girl group songs", "Bài K-pop sôi động của nhóm nữ", "เพลง K-pop สนุกๆ ของเกิร์ลกรุ๊ป", "欢快的K-pop女团歌曲", "輕快的K-pop女團歌曲", "Lagu K-pop girl group yang seru", "ノリのいいK-POPガールズグループの曲"} {
+		q := ParseFallback(context.Background(), db, v, text)
+		if len(q.Artists)+len(q.LikeArtists) > 0 || q.Gender != "female" || q.Country != "KOR" || !slices.Contains(q.Tags, "dance") {
+			t.Errorf("%s: %+v", text, q)
+		}
+	}
+	if q := ParseFallback(context.Background(), db, v, "kpop boy group"); q.Gender != "male" || len(q.Artists) > 0 {
+		t.Errorf("boy group: %+v", q)
+	}
+	if q := ParseFallback(context.Background(), db, v, "레드벨벳 케이팝"); !slices.Equal(q.Artists, []string{"레드벨벳"}) {
+		t.Errorf("a named singer stays: %+v", q)
+	}
+	if got := resolveArtists(context.Background(), db, []string{"K-pop", "레드벨벳"}); !slices.Equal(got, []string{"레드벨벳"}) {
+		t.Errorf("gemini names: %v", got)
+	}
+}
+
+func TestFallbackIdolGroups(t *testing.T) {
+	for text, want := range map[string]string{"남자아이돌 타이틀곡": "male", "신나는 걸그룹 노래": "female", "여자 아이돌": "female", "보이그룹": "male",
+		"걸그룹 말고 신나는 노래": "", "걸그룹 말고 보이그룹": "male"} {
+		if q := ParseFallback(context.Background(), nil, Vocab{}, text); q.Gender != want {
+			t.Errorf("%s: gender %q, want %q", text, q.Gender, want)
+		}
+	}
+}
+
+// The plain search drew "TOMBOY(R3HAB Remix)" for "K-pop girl group songs".
+func TestRecommendLeavesOutRemixes(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	addSong(t, db, tsong{name: "TOMBOY", artist: "아이들", genre: "댄스", likes: 20000})
+	addSong(t, db, tsong{name: "TOMBOY(R3HAB Remix)", artist: "아이들", genre: "댄스", likes: 300000})
+	addSong(t, db, tsong{name: "TT(TAK Remix)", artist: "트와이스", genre: "댄스", likes: 300000})
+	res, err := recommendQuery(context.Background(), deps(db, nil), User{}, Query{Genres: []string{"댄스"}}, "fallback", nil)
+	if err != nil || !slices.Equal(titlesOf(res), []string{"TOMBOY"}) {
+		t.Errorf("got %v, %v", titlesOf(res), err)
+	}
+	res, err = recommendQuery(context.Background(), deps(db, nil), User{}, Query{Artists: []string{"트와이스"}}, "fallback", nil)
+	if err != nil || len(res.Songs) != 1 { // all we have of a named singer
+		t.Errorf("named singer: %v, %v", titlesOf(res), err)
 	}
 }

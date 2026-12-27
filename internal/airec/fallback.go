@@ -20,6 +20,20 @@ var (
 	likeness = regexp.MustCompile(`비슷|같은|스타일|느낌|분위기|처럼`)
 )
 
+// kpop is a kind of music, though song_info also has a singer filed as K-POP.
+var kpop = regexp.MustCompile(`(?i)k[- ]?pop|케이팝`)
+
+// groupWords: girl or boy groups in Korean and the app's other languages, and "upbeat" in the latter.
+// shortcut: only what foreign members ask for most; add a word when the plain search misreads one.
+var groupWords = []struct {
+	re  *regexp.Regexp
+	set func(q *Query)
+}{
+	{regexp.MustCompile(`(?i)걸그룹|여돌|여자 ?아이돌|girl ?group|nhóm nữ|เกิร์ลกรุ๊ป|女[团團]|ガールズグループ`), func(q *Query) { q.Gender = "female" }},
+	{regexp.MustCompile(`(?i)보이그룹|남돌|남자 ?아이돌|boy ?(group|band)|nhóm nam|บอยกรุ๊ป|บอยแบนด์|男[团團]|ボーイズグループ`), func(q *Query) { q.Gender = "male" }},
+	{regexp.MustCompile(`(?i)\b(upbeat|seru)\b|sôi động|สนุก|[欢歡輕轻]快|ノリ`), func(q *Query) { q.Tags = append(q.Tags, "dance") }},
+}
+
 type kw struct {
 	words []string
 	set   func(q *Query, v Vocab)
@@ -168,6 +182,18 @@ func ParseFallback(ctx context.Context, db *sql.DB, v Vocab, text string) Query 
 			q.YearFrom, q.YearTo = n, n+9
 			rest = strings.Replace(rest, m[0], " ", 1)
 			break
+		}
+	}
+	if kpop.MatchString(rest) {
+		country("KOR")(&q, v)
+		rest = kpop.ReplaceAllString(rest, " ")
+	}
+	for _, w := range groupWords {
+		if at := w.re.FindStringIndex(rest); at != nil {
+			if not := negation.FindStringIndex(strings.TrimSpace(rest[at[1]:])); not == nil || not[0] > 0 { // "걸그룹 말고"
+				w.set(&q)
+			}
+			rest = w.re.ReplaceAllString(rest, " ")
 		}
 	}
 	var plain, bare []string // plain: fillers removed; bare: keywords removed too
@@ -327,7 +353,7 @@ func resolveArtists(ctx context.Context, db *sql.DB, names []string) []string {
 			out = append(out, name)
 		}
 	}
-	names = withUnits(names)
+	names = slices.DeleteFunc(withUnits(names), func(n string) bool { return kpop.FindString(n) == n }) // also drops ""
 	main := mainArtists(ctx, db, names)
 	for _, n := range names {
 		if len(main[artistKey(n)]) > 0 {

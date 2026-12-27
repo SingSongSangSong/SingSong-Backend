@@ -148,7 +148,9 @@ func recommendQuery(ctx context.Context, d Deps, u User, q Query, path string, v
 	if err != nil {
 		return Result{}, err
 	}
-	scored = slices.DeleteFunc(scored, func(s Scored) bool { return excluded(q, s.Artist) || isSeed(s) })
+	scored = slices.DeleteFunc(scored, func(s Scored) bool {
+		return excluded(q, s.Artist) || isSeed(s) || remixTitle.MatchString(s.Title) && !slices.Contains(q.Artists, s.Artist)
+	})
 	var uncapped []string // "similar to <song>" queries keep the cap even when an artist is named
 	if len(q.Songs) == 0 {
 		uncapped = q.Artists

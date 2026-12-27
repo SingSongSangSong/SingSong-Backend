@@ -156,22 +156,28 @@ func titleSongs(ctx context.Context, db *sql.DB, q Query, refs []SongRef) ([]int
 		keys[i] = squash(r.Title)
 	}
 	type row struct {
-		id                     int64
-		key, en, artist, artEn string
+		id                            int64
+		title, key, en, artist, artEn string
 	}
 	var r row
 	var rows []row
-	if err := scan(ctx, db, `select * from (select s.song_info_id, `+sqlKey("s.song_name")+` k, `+sqlKey(`coalesce(nullif(f.name_en,''), substring(s.song_name from '\(([^)]*)\)'), '')`)+` en, s.artist_name, coalesce(f.artist_en,'')
+	if err := scan(ctx, db, `select * from (select s.song_info_id, s.song_name, `+sqlKey("s.song_name")+` k, `+sqlKey(`coalesce(nullif(f.name_en,''), substring(s.song_name from '\(([^)]*)\)'), '')`)+` en, s.artist_name, coalesce(f.artist_en,'')
 			from song_info s left join song_foreign_name f using (song_info_id) where s.deleted_at is null`+mrLive+`
 			order by coalesce(s.melon_likes,0) desc, length(s.song_name), s.song_info_id) a where k = any($3) or en = any($3)`,
-		[]any{q.WantMR, q.WantLive, keys}, func() []any { return []any{&r.id, &r.key, &r.en, &r.artist, &r.artEn} }, func() { rows = append(rows, r) }); err != nil {
+		[]any{q.WantMR, q.WantLive, keys}, func() []any { return []any{&r.id, &r.title, &r.key, &r.en, &r.artist, &r.artEn} }, func() { rows = append(rows, r) }); err != nil {
 		return nil, err
 	}
 	out := make([]int64, len(refs))
 	for i, ref := range refs {
-		k := slices.IndexFunc(rows, func(r row) bool {
+		match := func(r row) bool {
 			return keys[i] != "" && (r.key == keys[i] || r.en == keys[i]) && (ref.Artist == "" || sameArtist(r.artist, ref.Artist) || squash(ref.Artist) != "" && squash(r.artEn) == squash(ref.Artist))
+		}
+		k := slices.IndexFunc(rows, func(r row) bool {
+			return match(r) && remixTitle.MatchString(r.title) == remixTitle.MatchString(ref.Title)
 		})
+		if k < 0 {
+			k = slices.IndexFunc(rows, match)
+		}
 		if k >= 0 {
 			out[i] = rows[k].id
 		}
