@@ -107,15 +107,28 @@ dialog::backdrop { background: rgba(0, 0, 0, .7); }
     <button id="shareLink" hidden>{{.T.shareLink}}</button>
     <p id="link" class="muted center" style="-webkit-user-select:all;user-select:all" hidden></p>
   </div>
+  {{else if eq .Page "guide"}}
+  <h1>{{.Title}}</h1>
+  <p class="muted">{{.About}}</p>
+  <p style="margin-top:20px"><a class="btn primary" href="/api/sing{{.Q}}">{{.T.guideFind}}</a></p>
   {{else}}
   <h1>{{.T.noArtist}}</h1>
   <p style="margin-top:20px"><a class="btn primary" href="/api/sing{{.Q}}">{{.T.all}}</a></p>
   {{end}}
 
-  <details{{if eq .Page "home"}} open{{end}}>
+  <details{{if or (eq .Page "home") (eq .Page "guide")}} open{{end}}>
     <summary>{{.T.how}}</summary>
     <ol class="muted"><li><b>1</b>{{.T.how1}}</li><li><b>2</b>{{.T.how2}}</li><li><b>3</b>{{.T.how3}}</li><li><b>4</b>{{.T.how4}}</li><li><b>5</b>{{.T.how5}}</li></ol>
+    {{if ne .Page "guide"}}<p><a href="/api/sing/guide{{.Q}}">{{.T.guideLink}}</a></p>{{end}}
   </details>
+  {{if eq .Page "guide"}}
+  <h2>{{.T.askPrice}}</h2><p>{{.T.price}}</p>
+  <h2>{{.T.askCard}}</h2><p>{{.T.payCard}}</p>
+  <h2>{{.T.askButtons}}</h2>
+  <ul><li><b lang="ko">우선예약</b> · {{.T.keyFirst}}</li><li><b lang="ko">음정</b> · {{.T.keyPitch}}</li><li><b lang="ko">템포</b> · {{.T.keyTempo}}</li><li><b lang="ko">간주점프</b> · {{.T.keySkip}}</li></ul>
+  <h2>{{.T.askMachine}}</h2><p>{{.T.machine}}</p>
+  <h2>{{.T.askNone}}</h2><p>{{.T.noNumber}}</p>
+  {{end}}
   <footer class="muted">{{.T.footer}}</footer>
 </main>
 
@@ -152,7 +165,10 @@ dialog::backdrop { background: rgba(0, 0, 0, .7); }
   function post(path, body) {
     return fetch(base + path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body), keepalive: true});
   }
-  function count(event) { post('/count', {event: event, lang: lang}).catch(function () {}); }
+  // 우리가 확인하는 폰은 #nocount로 한 번 열면 그 뒤로 세지 않는다
+  if (location.hash === '#nocount') { try { localStorage.setItem('singNoCount', '1'); } catch (e) {} }
+  function counted() { try { return !localStorage.getItem('singNoCount'); } catch (e) { return true; } }
+  function count(event) { if (counted()) { post('/count', {event: event, lang: lang}).catch(function () {}); } }
   var toastTimer = 0;
   function toast(text) {
     clearTimeout(toastTimer);
