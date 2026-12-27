@@ -134,10 +134,12 @@ func TestSingSetlist(t *testing.T) {
 func TestSingFindAndCount(t *testing.T) {
 	e, count := newSingEnv(t, pkg.NewTestRedis(t))
 	body := e.call("POST", "/api/sing/songs", `{"q":"very nice"}`, "").Body.String()
+	assert.Contains(t, body, `"titles":[{`)
+	assert.Contains(t, body, `"artists":[]`)
 	assert.Contains(t, body, `"title":"Very Nice"`)
 	assert.Contains(t, body, `"slug":"seventeen"`)
 	assert.Equal(t, 400, e.call("POST", "/api/sing/songs", `{"q":"`+strings.Repeat("a", 51)+`"}`, "").Code)
-	assert.Contains(t, e.call("POST", "/api/sing/songs", `{"q":" \u0000 "}`, "").Body.String(), `"songs":[]`)
+	assert.Contains(t, e.call("POST", "/api/sing/songs", `{"q":" \u0000 "}`, "").Body.String(), `"titles":[],"artists":[]`)
 
 	for range 2 {
 		assert.Equal(t, 204, e.call("POST", "/api/sing/count", `{"event":"card","lang":"th"}`, "Mozilla").Code)

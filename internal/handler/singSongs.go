@@ -13,6 +13,7 @@ import (
 	"unicode"
 
 	"SingSong-Server/internal/airec"
+	"SingSong-Server/internal/db/models"
 )
 
 // 외국인용 웹 화면(/api/sing)이 보이는 곡과 가수. 화면과 주소는 singWeb.go.
@@ -20,6 +21,7 @@ import (
 const (
 	singPopularMax = 20
 	singArtistMax  = 300
+	singFindMax    = 50
 	singArtistsTTL = time.Hour
 )
 
@@ -155,6 +157,16 @@ func cachedSingArtists(db *sql.DB, now func() time.Time) func(context.Context) (
 	}
 }
 
+// named returns the artist whose name is q, or nil.
+func (a *singArtists) named(q string) *singArtist {
+	for _, name := range []string{q, airec.ArtistAlias(q)} {
+		if found := cmp.Or(a.bySlug[singSlug(name)], a.byKey[strings.ToLower(noSpaces(name))]); found != nil {
+			return found
+		}
+	}
+	return nil
+}
+
 var artistNote = regexp.MustCompile(`(.)\(.*$`) // singArtistSQL과 같게
 
 // find returns the artist of a song, or nil. For a song by several it is the first one who has a page, and alone is false.
@@ -231,14 +243,52 @@ func pickSing(ctx context.Context, db *sql.DB, artists *singArtists, ids []int64
 	return singQuery(ctx, db, artists, 0, singInOrder, ids)
 }
 
-func findSing(ctx context.Context, db *sql.DB, artists *singArtists, q string) ([]singSong, error) {
-	found, err := webSongRows(ctx, db, q, webSongsMax*5) // 리믹스 뒤에 있는 원곡까지 읽는다
+// singFound is what a search shows: the songs by title and by artist, and the artist whose name it is.
+type singFound struct {
+	Titles      []singSong `json:"titles"`
+	Artists     []singSong `json:"artists"`
+	Artist      string     `json:"artist"`
+	Slug        string     `json:"slug"`
+	ArtistFirst bool       `json:"artistFirst"`
+}
+
+func findSing(ctx context.Context, db *sql.DB, artists *singArtists, q string) (f singFound, err error) {
+	const rows = singFindMax * 4 // 리믹스 뒤에 있는 원곡까지 읽는다
+	byName, err := searchSongsByName(ctx, db, q, rows, 0)
 	if err != nil {
-		return nil, err
+		return f, err
 	}
-	ids := []int64{}
-	for _, s := range found {
-		ids = append(ids, s.SongID)
+	byArtist, err := searchSongsByArtist(ctx, db, q, rows, 0)
+	if err != nil {
+		return f, err
 	}
-	return singQuery(ctx, db, artists, webSongsMax, singInOrder, ids)
+	songs := func(found models.SongInfoSlice) ([]singSong, error) {
+		ids := []int64{}
+		for _, s := range found {
+			ids = append(ids, s.SongInfoID)
+		}
+		return singQuery(ctx, db, artists, singFindMax, singInOrder, ids)
+	}
+	if f.Titles, err = songs(byName); err != nil {
+		return f, err
+	}
+	if f.Artists, err = songs(byArtist); err != nil {
+		return f, err
+	}
+	a := artists.named(q)
+	if a == nil {
+		return f, nil
+	}
+	// 뉴진스의 Ditto를 찾는데 Ditto라는 무명 가수가 먼저 나오지 않게, 이름이 같은 노래와 좋아요를 견준다
+	likes, titles := map[int64]int{}, map[int64]string{}
+	for _, s := range byName {
+		likes[s.SongInfoID], titles[s.SongInfoID] = s.MelonLikes.Int, s.SongName
+	}
+	f.Artist, f.Slug, f.ArtistFirst = a.Name, a.Slug, true
+	for _, s := range f.Titles {
+		if sameName(q, s.Title, titles[s.ID]) && int64(likes[s.ID]) >= a.likes {
+			f.ArtistFirst = false
+		}
+	}
+	return f, nil
 }
