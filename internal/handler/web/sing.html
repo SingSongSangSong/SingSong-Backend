@@ -244,7 +244,7 @@ dialog::backdrop { background: rgba(0, 0, 0, .7); }
     // 앱처럼 제목이 맞은 곡과 가수가 맞은 곡을 나눠 보인다. 한쪽만 맞으면 고를 것이 없어 그 칸을 다 보인다
     var show = function (r, kind) {
       var kinds = [{id: 'title', name: T.kindTitle, songs: r.titles}, {id: 'artist', name: T.kindArtist, songs: r.artists}];
-      if (r.artistFirst) { kinds.reverse(); }
+      if (r.slug) { kinds.reverse(); } // 가수 이름으로 찾았다
       kinds = kinds.filter(function (k) { return k.songs.length; });
       var button = function (id, name, cls) {
         var b = el('button', name, cls);

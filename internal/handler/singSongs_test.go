@@ -109,7 +109,7 @@ func TestSingArtistsAndSongs(t *testing.T) {
 	assert.Equal(t, "i-dle", songs[1].Artist, "영어 이름이 빈 곡도 가수의 영어 이름으로")
 }
 
-// 검색어가 가수 이름이면 가수 칸이 위로 온다. 이름이 같은 더 유명한 노래가 있으면 노래가 먼저다.
+// 검색어가 가수 이름이면 그 가수를 알려 준다(가수 칸이 위로 오고 링크가 붙는다). 이름이 같은 더 유명한 노래가 있으면 노래를 찾는 것으로 본다.
 func TestFindSingArtistFirst(t *testing.T) {
 	db, ctx := pkg.NewTestPG(t), t.Context()
 	addNamedSong(t, db, "Ditto", "NewJeans", 1, 1000)
@@ -122,16 +122,10 @@ func TestFindSingArtistFirst(t *testing.T) {
 	require.NoError(t, err)
 	artists, err := loadSingArtists(ctx, db)
 	require.NoError(t, err)
-	for q, want := range map[string]struct {
-		slug  string
-		first bool
-	}{
-		"ditto": {"ditto", false}, "Oasis": {"oasis", true}, "new jeans": {"newjeans", true}, "bts": {"bts", true}, "방탄 소년단": {"bts", true}, "spring": {"", false},
-	} {
+	for q, slug := range map[string]string{"ditto": "", "Oasis": "oasis", "new jeans": "newjeans", "bts": "bts", "방탄 소년단": "bts", "spring": ""} {
 		f, err := findSing(ctx, db, artists, q)
 		require.NoError(t, err)
-		assert.Equal(t, want.slug, f.Slug, q)
-		assert.Equal(t, want.first, f.ArtistFirst, q)
+		assert.Equal(t, slug, f.Slug, q)
 	}
 }
 
