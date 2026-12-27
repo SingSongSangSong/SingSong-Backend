@@ -208,6 +208,8 @@ func TestAskPlanFailureFallsBack(t *testing.T) {
 	assert.Len(t, res.Songs, 20)
 	assert.Equal(t, "fallback", logOf(t, res).Source)
 	assert.Equal(t, "other", logOf(t, res).Failed) // no Gemini key
+	assert.Positive(t, res.Candidates)
+	assert.Equal(t, res.Candidates, logOf(t, res).Candidates) // not 0: songs were found
 
 	// the free tier's per-minute limit: the answer still comes, and the log says why it is a plain search
 	g, srv := newTestGemini(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusTooManyRequests) })

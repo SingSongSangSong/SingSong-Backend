@@ -27,7 +27,7 @@ const checkMark = "You check the songs picked for someone at a Korean coin karao
 // planLog is what llm_search_log.plan keeps: how the question was read and what the check did, never the member's data.
 type planLog struct {
 	Plan
-	Source     string `json:"source"` // plan|cache
+	Source     string `json:"source"` // plan|cache|fallback
 	Own        string `json:"own,omitempty"`
 	Candidates int    `json:"candidates"`
 	Rejected   int    `json:"rejected"`
@@ -73,6 +73,7 @@ func Ask(ctx context.Context, d Deps, u User, text, lang string, share bool) (Re
 		if err != nil {
 			return Result{}, err
 		}
+		rec.Candidates = res.Candidates
 		res.Plan, err = json.Marshal(rec)
 		return res, err
 	}
