@@ -185,7 +185,7 @@ func Withdraw(db *sql.DB, redis *redis.Client) gin.HandlerFunc {
 		}
 
 		// Delete redis
-		_, err = redis.Del(c, withdrawRequest.RefreshToken).Result()
+		_, err = redis.Del(c, withdrawRequest.RefreshToken, lastTagKey(memberId.(int64))).Result()
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)

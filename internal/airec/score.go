@@ -149,8 +149,8 @@ func b2f(b bool) float64 {
 	return 0
 }
 
-// seedReason picks 과/와 by whether the title's last syllable has a final consonant.
-func seedReason(title string) string {
+// SeedReason picks 과/와 by whether the title's last syllable has a final consonant.
+func SeedReason(title string) string {
 	r := []rune(title)
 	p := "와"
 	if n := len(r); n > 0 && r[n-1] >= 0xAC00 && r[n-1] <= 0xD7A3 && (r[n-1]-0xAC00)%28 != 0 {
@@ -165,7 +165,7 @@ var genderWord = map[string]string{"male": "남자", "female": "여자", "mixed"
 func reasons(q Query, c Candidate, pop, nTJ float64) []string {
 	var r []string
 	if c.SeedSim >= 0.75 && c.SeedTitle != "" {
-		r = append(r, seedReason(c.SeedTitle))
+		r = append(r, SeedReason(c.SeedTitle))
 	}
 	if pop >= 0.6 {
 		r = append(r, "인기")
