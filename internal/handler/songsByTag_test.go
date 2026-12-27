@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+	"time"
 
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 )
 
@@ -64,7 +66,7 @@ func TestRefreshRecommendationV2Sort(t *testing.T) {
 	first := func(body string) string {
 		c, rec := pkg.NewTestGinContext("POST", "/recommend/refresh", body)
 		memberCtx(1)(c)
-		RefreshRecommendationV2(db)(c)
+		RefreshRecommendationV2(db, nil)(c)
 		require.Equal(t, 200, rec.Code, rec.Body.String())
 		var out struct {
 			Data struct{ Songs []struct{ SongName string } }
@@ -92,7 +94,7 @@ func TestRefreshRecommendationV2Filters(t *testing.T) {
 	names := func(body string) []string {
 		c, rec := pkg.NewTestGinContext("POST", "/recommend/refresh", body)
 		memberCtx(1)(c)
-		RefreshRecommendationV2(db)(c)
+		RefreshRecommendationV2(db, nil)(c)
 		require.Equal(t, 200, rec.Code, rec.Body.String())
 		var out struct {
 			Data struct{ Songs []struct{ SongName string } }
@@ -112,4 +114,27 @@ func TestRefreshRecommendationV2Filters(t *testing.T) {
 	require.Equal(t, []string{"D"}, names(base+`,"gender":"mixed"}`))
 	require.Equal(t, []string{"D"}, names(base+`,"decade":2000}`))
 	require.Equal(t, []string{"C"}, names(base+`,"decade":1990,"gender":"female","noMr":true}`))
+}
+
+func TestRefreshRecommendationV2RemembersTag(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	open := func(rdb *redis.Client, member int64, body string) {
+		c, rec := pkg.NewTestGinContext("POST", "/recommend/refresh", body)
+		memberCtx(member)(c)
+		RefreshRecommendationV2(db, rdb)(c)
+		require.Equal(t, 200, rec.Code, rec.Body.String())
+	}
+	dead := redis.NewClient(&redis.Options{Addr: "localhost:1", MaxRetries: -1})
+	open(dead, 1, `{"tag":"발라드송","page":1}`)
+	require.Equal(t, "", lastTag(t.Context(), dead, 1), "no Redis: the home just goes without a genre")
+
+	rdb := pkg.NewTestRedis(t)
+	open(rdb, 1, `{"tag":"발라드송","page":1}`)
+	open(rdb, 1, `{"tag":"밴드송","page":2}`)
+	require.Equal(t, "ballads", lastTag(t.Context(), rdb, 1), "only opening the list counts, not scrolling")
+	open(rdb, 1, `{"tag":"밴드송"}`)
+	require.Equal(t, "band", lastTag(t.Context(), rdb, 1), "no page means page 1")
+	require.InDelta(t, 30*24*time.Hour, rdb.TTL(t.Context(), "last_tag:1").Val(), float64(time.Minute))
+	open(rdb, 0, `{"tag":"밴드송","page":1}`)
+	require.Equal(t, "", lastTag(t.Context(), rdb, 0), "no member: visitors must not share a genre")
 }

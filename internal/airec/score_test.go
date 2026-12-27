@@ -128,8 +128,8 @@ func TestReasonsLabels(t *testing.T) {
 }
 
 func TestSeedParticle(t *testing.T) {
-	if seedReason("동경") != "동경과 비슷" || seedReason("가시") != "가시와 비슷" || seedReason("Hello") != "Hello와 비슷" {
-		t.Fatal(seedReason("동경"), seedReason("가시"), seedReason("Hello"))
+	if SeedReason("동경") != "동경과 비슷" || SeedReason("가시") != "가시와 비슷" || SeedReason("Hello") != "Hello와 비슷" {
+		t.Fatal(SeedReason("동경"), SeedReason("가시"), SeedReason("Hello"))
 	}
 }
 
