@@ -431,10 +431,17 @@ func bareTitle(col string) string {
 
 // searchSongsLatin은 한글이 없는 검색어를 song_info의 col과 song_foreign_name의 names 칸에서 찾는다.
 // 앞부분이 같은 곡, 그중에서도 완전히 같은 곡이 먼저다. 다음은 발음만 맞은 곡보다 적힌 이름이 맞은 곡, 원곡, 인기곡이다. 이름 행이 없는 곡의 null은 false로 센다.
+// 번체나 악센트가 든 검색어는 searchFold한 글자로도 찾되 적은 그대로 맞은 곡을 맨 앞에 둔다.
 // col, names, same은 코드 상수만 넘긴다(SQL에 직접 들어간다). same은 col이 kws(?) 중 하나와 같은지다(부호를 뺀 kws도 함께 들어간다).
 func searchSongsLatin(ctx context.Context, db *sql.DB, col string, names []string, same string, kws []string, limit, offset int) (models.SongInfoSlice, error) {
 	if kws[0] == "" {
 		return models.SongInfoSlice{}, nil
+	}
+	asTyped := len(kws)
+	for _, kw := range kws {
+		if fold := searchFold(kw); fold != kw {
+			kws = append(kws, fold)
+		}
 	}
 	contains, prefix, exact := []string{}, []string{}, []string{}
 	for _, kw := range kws {
@@ -447,12 +454,14 @@ func searchSongsLatin(ctx context.Context, db *sql.DB, col string, names []strin
 	starts, startArgs := []string{"replace(song_info." + col + ", ' ', '') ilike any(?)"}, []any{prefix}
 	equal, equalArgs := []string{same}, []any{exact}
 	written, writtenArgs := []string{"replace(song_info." + col + ", ' ', '') ilike any(?)"}, []any{contains}
+	typed, typedArgs := []string{"replace(song_info." + col + ", ' ', '') ilike any(?)"}, []any{contains[:asTyped]}
 	found, foundArgs := []string{}, []any{contains}
 	for _, name := range names {
 		squeezed, pattern := "replace(f."+name+", ' ', '')", contains
 		if name == "name_roman" && utf8.RuneCountInString(kws[0]) < romanMiddleMin {
 			pattern = prefix
 		}
+		typed, typedArgs = append(typed, squeezed+" ilike any(?)"), append(typedArgs, pattern[:asTyped])
 		found, foundArgs = append(found, squeezed+" ilike any(?)"), append(foundArgs, pattern)
 		starts, startArgs = append(starts, squeezed+" ilike any(?)"), append(startArgs, prefix)
 		equal, equalArgs = append(equal, bareTitle("f."+name)+" = any(?::text[])"), append(equalArgs, exact)
@@ -460,14 +469,18 @@ func searchSongsLatin(ctx context.Context, db *sql.DB, col string, names []strin
 			written, writtenArgs = append(written, squeezed+" ilike any(?)"), append(writtenArgs, contains)
 		}
 	}
+	order := `coalesce(` + strings.Join(starts, " or ") + `, false) desc, coalesce(` + strings.Join(equal, " or ") + `, false) desc, coalesce(` + strings.Join(written, " or ") + `, false) desc,
+			(coalesce(song_info.is_mr, false) or coalesce(song_info.is_live, false)), song_info.melon_likes desc nulls last, song_info.song_info_id`
+	orderArgs := slices.Concat(startArgs, equalArgs, writtenArgs)
+	if len(kws) > asTyped {
+		order, orderArgs = "coalesce("+strings.Join(typed, " or ")+", false) desc, "+order, append(typedArgs, orderArgs...)
+	}
 	return models.SongInfos(
 		qm.LeftOuterJoin("song_foreign_name f on f.song_info_id = song_info.song_info_id"),
 		// 두 표를 따로 찾아 합친다. 한 조건에 or로 묶으면 이름 색인을 못 쓴다
 		qm.Where(`song_info.song_info_id = any(array(select song_info_id from song_info where replace(`+col+`, ' ', '') ilike any(?)
 			union all select f.song_info_id from song_foreign_name f where `+strings.Join(found, " or ")+`))`, foundArgs...),
-		qm.OrderBy(`coalesce(`+strings.Join(starts, " or ")+`, false) desc, coalesce(`+strings.Join(equal, " or ")+`, false) desc, coalesce(`+strings.Join(written, " or ")+`, false) desc,
-			(coalesce(song_info.is_mr, false) or coalesce(song_info.is_live, false)), song_info.melon_likes desc nulls last, song_info.song_info_id`,
-			slices.Concat(startArgs, equalArgs, writtenArgs)...),
+		qm.OrderBy(order, orderArgs...),
 		qm.Limit(limit), qm.Offset(offset),
 	).All(ctx, db)
 }
@@ -509,27 +522,71 @@ func searchWords(keyword string) []string {
 	return words
 }
 
+// wordPatterns는 낱말들을 적은 그대로와 searchFold한 글자로 찾을 모양이다. 뒤엣것은 앞엣것과 같을 수 있다.
+func wordPatterns(words []string) (typed, folded []string) {
+	for _, w := range words {
+		typed, folded = append(typed, "%"+w+"%"), append(folded, "%"+searchFold(w)+"%")
+	}
+	return typed, folded
+}
+
 // searchSongsByWords는 모든 낱말이 제목이나 가수에 있고, 하나는 제목에 있는 곡을 찾는다. 가수만 맞는 곡은 가수 검색의 몫이다.
 // shortcut: 색인 없이 모든 곡을 본다(7만 곡에 0.3초). 이 검색이 잦아지면 이름을 합친 칸과 색인을 만든다.
 func searchSongsByWords(ctx context.Context, db *sql.DB, words []string, limit, offset int) (models.SongInfoSlice, error) {
-	patterns := []string{}
-	for _, w := range words {
-		patterns = append(patterns, "%"+w+"%")
-	}
+	patterns, folded := wordPatterns(words)
 	bare := func(text string) string {
 		return "regexp_replace(" + text + ", '" + asciiPunct.String() + "', '', 'g')"
 	}
 	const title = `concat_ws(' ', song_info.song_name, f.name_en, f.name_roman)`
 	const all = title + ` || ' ' || concat_ws(' ', song_info.artist_name, f.artist_en)`
+	where, args := bare(all)+` ilike all(?::text[]) and `+bare(title)+` ilike any(?::text[])`, []any{patterns, patterns}
+	if !slices.Equal(patterns, folded) {
+		where, args = where+" or "+where, append(args, folded, folded)
+	}
 	return models.SongInfos(
 		qm.LeftOuterJoin("song_foreign_name f on f.song_info_id = song_info.song_info_id"),
-		qm.Where(bare(all)+` ilike all(?::text[]) and `+bare(title)+` ilike any(?::text[])`, patterns, patterns),
+		qm.Where(where, args...),
 		qm.OrderBy(`(coalesce(song_info.is_mr, false) or coalesce(song_info.is_live, false)), song_info.melon_likes desc nulls last, length(song_info.song_name), song_info.song_info_id`),
 		qm.Limit(limit), qm.Offset(offset),
 	).All(ctx, db)
 }
 
+// searchSongsByArtist는 가수로 찾는다. 하나도 없으면 "Utada Hikaru"처럼 성과 이름의 순서가 다른 것으로 보고 다시 찾는다.
 func searchSongsByArtist(ctx context.Context, db *sql.DB, keyword string, limit, offset int) (models.SongInfoSlice, error) {
+	songs, err := searchSongsByArtistName(ctx, db, keyword, limit, offset)
+	words := searchWords(keyword)
+	if err != nil || len(songs) > 0 || len(words) < 2 || hangul.MatchString(keyword) {
+		return songs, err
+	}
+	if offset > 0 { // 이름 그대로 나온 검색의 끝 쪽이면 다른 곡을 붙이지 않는다
+		if first, err := searchSongsByArtistName(ctx, db, keyword, 1, 0); err != nil || len(first) > 0 {
+			return songs, err
+		}
+	}
+	return searchSongsByArtistWords(ctx, db, words, limit, offset)
+}
+
+// searchSongsByArtistWords는 모든 낱말이 가수의 이름 하나에 든 곡을 찾는다.
+func searchSongsByArtistWords(ctx context.Context, db *sql.DB, words []string, limit, offset int) (models.SongInfoSlice, error) {
+	typed, folded := wordPatterns(words)
+	found, args := []string{}, []any{}
+	for _, from := range []struct{ table, col string }{{"song_info", "artist_name"}, {"song_foreign_name", "artist_en"}} {
+		for _, patterns := range [][]string{typed, folded} {
+			every := []string{} // ilike all(배열)은 이름 색인을 못 쓴다
+			for _, p := range patterns {
+				every, args = append(every, "replace("+from.col+", ' ', '') ilike ?"), append(args, p)
+			}
+			found = append(found, "select song_info_id from "+from.table+" where "+strings.Join(every, " and "))
+		}
+	}
+	return models.SongInfos(
+		qm.Where("song_info_id = any(array("+strings.Join(found, " union all ")+"))", args...),
+		qm.OrderBy(`(coalesce(is_mr, false) or coalesce(is_live, false)), melon_likes desc nulls last, song_info_id`),
+		qm.Limit(limit), qm.Offset(offset),
+	).All(ctx, db)
+}
+
+func searchSongsByArtistName(ctx context.Context, db *sql.DB, keyword string, limit, offset int) (models.SongInfoSlice, error) {
 	kws := []string{strings.ToLower(noSpaces(keyword))}
 	if alias := airec.ArtistAlias(keyword); alias != "" {
 		kws = append(kws, strings.ToLower(noSpaces(alias))) // "비투비"로 찾아도 BTOB로 등록된 곡이 나온다

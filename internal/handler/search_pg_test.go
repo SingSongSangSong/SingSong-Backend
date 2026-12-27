@@ -291,3 +291,37 @@ func TestWebSongRowsSameArtistFirst(t *testing.T) {
 		assert.Equal(t, want, got, kw)
 	}
 }
+
+// 여행객은 번체, 악센트, 뒤집힌 이름으로 찾는다. 원래 글자로 맞은 곡이 먼저다.
+func TestSearchSongsFolded(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	ctx := context.Background()
+	addSearchSong(t, db, "光年之外", "G.E.M.邓紫棋", 1, nil, false, false)
+	addSearchSong(t, db, "小幸运", "田馥甄", 2, nil, false, false)
+	addSearchSong(t, db, "愛", "米津玄師", 3, nil, false, false)
+	addSearchSong(t, db, "爱", "莫文蔚", 4, 9000, false, false)
+	addSearchSong(t, db, "APT.", "로제(ROSE),Bruno Mars", 5, 10, false, false)
+	addSearchSong(t, db, "First Love", "宇多田ヒカル", 6, 900, false, false)
+	addSearchSong(t, db, "Automatic", "宇多田ヒカル", 7, 100, false, false)
+	addForeignName(t, db, 6, "", "", "Hikaru Utada")
+	addForeignName(t, db, 7, "", "", "Hikaru Utada")
+
+	byName := func(kw string, limit, offset int) []int {
+		songs, err := searchSongsByName(ctx, db, kw, limit, offset)
+		return searchNumbers(t, songs, err)
+	}
+	byArtist := func(kw string, limit, offset int) []int {
+		songs, err := searchSongsByArtist(ctx, db, kw, limit, offset)
+		return searchNumbers(t, songs, err)
+	}
+	for kw, want := range map[string][]int{"小幸運": {2}, "愛": {3, 4}, "爱": {4}, "first love utada hikaru": {6}, "小幸運 田馥甄": {2}, "光年之外 鄧紫棋": {1}} {
+		assert.Equal(t, want, byName(kw, 20, 0), kw)
+	}
+	assert.Equal(t, []int{3}, byName("愛", 1, 0))
+	assert.Equal(t, []int{4}, byName("愛", 1, 1))
+	for kw, want := range map[string][]int{"鄧紫棋": {1}, "ROSÉ": {5}, "Hikaru Utada": {6, 7}, "Utada Hikaru": {6, 7}, "utada": {6, 7}, "Utada Nobody": {}} {
+		assert.Equal(t, want, byArtist(kw, 20, 0), kw)
+	}
+	assert.Equal(t, []int{7}, byArtist("Utada Hikaru", 1, 1))
+	assert.Empty(t, byArtist("Hikaru Utada", 20, 20))
+}
