@@ -53,14 +53,21 @@ type pushTarget struct {
 	Tokens    []string
 }
 
-// pushTargets: 광고 동의 + 켜진 기기 토큰이 있는 살아 있는 회원(샘플 계정 제외).
-func pushTargets(ctx context.Context, db *sql.DB) ([]pushTarget, error) {
+// pushKindColumn: 회원이 그 종류를 켜 두었는지 적는 member_marketing_consent 열.
+var pushKindColumn = map[string]string{PushNewSong: "new_song", PushPeerChart: "peer_chart"}
+
+// pushTargets: 광고 동의 + 그 종류를 끄지 않음 + 켜진 기기 토큰이 있는 살아 있는 회원(샘플 계정 제외).
+func pushTargets(ctx context.Context, db *sql.DB, kind string) ([]pushTarget, error) {
+	column, ok := pushKindColumn[kind]
+	if !ok {
+		return nil, fmt.Errorf("unknown push kind %q", kind)
+	}
 	rows, err := db.QueryContext(ctx, `
 		select distinct m.member_id, coalesce(m.gender, ''), coalesce(m.birthyear, 0), t.device_token,
 			coalesce((select l.lang from member_device_token l where l.member_id = m.member_id and l.is_activate and l.deleted_at is null
 				order by l.updated_at desc, l.member_device_token_id desc limit 1), '')
 		from member m
-		join member_marketing_consent c on c.member_id = m.member_id and c.agreed
+		join member_marketing_consent c on c.member_id = m.member_id and c.agreed and c.`+column+`
 		join member_device_token t on t.member_id = m.member_id and t.is_activate = true and t.deleted_at is null
 		where m.deleted_at is null and m.provider <> 'SAMPLE'
 		  -- 같은 폰이 다른 회원에게도 켜져 있으면 남의 광고가 갈 수 있어 뺀다.
@@ -251,7 +258,7 @@ func RunNewSongPush(ctx context.Context, db *sql.DB, send PushSend, now time.Tim
 	if !pushHourAllowed(now) {
 		return stats, fmt.Errorf("push not allowed at night (KST %s)", now.In(konoKST).Format("15:04"))
 	}
-	targets, err := pushTargets(ctx, db)
+	targets, err := pushTargets(ctx, db, PushNewSong)
 	if err != nil {
 		return stats, err
 	}
@@ -360,7 +367,7 @@ func RunPeerChartPush(ctx context.Context, db *sql.DB, rdb *redis.Client, send P
 	if !found {
 		return stats, fmt.Errorf("chart %s_MIXED_ALL not found", base)
 	}
-	targets, err := pushTargets(ctx, db)
+	targets, err := pushTargets(ctx, db, PushPeerChart)
 	if err != nil {
 		return stats, err
 	}

@@ -697,9 +697,13 @@ create table if not exists sing_web_count (
 );
 
 -- 광고성 정보(홍보 푸시) 수신 동의. agreed_at은 마지막으로 false에서 true가 된(처음 동의 포함) 시각. 탈퇴하면 지운다.
+-- new_song·peer_chart·weekend는 종류별 선택이고 agreed가 true일 때만 뜻이 있다.
 create table if not exists member_marketing_consent (
     member_id bigint primary key references member(member_id) on delete cascade,
     agreed boolean not null,
     agreed_at timestamptz,
-    updated_at timestamptz not null default now()
+    updated_at timestamptz not null default now(),
+    new_song boolean not null default true,
+    peer_chart boolean not null default true,
+    weekend boolean not null default true
 );
