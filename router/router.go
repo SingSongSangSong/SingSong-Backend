@@ -50,8 +50,8 @@ func sentryOptions() sentry.ClientOptions {
 		BeforeSend: func(e *sentry.Event, _ *sentry.EventHint) *sentry.Event {
 			if e.Request != nil {
 				delete(e.Request.Headers, "Cf-Connecting-Ip")
-				// 코노 방과 외국인용 화면: 쓴 검색어와 이름은 남기지 않는다
-				if strings.Contains(e.Request.URL, "/api/room/") || strings.Contains(e.Request.URL, "/api/sing/") {
+				// 코노 방과 외국인용 화면의 검색어·이름, 어느 코노에서 불렀는지는 남기지 않는다
+				if strings.Contains(e.Request.URL, "/api/room/") || strings.Contains(e.Request.URL, "/api/sing/") || strings.Contains(e.Request.URL, "/api/v1/konos/songs") {
 					e.Request.Data = ""
 				}
 			}
@@ -69,7 +69,7 @@ func SetupRouter(db *sql.DB, rdb *redis.Client, firebaseApp *firebase.App) *gin.
 	// gin.Default() 로거는 쿼리스트링을 그대로 찍는다. /konos의 좌표 범위가 IP와 함께 로그에 남지 않게 뺀다.
 	r := gin.New()
 	r.Use(gin.LoggerWithConfig(gin.LoggerConfig{
-		SkipPaths: []string{"/api/v1/konos"},
+		SkipPaths: []string{"/api/v1/konos", "/api/v1/konos/songs"},
 		Skip: func(c *gin.Context) bool { // 앞은 2초마다 오고, 뒤는 주소에 고른 곡이 있다
 			return (c.FullPath() == "/api/room/:code/state" || c.FullPath() == "/api/sing/s/:ids") && c.Writer.Status() < 500
 		},
@@ -146,6 +146,9 @@ func SetupRouter(db *sql.DB, rdb *redis.Client, firebaseApp *firebase.App) *gin.
 	konos := r.Group("/api/v1/konos")
 	{
 		konos.GET("", handler.KonoList(db))
+		konos.GET("/songs", middleware.AuthMiddleware(db), handler.KonoSongs(db))
+		konos.PUT("/songs", middleware.AuthMiddleware(db), handler.PutKonoSong(db))
+		konos.POST("/songs/pick", middleware.AuthMiddleware(db), handler.PickKonoSong(db, firebaseApp))
 		konos.GET("/:konoId", handler.KonoDetail(db, rdb, handler.KakaoPlaceLookup("https://dapi.kakao.com", conf.AuthConfigInstance.KAKAO_LOCAL_API_KEY)))
 		konos.GET("/:konoId/rating", middleware.AuthMiddleware(db), handler.KonoMyRating(db))
 		konos.PUT("/:konoId/rating", middleware.AuthMiddleware(db), handler.KonoRate(db))
@@ -178,6 +181,8 @@ func SetupRouter(db *sql.DB, rdb *redis.Client, firebaseApp *firebase.App) *gin.
 		member.PUT("/preference", middleware.AuthMiddleware(db), handler.PutMemberPreference(db))
 		member.GET("/marketing-consent", middleware.AuthMiddleware(db), handler.GetMarketingConsent(db))
 		member.PUT("/marketing-consent", middleware.AuthMiddleware(db), handler.PutMarketingConsent(db))
+		member.GET("/location-consent", middleware.AuthMiddleware(db), handler.GetLocationConsent(db))
+		member.PUT("/location-consent", middleware.AuthMiddleware(db), handler.PutLocationConsent(db))
 	}
 
 	memberV2 := r.Group("/api/v2/member")

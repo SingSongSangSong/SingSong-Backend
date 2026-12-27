@@ -29,6 +29,11 @@ var pushTexts = map[string]map[string]string{
 		"th": "มีคนถูกใจความคิดเห็นของคุณ!", "id": "Seseorang menyukai komentarmu!",
 		"zh": "有人赞了你的评论！", "zh-TW": "有人對你的留言按讚！",
 		"ja": "あなたのコメントに「いいね」が付きました！"},
+	"누가 내 노래를 담아 갔어요": {
+		"en": "Someone saved your song", "vi": "Có người đã lưu bài hát của bạn",
+		"th": "มีคนบันทึกเพลงของคุณ", "id": "Seseorang menyimpan lagumu",
+		"zh": "有人收藏了你唱的歌", "zh-TW": "有人收藏了你唱的歌",
+		"ja": "あなたの歌を誰かが保存しました"},
 	"(광고) %s 신곡, 이제 TJ에서 불러요": {
 		"en": "(광고) New %s song on TJ", "vi": "(광고) Bài mới của %s đã có trên TJ",
 		"th": "(광고) เพลงใหม่ของ %s มาแล้วบน TJ", "id": "(광고) Lagu baru %s sudah ada di TJ",

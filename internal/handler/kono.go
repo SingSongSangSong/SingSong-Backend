@@ -49,6 +49,23 @@ type KonoListResponse struct {
 	Truncated bool      `json:"truncated"`
 }
 
+// konoBox reads the map box as minLat, maxLat, minLng, maxLng. false: the 400 is already written.
+func konoBox(c *gin.Context) (b [4]float64, ok bool) {
+	for i, k := range []string{"minLat", "maxLat", "minLng", "maxLng"} {
+		v, err := strconv.ParseFloat(c.Query(k), 64)
+		if err != nil || v != v { // NaN
+			pkg.BaseResponse(c, http.StatusBadRequest, "bad box: "+k, nil)
+			return b, false
+		}
+		b[i] = v
+	}
+	if b[0] > b[1] || b[2] > b[3] {
+		pkg.BaseResponse(c, http.StatusBadRequest, "bad box: min > max", nil)
+		return b, false
+	}
+	return b, true
+}
+
 // KonoList godoc
 // @Summary      범위 안 코노 목록
 // @Description  범위 안 영업 중 코노 최대 500개. 넘으면 truncated:true. coin=true면 코인으로 판단된 곳만.
@@ -63,17 +80,8 @@ type KonoListResponse struct {
 // @Router       /v1/konos [get]
 func KonoList(db *sql.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		var b [4]float64
-		for i, k := range []string{"minLat", "maxLat", "minLng", "maxLng"} {
-			v, err := strconv.ParseFloat(c.Query(k), 64)
-			if err != nil || v != v { // NaN
-				pkg.BaseResponse(c, http.StatusBadRequest, "bad box: "+k, nil)
-				return
-			}
-			b[i] = v
-		}
-		if b[0] > b[1] || b[2] > b[3] {
-			pkg.BaseResponse(c, http.StatusBadRequest, "bad box: min > max", nil)
+		b, ok := konoBox(c)
+		if !ok {
 			return
 		}
 		coinOnly := ""

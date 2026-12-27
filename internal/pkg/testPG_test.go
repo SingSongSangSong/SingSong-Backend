@@ -11,7 +11,7 @@ func TestSchemaApplies(t *testing.T) {
 	db := NewTestPG(t)
 	var n int
 	require.NoError(t, db.QueryRow(`select count(*) from information_schema.tables where table_schema='public'`).Scan(&n))
-	assert.Equal(t, 48, n) // 30 + melon_search(크롤러 전용) + song_embedding + member_preference + quiz_day + quiz_answer + worldcup_play + kono + kono_rating + weekly_playlist + weekly_playlist_song + chart_pick + keep_list_report + room + member_song_key + song_foreign_name + member_marketing_consent + sing_web_count + starter_song
+	assert.Equal(t, 52, n) // 30 + melon_search(크롤러 전용) + song_embedding + member_preference + quiz_day + quiz_answer + worldcup_play + kono + kono_rating + weekly_playlist + weekly_playlist_song + chart_pick + keep_list_report + room + member_song_key + song_foreign_name + member_marketing_consent + sing_web_count + member_location_consent + kono_song + kono_song_pick + location_log + starter_song
 	require.NoError(t, db.QueryRow(`select count(*) from pg_extension where extname='vector'`).Scan(&n))
 	assert.Equal(t, 1, n)
 	require.NoError(t, db.QueryRow(`select count(*) from pg_indexes where tablename='song_info' and indexdef like '%gin_trgm_ops%'`).Scan(&n))

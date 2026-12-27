@@ -123,6 +123,15 @@ func main() {
 		}
 	}()
 
+	// 7일 지난 코노 지도 노래를 한 시간마다 지운다. 파드마다 돌아도 결과는 같다.
+	go func() {
+		for ; ; time.Sleep(time.Hour) {
+			if err := handler.PurgeKonoSongs(ctx, db); err != nil {
+				log.Printf("kono song purge failed: %v", err)
+			}
+		}
+	}()
+
 	// Shutdown 처리
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
