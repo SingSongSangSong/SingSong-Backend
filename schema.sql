@@ -623,7 +623,6 @@ create table if not exists kono_song (
 );
 create index if not exists kono_song_kono on kono_song (kono_id, song_info_id);
 create index if not exists kono_song_created on kono_song (created_at);
--- 담아 간 사람마다 알림을 한 번만 보내려고 적는다
 -- 같은 노래로 거듭 알리지 않으려고 30일 둔다. 어느 코노인지는 적지 않는다.
 create table if not exists kono_song_pick (
     owner_id bigint not null references member(member_id) on delete cascade,
