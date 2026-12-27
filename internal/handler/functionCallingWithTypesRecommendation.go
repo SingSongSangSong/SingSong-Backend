@@ -29,6 +29,8 @@ type FunctionCallingWithTypesResponse struct {
 	Limited    bool `json:"limited,omitempty"`
 	CanWatchAd bool `json:"canWatchAd,omitempty"`
 	Remaining  *int `json:"remaining,omitempty"`
+	// 이 답의 기록 번호: 앱이 👍/👎를 보낼 때 쓴다. 기록에 실패하면 없다
+	LogID *int64 `json:"logId,omitempty"`
 }
 
 // FunctionCallingWithTypesRecommedation godoc
@@ -132,27 +134,20 @@ func FunctionCallingWithTypesRecommedation(db *sql.DB, rdb *redis.Client, deps a
 		for i, s := range res.Songs {
 			ids[i] = s.SongInfoID
 		}
-		go func(id int64) {
-			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-			defer cancel()
-			// shortcut: the shorter inserts keep logging until prod has every column; drop them once schema.sql is applied
-			var plan any // SQL null on the old path
-			if res.Plan != nil {
-				plan = string(res.Plan)
-			}
-			_, err := db.ExecContext(ctx, `insert into llm_search_log (member_id, search_text, path, song_ids, plan) values ($1, $2, $3, $4, $5)`, id, text, res.Path, ids, plan)
-			if err != nil {
-				log.Printf("llm_search_log insert with plan failed, retrying without: %v", err) // never log the text
-				_, err = db.ExecContext(ctx, `insert into llm_search_log (member_id, search_text, path, song_ids) values ($1, $2, $3, $4)`, id, text, res.Path, ids)
-			}
-			if err != nil {
-				log.Printf("llm_search_log insert with path failed, retrying without: %v", err)
-				_, err = db.ExecContext(ctx, `insert into llm_search_log (member_id, search_text) values ($1, $2)`, id, text)
-			}
-			if err != nil {
-				log.Printf("llm_search_log insert failed: %v", err)
-			}
-		}(memberId.(int64))
+		var plan any // SQL null on the old path
+		if res.Plan != nil {
+			plan = string(res.Plan)
+		}
+		var logID *int64
+		lctx, cancel := context.WithTimeout(c.Request.Context(), 3*time.Second)
+		var id int64
+		if err := db.QueryRowContext(lctx, `insert into llm_search_log (member_id, search_text, path, song_ids, plan) values ($1, $2, $3, $4, $5)
+			returning llm_search_log_id`, memberId.(int64), text, res.Path, ids, plan).Scan(&id); err != nil {
+			log.Printf("llm_search_log insert failed: %v", err) // never log the text; the answer still goes out
+		} else {
+			logID = &id
+		}
+		cancel()
 
 		songs, err := fillAiSongs(c.Request.Context(), db, memberId.(int64), res.Songs)
 		if err != nil {
@@ -160,7 +155,7 @@ func FunctionCallingWithTypesRecommedation(db *sql.DB, rdb *redis.Client, deps a
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
 			return
 		}
-		pkg.BaseResponse(c, http.StatusOK, "success", FunctionCallingWithTypesResponse{Songs: songs, Message: res.Message, Remaining: remaining})
+		pkg.BaseResponse(c, http.StatusOK, "success", FunctionCallingWithTypesResponse{Songs: songs, Message: res.Message, Remaining: remaining, LogID: logID})
 	}
 }
 
