@@ -263,6 +263,7 @@ func SetupRouter(db *sql.DB, rdb *redis.Client, firebaseApp *firebase.App) *gin.
 		songs.DELETE("/:songId/reviews", middleware.AuthMiddleware(db), handler.DeleteSongReview(db))
 		songs.GET("/:songId/related", middleware.AuthMiddleware(db), handler.RelatedSong(db, aiDeps))
 		songs.GET("/new", middleware.AuthMiddleware(db), handler.ListNewSongs(db))
+		songs.GET("/starter", middleware.AuthMiddleware(db), handler.StarterSongs(db))
 	}
 
 	songsV2 := r.Group("/api/v2/songs")
