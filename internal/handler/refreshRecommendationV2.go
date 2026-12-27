@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"github.com/gin-gonic/gin"
+	"github.com/redis/go-redis/v9"
 	"net/http"
 )
 
@@ -30,7 +31,7 @@ type refreshResponseV2 struct {
 // @Success      200 {object} pkg.BaseResponseStruct{data=refreshResponseV2} "성공"
 // @Router       /v2/recommend/refresh [post]
 // @Security BearerAuth
-func RefreshRecommendationV2(db *sql.DB) gin.HandlerFunc {
+func RefreshRecommendationV2(db *sql.DB, rdb *redis.Client) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		memberId, exists := c.Get("memberId")
 		if !exists {
@@ -54,6 +55,9 @@ func RefreshRecommendationV2(db *sql.DB) gin.HandlerFunc {
 		page := request.Page
 		if page < 1 {
 			page = 1 // 최소 1페이지부터 시작
+		}
+		if page == 1 { // 목록을 연 것만 센다. 아래로 넘기는 것은 아니다
+			go saveLastTag(rdb, memberId.(int64), column) // 목록은 Redis를 기다리지 않는다
 		}
 		offset := (page - 1) * pageSize
 
