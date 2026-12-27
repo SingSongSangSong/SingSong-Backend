@@ -16,11 +16,13 @@ type foreignNamesRequest struct {
 }
 
 // ForeignName is what a visitor who cannot read Hangul sees next to the song. Empty means we do not know it.
+// ArtistEn is also empty for an artist without Hangul: あいみょん stays あいみょん, and only a search reads singer (Aimyon).
 type ForeignName struct {
 	SongID    int64  `json:"songId"`
 	NameEn    string `json:"nameEn"`
 	NameRoman string `json:"nameRoman"`
 	ArtistEn  string `json:"artistEn"`
+	singer    string
 }
 
 // SongForeignNames godoc
@@ -54,7 +56,8 @@ func SongForeignNames(db *sql.DB) gin.HandlerFunc {
 }
 
 func foreignNames(ctx context.Context, db *sql.DB, ids []int64) (map[int64]ForeignName, error) {
-	rows, err := db.QueryContext(ctx, `select song_info_id, name_en, name_roman, artist_en from song_foreign_name where song_info_id = any($1)`, ids)
+	rows, err := db.QueryContext(ctx, `select f.song_info_id, f.name_en, f.name_roman, case when s.artist_name ~ '[가-힣]' then f.artist_en else '' end, f.artist_en
+		from song_foreign_name f join song_info s using (song_info_id) where f.song_info_id = any($1)`, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -62,7 +65,7 @@ func foreignNames(ctx context.Context, db *sql.DB, ids []int64) (map[int64]Forei
 	names := map[int64]ForeignName{}
 	for rows.Next() {
 		var n ForeignName
-		if err := rows.Scan(&n.SongID, &n.NameEn, &n.NameRoman, &n.ArtistEn); err != nil {
+		if err := rows.Scan(&n.SongID, &n.NameEn, &n.NameRoman, &n.ArtistEn, &n.singer); err != nil {
 			return nil, err
 		}
 		names[n.SongID] = n

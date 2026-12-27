@@ -102,7 +102,7 @@ func findWebSongs(ctx context.Context, db *sql.DB, q string) ([]webSong, error) 
 }
 
 // webSongRows finds up to limit songs by title and limit by artist, the best titles first.
-// When q has no Hangul, is an artist's name and no title is the same, the artist's songs come first: "PSY" is not Psycho.
+// When q has no Hangul and is an artist's name, only the titles that are the same stay before the artist's songs: "PSY" is not Psycho.
 func webSongRows(ctx context.Context, db *sql.DB, q string, limit int) ([]webSong, error) {
 	byName, err := searchSongsByName(ctx, db, q, limit, 0)
 	if err != nil {
@@ -114,14 +114,23 @@ func webSongRows(ctx context.Context, db *sql.DB, q string, limit int) ([]webSon
 	}
 	half := min(len(byName), webSongsMax/2)
 	if half > 0 && len(byArtist) > 0 && !hangul.MatchString(q) {
-		title, artist := byName[0], byArtist[0] // 똑같이 맞은 곡이 맨 앞에 온다
-		names, err := foreignNames(ctx, db, []int64{title.SongInfoID, artist.SongInfoID})
+		artist := byArtist[0] // 똑같이 맞은 곡이 맨 앞에 온다
+		ids := []int64{artist.SongInfoID}
+		for _, s := range byName[:half] {
+			ids = append(ids, s.SongInfoID)
+		}
+		names, err := foreignNames(ctx, db, ids)
 		if err != nil {
 			return nil, err
 		}
-		singers := append(strings.Split(artistNote.ReplaceAllString(artist.ArtistName, "$1"), ","), names[artist.SongInfoID].ArtistEn)
-		if (sameName(q, singers...) || sameName(airec.ArtistAlias(q), singers...)) && !sameName(q, title.SongName, names[title.SongInfoID].NameEn, names[title.SongInfoID].NameRoman) {
-			half = 0
+		singers := append(strings.Split(artistNote.ReplaceAllString(artist.ArtistName, "$1"), ","), names[artist.SongInfoID].singer)
+		if sameName(q, singers...) || sameName(airec.ArtistAlias(q), singers...) {
+			other := slices.IndexFunc(byName[:half], func(s *models.SongInfo) bool {
+				return !sameName(q, s.SongName, names[s.SongInfoID].NameEn, names[s.SongInfoID].NameRoman)
+			})
+			if other >= 0 {
+				half = other
+			}
 		}
 	}
 	songs := []webSong{}

@@ -123,3 +123,25 @@ func TestCachedSingArtists(t *testing.T) {
 	assert.Equal(t, 2, names())
 	assert.Equal(t, 2, names())
 }
+
+// 한글이 아닌 가수는 원래 이름으로 보이고, 영어 이름은 주소에만 쓴다.
+func TestSingArtistsJapanese(t *testing.T) {
+	db, ctx := pkg.NewTestPG(t), t.Context()
+	marigold := addNamedSong(t, db, "マリーゴールド", "あいみょん", 1, 20)
+	addNamedSong(t, db, "裸の心", "あいみょん", 2, 10)
+	spring := addNamedSong(t, db, "봄날", "방탄소년단", 3, 5)
+	addForeignName(t, db, 1, "", "", "Aimyon")
+	addForeignName(t, db, 2, "", "", "Aimyon")
+	addForeignName(t, db, 3, "", "", "BTS")
+	_, err := db.Exec(`update song_info set country = 'JPN' where artist_name = 'あいみょん'`)
+	require.NoError(t, err)
+
+	artists, err := loadSingArtists(ctx, db)
+	require.NoError(t, err)
+	require.NotNil(t, artists.bySlug["aimyon"])
+	assert.Equal(t, "あいみょん", artists.bySlug["aimyon"].Name)
+	assert.False(t, artists.bySlug["aimyon"].KPop)
+	songs, err := pickSing(ctx, db, artists, []int64{marigold, spring})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"あいみょん", "aimyon", "BTS", "bts"}, []string{songs[0].Artist, songs[0].ArtistSlug, songs[1].Artist, songs[1].ArtistSlug})
+}
