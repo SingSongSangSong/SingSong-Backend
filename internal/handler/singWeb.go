@@ -206,7 +206,7 @@ func (s *sing) home(c *gin.Context) {
 		}
 		tabs = append(tabs, singLink{Name: t.name, URL: link, On: i == at})
 	}
-	s.write(c, http.StatusOK, "home", "/api/sing", gin.H{"Title": singText[lang]["homeTitle"], "Songs": songs, "Artists": top, "Tabs": tabs})
+	s.write(c, http.StatusOK, "home", "/api/sing", gin.H{"Title": singText[lang]["homeTitle"], "Songs": songs, "Artists": top, "ArtistsFirst": shown[at].code == "KOR", "Tabs": tabs})
 }
 
 func (s *sing) artist(c *gin.Context) {
