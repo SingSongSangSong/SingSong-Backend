@@ -325,3 +325,15 @@ func TestSearchSongsFolded(t *testing.T) {
 	assert.Equal(t, []int{7}, byArtist("Utada Hikaru", 1, 1))
 	assert.Empty(t, byArtist("Hikaru Utada", 20, 20))
 }
+
+// 화면에 숨긴 영어 이름으로 찾아도, 같은 말이 든 제목보다 그 가수의 곡이 먼저 나온다.
+func TestWebSongRowsHiddenName(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	addSearchSong(t, db, "Aimyon Story", "다른 가수", 1, 9000, false, false)
+	addSearchSong(t, db, "マリーゴールド", "あいみょん", 2, 10, false, false)
+	addForeignName(t, db, 2, "", "", "Aimyon")
+	songs, err := webSongRows(context.Background(), db, "Aimyon", 10)
+	require.NoError(t, err)
+	require.Len(t, songs, 2)
+	assert.Equal(t, 2, songs[0].SongNumber)
+}

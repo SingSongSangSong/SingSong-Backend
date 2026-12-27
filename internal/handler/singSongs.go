@@ -81,7 +81,8 @@ const singArtistSQL = `regexp_replace(s.artist_name, '(.)\(.*$', '\1')`
 // 영어 이름이 같으면 한 가수로 합친다: 우리 표에는 "BTS"와 "방탄소년단"이 섞여 있다.
 func loadSingArtists(ctx context.Context, db *sql.DB) (*singArtists, error) {
 	rows, err := db.QueryContext(ctx, `select lower(replace(`+singArtistSQL+`, ' ', '')) as key,
-			coalesce(mode() within group (order by nullif(f.artist_en, '')), mode() within group (order by trim(`+singArtistSQL+`))),
+			coalesce(mode() within group (order by nullif(f.artist_en, '')) filter (where s.artist_name ~ '[가-힣]'), mode() within group (order by trim(`+singArtistSQL+`))),
+			coalesce(mode() within group (order by nullif(f.artist_en, '')), ''),
 			count(*), sum(coalesce(s.melon_likes, 0))::bigint, count(*) filter (where coalesce(s.country, 'KOR') = 'KOR')
 		from song_info s left join song_foreign_name f using (song_info_id)
 		where s.deleted_at is null and not coalesce(s.is_mr, false) and not coalesce(s.is_live, false) and `+singArtistSQL+` not like '%,%'
@@ -94,11 +95,12 @@ func loadSingArtists(ctx context.Context, db *sql.DB) (*singArtists, error) {
 	for rows.Next() {
 		var key string
 		var korean int
+		var en string
 		a := singArtist{}
-		if err := rows.Scan(&key, &a.Name, &a.Songs, &a.likes, &korean); err != nil {
+		if err := rows.Scan(&key, &a.Name, &en, &a.Songs, &a.likes, &korean); err != nil {
 			return nil, err
 		}
-		a.Slug, a.KPop = singSlug(a.Name), korean*2 > a.Songs
+		a.Slug, a.KPop = singSlug(cmp.Or(en, a.Name)), korean*2 > a.Songs
 		if a.Slug == "" {
 			continue
 		}
@@ -170,7 +172,7 @@ func (a *singArtists) find(artistName string) (found *singArtist, alone bool) {
 // the one with the shortest name. With limit 0 every song is kept as it is.
 func singQuery(ctx context.Context, db *sql.DB, artists *singArtists, limit int, rest string, args ...any) ([]singSong, error) {
 	rows, err := db.QueryContext(ctx, `select s.song_info_id, s.song_number, s.song_name, s.artist_name,
-			coalesce(f.name_en, ''), coalesce(f.name_roman, ''), coalesce(f.artist_en, '')
+			coalesce(f.name_en, ''), coalesce(f.name_roman, ''), case when s.artist_name ~ '[가-힣]' then coalesce(f.artist_en, '') else '' end
 		from song_info s left join song_foreign_name f using (song_info_id) where s.deleted_at is null and `+rest, args...)
 	if err != nil {
 		return nil, err

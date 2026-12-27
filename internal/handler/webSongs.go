@@ -119,7 +119,7 @@ func webSongRows(ctx context.Context, db *sql.DB, q string, limit int) ([]webSon
 		if err != nil {
 			return nil, err
 		}
-		singers := append(strings.Split(artistNote.ReplaceAllString(artist.ArtistName, "$1"), ","), names[artist.SongInfoID].ArtistEn)
+		singers := append(strings.Split(artistNote.ReplaceAllString(artist.ArtistName, "$1"), ","), names[artist.SongInfoID].singer)
 		if (sameName(q, singers...) || sameName(airec.ArtistAlias(q), singers...)) && !sameName(q, title.SongName, names[title.SongInfoID].NameEn, names[title.SongInfoID].NameRoman) {
 			half = 0
 		}
