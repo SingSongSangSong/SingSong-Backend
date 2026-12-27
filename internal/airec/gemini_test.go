@@ -47,6 +47,24 @@ func TestGenerateJSONSendsSchemaAndKeyHeader(t *testing.T) {
 	}
 }
 
+func TestAPIKeyRoundRobin(t *testing.T) {
+	var keys []string
+	g, srv := newTestGemini(func(w http.ResponseWriter, r *http.Request) {
+		keys = append(keys, r.Header.Get("x-goog-api-key"))
+		fmt.Fprint(w, `{"candidates":[{"content":{"parts":[{"text":"{}"}]}}]}`)
+	})
+	defer srv.Close()
+	g.Key = "a, b ,c" // spaces and order must be trimmed and cycled
+	for i := 0; i < 4; i++ {
+		if _, err := g.GenerateJSON(context.Background(), "s", "u", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := strings.Join(keys, ","); got != "a,b,c,a" {
+		t.Fatalf("keys=%q want a,b,c,a", got)
+	}
+}
+
 func TestGenerateJSONEmptyCandidatesIsError(t *testing.T) {
 	g, srv := newTestGemini(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, `{"candidates":[]}`) })
 	defer srv.Close()

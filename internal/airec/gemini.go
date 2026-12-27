@@ -13,6 +13,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -27,8 +28,26 @@ var (
 )
 
 type Gemini struct {
-	Key, BaseURL, Model, EmbedModel string
+	Key, BaseURL, Model, EmbedModel string // Key may hold several comma-separated keys, used round-robin
 	HTTP                            *http.Client
+	n                               atomic.Uint32
+}
+
+// apiKey returns the next key round-robin when Key holds several comma-separated ones (spreads free-tier quota).
+func (g *Gemini) apiKey() string {
+	if !strings.Contains(g.Key, ",") {
+		return g.Key
+	}
+	var keys []string
+	for _, k := range strings.Split(g.Key, ",") {
+		if k = strings.TrimSpace(k); k != "" {
+			keys = append(keys, k)
+		}
+	}
+	if len(keys) == 0 {
+		return g.Key
+	}
+	return keys[(g.n.Add(1)-1)%uint32(len(keys))]
 }
 
 // NewGeminiFromEnv returns nil when GEMINI_API_KEY is empty.
@@ -63,7 +82,7 @@ func (g *Gemini) call(ctx context.Context, model, method string, body, out any) 
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("x-goog-api-key", g.Key)
+	req.Header.Set("x-goog-api-key", g.apiKey())
 	resp, err := g.HTTP.Do(req)
 	if err != nil {
 		// url.Error carries only the URL (no key, which is in a header).
