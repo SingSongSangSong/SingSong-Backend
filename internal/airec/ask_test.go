@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -82,6 +83,25 @@ func ask(t *testing.T, db *sql.DB, a *askGemini, u User, text, lang string, shar
 	return res
 }
 
+// logOf reads what llm_search_log.plan would keep.
+func logOf(t *testing.T, res Result) planLog {
+	t.Helper()
+	var l planLog
+	require.NoError(t, json.Unmarshal(res.Plan, &l))
+	return l
+}
+
+func TestFailKind(t *testing.T) {
+	for want, err := range map[string]error{
+		"timeout": fmt.Errorf("gemini x: %w", context.DeadlineExceeded),
+		"rate":    ErrRateLimited,
+		"busy":    fmt.Errorf("gemini x: %w", errOverloaded),
+		"other":   errors.New("broken"),
+	} {
+		assert.Equal(t, want, failKind(err))
+	}
+}
+
 func numbers(songs []string) string {
 	var p []string
 	for i := range songs {
@@ -129,6 +149,7 @@ func TestAskKeepsOnlyCheckedSongs(t *testing.T) {
 	assert.Equal(t, "발라드", log["understood"])
 	assert.EqualValues(t, 10, log["candidates"])
 	assert.EqualValues(t, 7, log["rejected"])
+	assert.NotContains(t, log, "failed")
 }
 
 func TestAskCount(t *testing.T) {
@@ -149,6 +170,7 @@ func TestAskNothingFits(t *testing.T) {
 func TestAskCheckFailureShowsCandidates(t *testing.T) {
 	db := pkg.NewTestPG(t)
 	likesPool(t, db, "곡", 25, 20000)
+	why := map[string]string{"error": "busy", "broken": "other"}
 	for name, a := range map[string]*askGemini{
 		"error":  {status: 503},
 		"broken": {check: func([]string) string { return `not json` }},
@@ -158,6 +180,8 @@ func TestAskCheckFailureShowsCandidates(t *testing.T) {
 		assert.Len(t, res.Songs, 20, name)
 		assert.Equal(t, "plan_unchecked", res.Path, name)
 		assert.Empty(t, res.Message, name)
+		assert.Equal(t, "error", logOf(t, res).Unchecked, name)
+		assert.Equal(t, why[name], logOf(t, res).Failed, name)
 	}
 }
 
@@ -172,6 +196,7 @@ func TestAskSlowCheckStillAnswers(t *testing.T) {
 	assert.Less(t, time.Since(start), 2*time.Second)
 	assert.Equal(t, "plan_unchecked", res.Path)
 	assert.Len(t, res.Songs, 20)
+	assert.Equal(t, "timeout", logOf(t, res).Failed)
 }
 
 func TestAskPlanFailureFallsBack(t *testing.T) {
@@ -181,6 +206,18 @@ func TestAskPlanFailureFallsBack(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "fallback", res.Path)
 	assert.Len(t, res.Songs, 20)
+	assert.Equal(t, "fallback", logOf(t, res).Source)
+	assert.Equal(t, "other", logOf(t, res).Failed) // no Gemini key
+
+	// the free tier's per-minute limit: the answer still comes, and the log says why it is a plain search
+	g, srv := newTestGemini(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusTooManyRequests) })
+	defer srv.Close()
+	res, err = Ask(context.Background(), deps(db, g), User{}, "발라드", "", false)
+	require.NoError(t, err)
+	assert.Equal(t, "fallback", res.Path)
+	assert.Len(t, res.Songs, 20)
+	assert.Equal(t, "rate", logOf(t, res).Failed)
+	assert.NotContains(t, string(res.Plan), "발라드") // never the sentence
 }
 
 func TestAskSingerOnlySkipsCheck(t *testing.T) {
@@ -349,6 +386,7 @@ func TestAskNoTimeLeftSkipsCheck(t *testing.T) {
 	res := ask(t, db, a, User{}, "노래", "", false)
 	assert.Len(t, res.Songs, 20)
 	assert.Len(t, a.bodies, 1)
+	assert.Equal(t, "timeout", logOf(t, res).Failed)
 }
 
 // "아이유 숨은 명곡" is more than a singer: it is checked, and her lesser-known songs come first.
