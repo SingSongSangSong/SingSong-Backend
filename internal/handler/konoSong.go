@@ -17,7 +17,8 @@ const (
 	konoSongMaxKonos  = 30
 	konoSongMaxSongs  = 10
 	konoSongMaxRows   = 300
-	locationLogMonths = 6 // 확인자료를 6개월 이상 남기라는 방통위 권고
+	konoPickDays      = 30 // 이 안에는 같은 사람이 같은 노래로 두 번 알리지 않는다
+	locationLogMonths = 6  // 확인자료를 6개월 이상 남기라는 방통위 권고
 )
 
 // konoSongLive: 지우기 전이라도 7일이 지나면 안 보이고 알림도 가지 않는다.
@@ -79,12 +80,16 @@ func listKonoSongs(ctx context.Context, db *sql.DB, memberID int64, b [4]float64
 		select k.kono_id, k.name, k.lat, k.lng, %s as coin,
 			exists (select 1 from %s r where r.kono_id = k.kono_id) as rated,
 			s.song_info_id, coalesce(s.song_number, 0), s.song_name, s.artist_name, t.mine
-		from (select kono_id, song_info_id, max(created_at) as at, bool_or(member_id = $5) as mine
-			from kono_song where %s group by kono_id, song_info_id) t
-		join kono k on k.kono_id = t.kono_id and k.open and k.lat between $1 and $2 and k.lng between $3 and $4
-		join song_info s on s.song_info_id = t.song_info_id and s.deleted_at is null
+		from (select x.kono_id, x.song_info_id, max(x.created_at) as at, bool_or(x.member_id = $5) as mine
+			from kono_song x
+			join kono xk on xk.kono_id = x.kono_id and xk.open and xk.lat between $1 and $2 and xk.lng between $3 and $4
+			join song_info xs on xs.song_info_id = x.song_info_id and xs.deleted_at is null
+			where x.%s group by x.kono_id, x.song_info_id
+			order by mine desc, at desc limit %d) t
+		join kono k on k.kono_id = t.kono_id
+		join song_info s on s.song_info_id = t.song_info_id
 		%s
-		order by t.mine desc, t.at desc limit %d`, konoCoinExpr, konoRealRatings, konoSongLive, konoVotes, konoSongMaxRows),
+		order by t.mine desc, t.at desc`, konoCoinExpr, konoRealRatings, konoSongLive, konoSongMaxRows, konoVotes),
 		b[0], b[1], b[2], b[3], memberID)
 	if err != nil {
 		return out, err
@@ -204,7 +209,7 @@ func PutKonoSong(db *sql.DB) gin.HandlerFunc {
 
 // PickKonoSong godoc
 // @Summary      지도에 떠 있는 노래를 담았다고 알린다
-// @Description  담기는 앱이 보관함 API로 따로 한다. 그 노래를 띄운 다른 회원에게 알림을 보낸다. 같은 사람이 같은 노래로 두 번 알리지 않는다
+// @Description  담기는 앱이 보관함 API로 따로 한다. 그 노래를 띄운 다른 회원에게 알림을 보낸다. 같은 사람이 같은 노래로 30일 안에 두 번 알리지 않는다
 // @Tags         Kono
 // @Accept       json
 // @Produce      json
@@ -220,12 +225,10 @@ func PickKonoSong(db *sql.DB, firebaseApp *firebase.App) gin.HandlerFunc {
 			return
 		}
 		rows, err := db.QueryContext(c.Request.Context(), `
-			with ins as (
-				insert into kono_song_pick (kono_song_id, member_id)
-				select kono_song_id, $1 from kono_song
-				where kono_id = $2 and song_info_id = $3 and member_id <> $1 and `+konoSongLive+`
-				on conflict do nothing returning kono_song_id)
-			select t.member_id from ins join kono_song t using (kono_song_id)`, c.GetInt64("memberId"), req.KonoID, req.SongID)
+			insert into kono_song_pick (owner_id, song_info_id, picker_id)
+			select member_id, song_info_id, $1 from kono_song
+			where kono_id = $2 and song_info_id = $3 and member_id <> $1 and `+konoSongLive+`
+			on conflict do nothing returning owner_id`, c.GetInt64("memberId"), req.KonoID, req.SongID)
 		if err != nil {
 			keepListFail(c, err)
 			return
@@ -316,26 +319,49 @@ func PutLocationConsent(db *sql.DB) gin.HandlerFunc {
 		if rejectGuestID(c, db) {
 			return
 		}
-		// 동의를 먼저 지운다: 띄우는 중인 요청이 끝나기를 기다렸다가 그 곡까지 지운다
-		queries := []string{`delete from member_location_consent where member_id = $1`, `delete from kono_song where member_id = $1`}
+		memberID, ctx := c.GetInt64("memberId"), c.Request.Context()
 		if *req.Agreed {
-			queries = []string{`insert into member_location_consent (member_id) values ($1) on conflict do nothing`}
-		}
-		for _, q := range queries {
-			if _, err := db.ExecContext(c.Request.Context(), q, c.GetInt64("memberId")); err != nil {
+			// 회원 행을 잠근다: 탈퇴와 겹쳐도, 탈퇴한 뒤 남은 토큰으로도 동의가 되살아나지 않는다
+			var member bool
+			if err := db.QueryRowContext(ctx, `
+				with m as (select member_id from member where member_id = $1 and deleted_at is null for share),
+				ins as (insert into member_location_consent (member_id) select member_id from m on conflict do nothing)
+				select exists (select 1 from m)`, memberID).Scan(&member); err != nil {
 				keepListFail(c, err)
 				return
 			}
+			if !member {
+				pkg.BaseResponse(c, http.StatusForbidden, "error - no such member", nil)
+				return
+			}
+		} else if err := eraseKonoSongs(ctx, db, memberID); err != nil {
+			keepListFail(c, err)
+			return
 		}
 		pkg.BaseResponse(c, http.StatusOK, "success", LocationConsentResponse{Agreed: *req.Agreed})
 	}
 }
 
-// PurgeKonoSongs: 7일 지난 노래와 6개월 지난 위치정보 이용 기록을 지운다.
-func PurgeKonoSongs(ctx context.Context, db *sql.DB) error {
-	if _, err := db.ExecContext(ctx, `delete from kono_song where not (`+konoSongLive+`)`); err != nil {
-		return err
+// eraseKonoSongs: 동의를 먼저 지운다. 띄우는 중인 요청이 끝나기를 기다렸다가 그 곡까지 지운다.
+func eraseKonoSongs(ctx context.Context, db *sql.DB, memberID int64) error {
+	for _, q := range []string{`delete from member_location_consent where member_id = $1`, `delete from kono_song where member_id = $1`} {
+		if _, err := db.ExecContext(ctx, q, memberID); err != nil {
+			return err
+		}
 	}
-	_, err := db.ExecContext(ctx, fmt.Sprintf(`delete from location_log where created_at < now() - interval '%d months'`, locationLogMonths))
-	return err
+	return nil
+}
+
+// PurgeKonoSongs: 7일 지난 노래, 30일 지난 담기 기록, 6개월 지난 위치정보 이용 기록을 지운다.
+func PurgeKonoSongs(ctx context.Context, db *sql.DB) error {
+	for _, q := range []string{
+		`delete from kono_song where not (` + konoSongLive + `)`,
+		fmt.Sprintf(`delete from kono_song_pick where created_at < now() - interval '%d days'`, konoPickDays),
+		fmt.Sprintf(`delete from location_log where created_at < now() - interval '%d months'`, locationLogMonths),
+	} {
+		if _, err := db.ExecContext(ctx, q); err != nil {
+			return err
+		}
+	}
+	return nil
 }

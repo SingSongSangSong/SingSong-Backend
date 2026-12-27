@@ -145,9 +145,9 @@ func Withdraw(db *sql.DB, redis *redis.Client) gin.HandlerFunc {
 			return
 		}
 
-		// 이 회원이 연 코노 방, 적어 둔 키, 광고 수신 동의, 위치 동의와 코노 지도에 띄운 노래, AI가 질문을 이해한 기록을 지운다. 회원 행은 남으므로 직접 지운다
+		// 이 회원이 연 코노 방, 적어 둔 키, 광고 수신 동의, 남의 노래를 담아 간 기록, AI가 질문을 이해한 기록을 지운다. 회원 행은 남으므로 직접 지운다
 		for _, query := range []string{`delete from room where host_member_id = $1`, `delete from member_song_key where member_id = $1`, `delete from member_marketing_consent where member_id = $1`,
-			`delete from member_location_consent where member_id = $1`, `delete from kono_song where member_id = $1`,
+			`delete from kono_song_pick where $1 in (owner_id, picker_id)`,
 			`update llm_search_log set plan = null where member_id = $1 and plan is not null`} {
 			_, err := db.ExecContext(c.Request.Context(), query, memberId)
 			var pe *pgconn.PgError
@@ -180,6 +180,13 @@ func Withdraw(db *sql.DB, redis *redis.Client) gin.HandlerFunc {
 				"birthyear":  nil,
 			})
 		if err != nil {
+			pkg.SendToSentryWithStack(c, err)
+			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
+			return
+		}
+
+		// 위치 동의와 코노 지도에 띄운 노래는 회원을 지운 뒤에: 겹친 요청이 되살리지 못한다
+		if err := eraseKonoSongs(c.Request.Context(), db, memberId.(int64)); err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
 			return

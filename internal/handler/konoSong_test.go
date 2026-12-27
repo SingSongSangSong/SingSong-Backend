@@ -144,6 +144,16 @@ func TestPickTellsEveryOwnerOnce(t *testing.T) {
 	assert.Equal(t, 0, told(picker))
 	assert.Equal(t, 0, countRows(t, db, "notification_history where title || body like '%' || $1 || '%'", "비밀코노"), "the place stays out of the push")
 
+	// 다른 코노에 또 띄우거나 내렸다 다시 띄워도 같은 사람이 두 번 알리지 않는다
+	k2 := addKono(t, db, "둘째", 37.5, 127.5, true, false)
+	floatSong(t, db, a, k2, s, true)
+	callKeep(t, PickKonoSong(db, nil), picker, "POST", "/", fmt.Sprintf(`{"konoId":%d,"songId":%d}`, k2, s))
+	floatSong(t, db, a, k, s, false)
+	floatSong(t, db, a, k, s, true)
+	pick(picker)
+	time.Sleep(200 * time.Millisecond)
+	assert.Equal(t, 1, told(a))
+
 	// 7일이 지나면 지우기 전이라도 알리지 않는다
 	ageKonoSongs(t, db, "8 days")
 	pick(addProviderMember(t, db, "kakao"))
@@ -183,10 +193,15 @@ func TestKonoSongsGoAway(t *testing.T) {
 	assert.Equal(t, 1, mine())
 
 	float() // 탈퇴
+	_, err := db.Exec(`insert into kono_song_pick (owner_id, song_info_id, picker_id) values ($1, $3, $2), ($2, $3, $1)`, m, stays, s)
+	require.NoError(t, err)
 	code, _ := callKeep(t, Withdraw(db, rdb), m, "POST", "/", `{"refreshToken":"x"}`)
 	require.Equal(t, http.StatusOK, code)
 	assert.Equal(t, 0, mine())
 	assert.Equal(t, 0, countRows(t, db, "member_location_consent where member_id = $1", m))
+	assert.Equal(t, 0, countRows(t, db, "kono_song_pick where $1 in (owner_id, picker_id)", m))
+	assert.Equal(t, http.StatusForbidden, locationConsent(t, db, m, true), "a token that outlives the member")
+	assert.Equal(t, http.StatusForbidden, floatSong(t, db, m, k, s, true))
 	assert.Equal(t, 1, countRows(t, db, "kono_song where member_id = $1", stays))
 }
 
@@ -200,9 +215,14 @@ func TestPurgeKonoSongs(t *testing.T) {
 	_, err := db.Exec(`update location_log set created_at = now() - interval '7 months'`)
 	require.NoError(t, err)
 	floatSong(t, db, m, k2, s, true)
+	picker := addProviderMember(t, db, "kakao")
+	_, err = db.Exec(`insert into kono_song_pick values ($1, $3, $2, now() - interval '31 days'), ($2, $3, $1, now() - interval '29 days')`, m, picker, s)
+	require.NoError(t, err)
 
 	require.NoError(t, PurgeKonoSongs(t.Context(), db))
 	assert.Equal(t, 0, countRows(t, db, "kono_song where kono_id = $1", k))
 	assert.Equal(t, 1, countRows(t, db, "kono_song where kono_id = $1", k2))
 	assert.Equal(t, 1, countRows(t, db, "location_log where member_id = $1", m))
+	assert.Equal(t, 0, countRows(t, db, "kono_song_pick where owner_id = $1", m))
+	assert.Equal(t, 1, countRows(t, db, "kono_song_pick where owner_id = $1", picker))
 }
