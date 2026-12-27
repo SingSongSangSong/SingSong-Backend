@@ -243,13 +243,12 @@ func pickSing(ctx context.Context, db *sql.DB, artists *singArtists, ids []int64
 	return singQuery(ctx, db, artists, 0, singInOrder, ids)
 }
 
-// singFound is what a search shows: the songs by title and by artist, and the artist whose name it is.
+// singFound is what a search shows: the songs by title and by artist, and the artist when it is their name.
 type singFound struct {
-	Titles      []singSong `json:"titles"`
-	Artists     []singSong `json:"artists"`
-	Artist      string     `json:"artist"`
-	Slug        string     `json:"slug"`
-	ArtistFirst bool       `json:"artistFirst"`
+	Titles  []singSong `json:"titles"`
+	Artists []singSong `json:"artists"`
+	Artist  string     `json:"artist"`
+	Slug    string     `json:"slug"`
 }
 
 func findSing(ctx context.Context, db *sql.DB, artists *singArtists, q string) (f singFound, err error) {
@@ -284,11 +283,11 @@ func findSing(ctx context.Context, db *sql.DB, artists *singArtists, q string) (
 	for _, s := range byName {
 		likes[s.SongInfoID], titles[s.SongInfoID] = s.MelonLikes.Int, s.SongName
 	}
-	f.Artist, f.Slug, f.ArtistFirst = a.Name, a.Slug, true
 	for _, s := range f.Titles {
 		if sameName(q, s.Title, titles[s.ID]) && int64(likes[s.ID]) >= a.likes {
-			f.ArtistFirst = false
+			return f, nil
 		}
 	}
+	f.Artist, f.Slug = a.Name, a.Slug
 	return f, nil
 }
