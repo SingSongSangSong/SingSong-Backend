@@ -110,11 +110,31 @@ func TestPushTargetsExcludes(t *testing.T) {
 	addToken(t, db, off, false, false)
 	addToken(t, db, off, true, true)
 
-	targets, err := pushTargets(context.Background(), db)
+	targets, err := pushTargets(context.Background(), db, PushNewSong)
 	require.NoError(t, err)
 	require.Len(t, targets, 1)
 	assert.Equal(t, ok, targets[0].MemberID)
 	assert.Equal(t, []string{tok}, targets[0].Tokens)
+}
+
+// 끈 종류만 빠지고 나머지는 계속 받는다.
+func TestPushTargetsSkipMutedKind(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	noSong, noChart := addProviderMember(t, db, "kakao"), addProviderMember(t, db, "kakao")
+	for id, column := range map[int64]string{noSong: "new_song", noChart: "peer_chart"} {
+		addConsent(t, db, id, true)
+		addToken(t, db, id, true, false)
+		_, err := db.Exec(`update member_marketing_consent set `+column+` = false where member_id = $1`, id)
+		require.NoError(t, err)
+	}
+	for kind, want := range map[string]int64{PushNewSong: noChart, PushPeerChart: noSong} {
+		targets, err := pushTargets(context.Background(), db, kind)
+		require.NoError(t, err)
+		require.Len(t, targets, 1, kind)
+		assert.Equal(t, want, targets[0].MemberID, kind)
+	}
+	_, err := pushTargets(context.Background(), db, "OTHER")
+	assert.Error(t, err)
 }
 
 func TestPushTargetsSkipSharedToken(t *testing.T) {
@@ -126,7 +146,7 @@ func TestPushTargetsSkipSharedToken(t *testing.T) {
 	_, err := db.Exec(`insert into member_device_token (member_id, device_token) values ($1, $2)`, b, shared)
 	require.NoError(t, err)
 
-	targets, err := pushTargets(context.Background(), db)
+	targets, err := pushTargets(context.Background(), db, PushNewSong)
 	require.NoError(t, err)
 	require.Len(t, targets, 1)
 	assert.Equal(t, a, targets[0].MemberID)

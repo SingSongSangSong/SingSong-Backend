@@ -97,7 +97,7 @@ func TestGetMarketingConsent(t *testing.T) {
 	}
 
 	none := addProviderMember(t, db, "kakao")
-	assert.Equal(t, map[string]any{"agreed": false, "agreedAt": nil}, get(none))
+	assert.Equal(t, map[string]any{"agreed": false, "agreedAt": nil, "newSong": true, "peerChart": true, "weekend": true}, get(none))
 
 	yes := addProviderMember(t, db, "kakao")
 	addConsent(t, db, yes, true)
@@ -108,4 +108,33 @@ func TestGetMarketingConsent(t *testing.T) {
 	no := addProviderMember(t, db, "kakao")
 	addConsent(t, db, no, false)
 	assert.Equal(t, false, get(no)["agreed"])
+}
+
+// 종류별 선택: 안 보낸 값은 그대로(옛 앱은 agreed만 보낸다), 거부했다 다시 동의하면 모두 켜진다.
+func TestPutMarketingConsentKinds(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	me := addProviderMember(t, db, "kakao")
+	for _, step := range []struct {
+		body                        string
+		newSong, peerChart, weekend bool
+	}{
+		{`{"agreed":true}`, true, true, true},
+		{`{"agreed":true,"peerChart":false}`, true, false, true},
+		{`{"agreed":true}`, true, false, true},
+		{`{"agreed":true,"weekend":false}`, true, false, false},
+		{`{"agreed":true,"peerChart":true}`, true, true, false},
+		{`{"agreed":false}`, true, true, false},
+		{`{"agreed":true,"newSong":false}`, false, true, true},
+	} {
+		code, data := putConsent(t, db, me, step.body)
+		require.Equal(t, http.StatusOK, code, step.body)
+		_, got := callKeep(t, GetMarketingConsent(db), me, "GET", "/v1/member/marketing-consent", "")
+		for _, d := range []map[string]any{data, got} {
+			assert.Equal(t, []any{step.newSong, step.peerChart, step.weekend}, []any{d["newSong"], d["peerChart"], d["weekend"]}, step.body)
+		}
+	}
+
+	first := addProviderMember(t, db, "kakao")
+	_, data := putConsent(t, db, first, `{"agreed":true,"weekend":false}`)
+	assert.Equal(t, []any{true, true, false}, []any{data["newSong"], data["peerChart"], data["weekend"]})
 }
