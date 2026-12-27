@@ -72,6 +72,10 @@ func UnsingSong(db *sql.DB) gin.HandlerFunc {
 		_, err = db.ExecContext(c.Request.Context(), `update member_action set deleted_at = now()
 			where member_id = $1 and song_info_id = $2 and action_type = 'SING' and deleted_at is null and created_at > now() - `+singWindow,
 			c.GetInt64("memberId"), songID)
+		if err == nil { // 이때 코노 지도에 띄운 것도 내린다
+			_, err = db.ExecContext(c.Request.Context(), `delete from kono_song where member_id = $1 and song_info_id = $2 and created_at > now() - `+singWindow,
+				c.GetInt64("memberId"), songID)
+		}
 		if err != nil {
 			keepListFail(c, err)
 			return
