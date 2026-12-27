@@ -86,11 +86,11 @@ dialog::backdrop { background: rgba(0, 0, 0, .7); }
     <ul id="foundSongs" class="songs"></ul>
   </section>
   <div id="browse">
-    {{if .Artists}}<h2>{{.T.artists}}</h2>
-    <div class="chips">{{range .Artists}}<a href="{{.URL}}{{$.Q}}">{{.Name}}</a>{{end}}</div>{{end}}
+    {{if .ArtistsFirst}}{{template "artists" .}}{{end}}
     <h2>{{.T.popular}}</h2>
     <div class="chips">{{range .Tabs}}<a href="{{.URL}}"{{if .On}} aria-current="true"{{end}}>{{.Name}}</a>{{end}}</div>
     {{template "songs" .}}
+    {{if not .ArtistsFirst}}{{template "artists" .}}{{end}}
   </div>
   {{else if eq .Page "artist"}}
   <h1>{{.Title}}</h1>
@@ -343,6 +343,8 @@ dialog::backdrop { background: rgba(0, 0, 0, .7); }
 </script>
 </body>
 </html>
+{{define "artists"}}{{if .Artists}}<h2>{{.T.artists}}</h2>
+    <div class="chips">{{range .Artists}}<a href="{{.URL}}{{$.Q}}">{{.Name}}</a>{{end}}</div>{{end}}{{end}}
 {{define "songs"}}<ul id="songs" class="songs">{{range .Songs}}
 <li><label>{{if ne $.Page "list"}}<input type="checkbox" value="{{.ID}}" aria-label="{{.Title}}">{{end}}<span><b>{{.Title}}</b><small>{{.Sub}}{{if and .Sub (ne .Artist $.Artist)}} · {{end}}{{if ne .Artist $.Artist}}{{.Artist}}{{end}}</small></span></label><button class="no">{{.Number}}</button></li>{{end}}
 </ul>{{end}}

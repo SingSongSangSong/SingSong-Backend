@@ -160,3 +160,65 @@ func TestSingRedisDown(t *testing.T) {
 	assert.Equal(t, 200, e.call("GET", "/api/sing", "", "").Code)
 	assert.Equal(t, 200, e.call("POST", "/api/sing/songs", `{"q":"nice"}`, "").Code)
 }
+
+// 대표곡을 넣기 전에는 지금 그대로이고, 넣으면 중국어 칸이 더해지며 고른 순서로 보인다.
+func TestSingHomeTabs(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	ids := map[string]int64{}
+	for i, s := range []struct{ name, country string }{{"k1", "KOR"}, {"k2", "KOR"}, {"e1", "ENG"}, {"j1", "JPN"}, {"c1", ""}, {"c2", ""}} {
+		ids[s.name] = addNamedSong(t, db, "song "+s.name, "singer "+s.name, 1000+i, 100-i)
+		_, err := db.Exec(`update song_info set country = nullif($2, '') where song_info_id = $1`, ids[s.name], s.country)
+		require.NoError(t, err)
+	}
+	for i := range singArtistMin { // 가수 단추가 하나 나오게
+		addNamedSong(t, db, fmt.Sprintf("group song %d", i), "GROUP", 2000+i, 0)
+	}
+	e := &singEnv{r: gin.New()}
+	SingRoutes(e.r, db, pkg.NewTestRedis(t), time.Now)
+	chips := regexp.MustCompile(`<a href="(/api/sing\?c=[^"]+)"( aria-current="true")?>([^<]+)</a>`)
+	open := func(query string) (tabs []string, on, body string) {
+		rec := e.call("GET", "/api/sing"+query, "", "")
+		require.Equal(t, 200, rec.Code, query)
+		for _, m := range chips.FindAllStringSubmatch(rec.Body.String(), -1) {
+			tabs = append(tabs, m[3])
+			if m[2] != "" {
+				on += m[3]
+			}
+		}
+		return tabs, on, rec.Body.String()
+	}
+	same := func() {
+		t.Helper()
+		tabs, on, body := open("")
+		assert.Equal(t, []string{"K-pop", "Pop", "J-pop"}, tabs)
+		assert.Equal(t, "K-pop", on)
+		assert.Contains(t, body, "song k1")
+		assert.NotContains(t, body, "song j1")
+		assert.Less(t, strings.Index(body, "/api/sing/a/group"), strings.Index(body, "song k1"), "K-pop은 가수 단추가 먼저")
+		_, _, body = open("?lang=ja")
+		assert.Less(t, strings.Index(body, "song j1"), strings.Index(body, "/api/sing/a/group"), "자기 나라 노래는 가수 단추보다 위에")
+		for query, want := range map[string]string{"?c=CHN": "K-pop", "?lang=zh": "K-pop", "?lang=ja": "J-pop", "?lang=ja&c=CHN": "J-pop", "?lang=ja&c=KOR": "K-pop", "?c=eng": "Pop"} {
+			_, on, _ := open(query)
+			assert.Equal(t, want, on, query)
+		}
+	}
+	same()
+	for i, s := range []struct{ kind, name string }{{"kpop", "k2"}, {"pop", "e1"}, {"jpop", "j1"}, {"cpop", "c2"}, {"cpop", "c1"}} {
+		addStarter(t, db, s.kind, i+1, ids[s.name])
+	}
+	tabs, on, body := open("?c=CHN")
+	assert.Equal(t, []string{"K-pop", "Pop", "J-pop", "中文歌"}, tabs)
+	assert.Equal(t, "中文歌", on)
+	assert.Less(t, strings.Index(body, "song c2"), strings.Index(body, "song c1"), "고른 순서")
+	assert.NotContains(t, body, "song k1")
+	_, _, body = open("")
+	assert.Contains(t, body, "song k2")
+	assert.NotContains(t, body, "song k1", "대표곡만 보인다")
+	for query, want := range map[string]string{"?lang=ja": "J-pop", "?lang=zh": "中文歌", "?lang=zh-TW": "中文歌", "?lang=en": "K-pop", "?lang=vi": "K-pop", "?lang=th": "K-pop", "?lang=id": "K-pop", "?lang=zh&c=kor": "K-pop"} {
+		_, on, _ := open(query)
+		assert.Equal(t, want, on, query)
+	}
+	_, err := db.Exec(`drop table starter_song`)
+	require.NoError(t, err)
+	same()
+}

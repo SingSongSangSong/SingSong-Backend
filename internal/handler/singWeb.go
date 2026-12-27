@@ -34,7 +34,7 @@ const (
 var (
 	singLangs  = []string{"en", "vi", "th", "id", "zh", "zh-TW", "ja"} // zh는 간체, zh-TW는 번체
 	singEvents = []string{"home", "artist", "list", "find", "number", "card", "share", "mine"}
-	singTabs   = []string{"KOR", "ENG", "JPN"}
+	singTabs   = []singTab{{"KOR", "K-pop", "kpop"}, {"ENG", "Pop", "pop"}, {"JPN", "J-pop", "jpop"}, {"CHN", "中文歌", "cpop"}}
 	singSetRe  = regexp.MustCompile(`^\d{1,9}(-\d{1,9}){0,4}$`)
 	singHantRe = regexp.MustCompile(`^zh-(hant|tw|hk|mo)`) // 번체를 쓰는 곳. zh-hans-hk는 간체다
 	singBotRe  = regexp.MustCompile(`(?i)bot|crawl|spider|preview`)
@@ -49,6 +49,9 @@ var (
 	singPage = template.Must(template.New("sing").Parse(singHTML))
 	singText = loadPageText(singTextJSON)
 )
+
+// singTab is a tab on the first page: the code in ?c=, its name and the kind of its starter songs.
+type singTab struct{ code, name, kind string }
 
 // loadPageText turns {문구: {언어: 글}} into {언어: {문구: 글}}.
 func loadPageText(raw []byte) map[string]map[string]string {
@@ -168,11 +171,23 @@ func (s *sing) home(c *gin.Context) {
 		s.fail(c, err)
 		return
 	}
-	tab := strings.ToUpper(c.Query("c"))
-	if !slices.Contains(singTabs, tab) {
-		tab = singTabs[0]
+	starters, err := starterIDs(c.Request.Context(), s.db)
+	if err != nil { // 표가 없거나 못 읽으면 좋아요 순으로 보인다
+		webReport(c, err)
 	}
-	songs, err := popularSing(c.Request.Context(), s.db, artists, tab)
+	lang := singLang(c)
+	shown := slices.DeleteFunc(slices.Clone(singTabs), func(t singTab) bool { return t.code == "CHN" && len(starters[t.kind]) == 0 })
+	at := slices.IndexFunc(shown, func(t singTab) bool { return t.code == strings.ToUpper(c.Query("c")) })
+	if at < 0 {
+		own := map[string]string{"ja": "JPN", "zh": "CHN", "zh-TW": "CHN"}[lang]
+		at = max(0, slices.IndexFunc(shown, func(t singTab) bool { return t.code == own }))
+	}
+	var songs []singSong
+	if ids := starters[shown[at].kind]; len(ids) > 0 {
+		songs, err = pickSing(c.Request.Context(), s.db, artists, ids)
+	} else {
+		songs, err = popularSing(c.Request.Context(), s.db, artists, shown[at].code)
+	}
 	if err != nil {
 		s.fail(c, err)
 		return
@@ -184,14 +199,14 @@ func (s *sing) home(c *gin.Context) {
 		}
 	}
 	tabs := []singLink{}
-	for i, name := range []string{"K-pop", "Pop", "J-pop"} {
-		link := "/api/sing?c=" + strings.ToLower(singTabs[i])
-		if lang := singLang(c); c.Query("lang") == lang {
+	for i, t := range shown {
+		link := "/api/sing?c=" + strings.ToLower(t.code)
+		if c.Query("lang") == lang {
 			link += "&lang=" + lang
 		}
-		tabs = append(tabs, singLink{Name: name, URL: link, On: singTabs[i] == tab})
+		tabs = append(tabs, singLink{Name: t.name, URL: link, On: i == at})
 	}
-	s.write(c, http.StatusOK, "home", "/api/sing", gin.H{"Title": singText[singLang(c)]["homeTitle"], "Songs": songs, "Artists": top, "Tabs": tabs})
+	s.write(c, http.StatusOK, "home", "/api/sing", gin.H{"Title": singText[lang]["homeTitle"], "Songs": songs, "Artists": top, "ArtistsFirst": shown[at].code == "KOR", "Tabs": tabs})
 }
 
 func (s *sing) artist(c *gin.Context) {

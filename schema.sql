@@ -739,3 +739,11 @@ create table if not exists member_marketing_consent (
     peer_chart boolean not null default true,
     weekend boolean not null default true
 );
+
+-- 여행객에게 보일 종류별 대표곡(사람이 고른 순서).
+create table if not exists starter_song (
+    kind varchar(4) not null,       -- kpop, jpop, cpop, pop
+    position smallint not null,     -- 보이는 순서, 1부터
+    song_info_id bigint not null unique,
+    primary key (kind, position)
+);
