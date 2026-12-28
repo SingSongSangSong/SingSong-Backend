@@ -192,6 +192,14 @@ func Withdraw(db *sql.DB, redis *redis.Client) gin.HandlerFunc {
 			return
 		}
 
+		// 코노 평가는 남기되 누구 것인지 끊는다. 정확한 시각은 다른 기록과 맞춰 볼 수 있어 날짜까지만 남긴다. SAMPLE 평가는 익명이 되면 평균에 들어가므로 그대로 둔다
+		if _, err := db.ExecContext(c.Request.Context(), `update kono_rating r set member_id = null, updated_at = date_trunc('day', r.updated_at)
+				from member m where m.member_id = r.member_id and m.provider <> 'SAMPLE' and r.member_id = $1`, memberId); err != nil {
+			pkg.SendToSentryWithStack(c, err)
+			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
+			return
+		}
+
 		// Delete redis
 		_, err = redis.Del(c, withdrawRequest.RefreshToken, lastTagKey(memberId.(int64))).Result()
 		if err != nil {

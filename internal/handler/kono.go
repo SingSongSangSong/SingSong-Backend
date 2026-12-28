@@ -23,10 +23,11 @@ const (
 	konoCoinMinVotes = 2
 )
 
-// konoRealRatings: ratings that count — recent, member not deleted, no SAMPLE accounts.
+// konoRealRatings: ratings that count — recent, from a current member or left behind anonymously by one who withdrew, no SAMPLE accounts.
 var konoRealRatings = fmt.Sprintf(`(select r.* from kono_rating r
-	join member m on m.member_id = r.member_id and m.deleted_at is null and m.provider <> 'SAMPLE'
-	where r.updated_at > now() - interval '%d days')`, konoRatingDays)
+	left join member m on m.member_id = r.member_id
+	where (r.member_id is null or (m.deleted_at is null and m.provider <> 'SAMPLE'))
+	and r.updated_at > now() - interval '%d days')`, konoRatingDays)
 
 // konoVotes is a lateral join giving yes/no coin votes per kono k.
 var konoVotes = `left join lateral (select count(*) filter (where r.is_coin) as yes, count(*) filter (where not r.is_coin) as no
@@ -276,7 +277,7 @@ func KonoRate(db *sql.DB) gin.HandlerFunc {
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - memberId not found", nil)
 			return
 		}
-		member, err := models.Members(qm.Where("member_id = ?", memberId.(int64))).One(c.Request.Context(), db)
+		member, err := models.Members(qm.Where("member_id = ? and deleted_at is null", memberId.(int64))).One(c.Request.Context(), db)
 		if errors.Is(err, sql.ErrNoRows) {
 			pkg.BaseResponse(c, http.StatusBadRequest, "error - invalid member", nil)
 			return

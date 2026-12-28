@@ -609,6 +609,10 @@ create table if not exists kono_rating (
 create index if not exists kono_rating_kono on kono_rating (kono_id);
 -- 천 원에 몇 곡: 4는 4곡 이상, 0은 시간제
 alter table kono_rating add column if not exists songs_per_1000 smallint check (songs_per_1000 between 0 and 4);
+-- 탈퇴한 회원의 평가는 member_id를 비워 익명으로 남긴다
+create unique index if not exists kono_rating_member_kono on kono_rating (member_id, kono_id);
+alter table kono_rating drop constraint if exists kono_rating_pkey;
+alter table kono_rating alter column member_id drop not null;
 
 -- 코노 지도에 7일 떠 있는 노래. 위치정보 이용에 동의한 회원 것만 있다.
 create table if not exists member_location_consent (
