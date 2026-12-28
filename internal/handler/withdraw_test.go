@@ -3,6 +3,7 @@ package handler
 import (
 	"SingSong-Server/internal/pkg"
 	"net/http"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -66,4 +67,30 @@ func TestWithdrawWithoutPlanColumn(t *testing.T) {
 	Withdraw(db, rdb)(c)
 	assert.Equal(t, 200, rec.Code, rec.Body.String())
 	assert.Equal(t, 1, countRows(t, db, "member where member_id = $1 and deleted_at is not null", id))
+}
+
+// 코노 평가는 탈퇴해도 남지만 누구 것인지는 끊긴다. 평균에는 계속 들어간다.
+func TestWithdrawKeepsKonoRatingsAnonymously(t *testing.T) {
+	db, rdb := pkg.NewTestPG(t), pkg.NewTestRedis(t)
+	k := addKono(t, db, "k", 37.5, 127.5, true, false)
+	id := strconv.FormatInt(k, 10)
+	a, b, stay, sample := addProviderMember(t, db, "kakao"), addProviderMember(t, db, "kakao"), addProviderMember(t, db, "kakao"), addProviderMember(t, db, "SAMPLE")
+	for m, mic := range map[int64]int{a: 3, b: 3, stay: 1, sample: 1} {
+		rate(t, db, m, k, map[string]any{"mic": mic}, "1 day")
+	}
+	for _, m := range []int64{a, b, sample} {
+		code, _ := callKeep(t, Withdraw(db, rdb), m, "POST", "/", `{"refreshToken":"x"}`)
+		require.Equal(t, http.StatusOK, code)
+	}
+
+	assert.Equal(t, 0, countRows(t, db, "kono_rating where member_id in ($1, $2)", a, b))
+	assert.Equal(t, 2, countRows(t, db, "kono_rating where member_id is null and mic = 3 and updated_at = date_trunc('day', updated_at)"), "the exact time could point back to the person")
+	assert.Equal(t, 1, countRows(t, db, "kono_rating where member_id = $1", stay))
+	_, d := konoDetailWith(t, db, rdb, id, fakeLookup("", "", nil))
+	assert.EqualValues(t, 3, d["raters"], "test accounts still do not count")
+	assert.Equal(t, map[string]any{"avg": 2.33, "count": 3.0}, d["ratings"].(map[string]any)["mic"])
+
+	assert.Equal(t, http.StatusBadRequest, konoRate(t, db, a, id, `{"mic":1}`), "a token that outlives the member")
+	assert.Equal(t, http.StatusOK, konoRate(t, db, stay, id, `{"mic":2}`))
+	assert.Equal(t, 1, countRows(t, db, "kono_rating where member_id = $1 and mic = 2", stay), "rating again still overwrites")
 }
