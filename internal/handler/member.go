@@ -201,7 +201,7 @@ func Withdraw(db *sql.DB, redis *redis.Client) gin.HandlerFunc {
 		}
 
 		// Delete redis
-		_, err = redis.Del(c, withdrawRequest.RefreshToken, lastTagKey(memberId.(int64))).Result()
+		err = errors.Join(redis.Del(c, lastTagKey(memberId.(int64))).Err(), revokeRefreshToken(c, redis, withdrawRequest.RefreshToken))
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
@@ -241,9 +241,7 @@ func Logout(db *sql.DB, redis *redis.Client) gin.HandlerFunc {
 			}
 		}
 
-		// Delete redis
-		_, err := redis.Del(c, logoutRequest.RefreshToken).Result()
-		if err != nil {
+		if err := revokeRefreshToken(c, redis, logoutRequest.RefreshToken); err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
 			return
