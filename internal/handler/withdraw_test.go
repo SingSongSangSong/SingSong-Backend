@@ -30,7 +30,7 @@ func TestWithdrawErasesPersonalData(t *testing.T) {
 	}
 	gone, stay := join("gone@t.com"), join("stay@t.com")
 
-	code, _ := callKeep(t, Withdraw(db, rdb), gone, "POST", "/", `{"refreshToken":"x"}`)
+	code, _ := callKeep(t, Withdraw(db, rdb, nil), gone, "POST", "/", `{"refreshToken":"x"}`)
 	require.Equal(t, http.StatusOK, code)
 
 	assert.Equal(t, 1, countRows(t, db, "member where member_id = $1 and email = '' and deleted_at is not null", gone))
@@ -50,7 +50,7 @@ func TestWithdrawThenRejoin(t *testing.T) {
 	db, rdb := pkg.NewTestPG(t), pkg.NewTestRedis(t)
 	for range 3 {
 		id := insMember(t, db, "again@t.com", "KAKAO_KEY", "가수왕")
-		code, _ := callKeep(t, Withdraw(db, rdb), id, "POST", "/", `{"refreshToken":"x"}`)
+		code, _ := callKeep(t, Withdraw(db, rdb, nil), id, "POST", "/", `{"refreshToken":"x"}`)
 		require.Equal(t, http.StatusOK, code)
 	}
 	assert.Equal(t, 3, countRows(t, db, "member where email = ''"))
@@ -64,7 +64,7 @@ func TestWithdrawWithoutPlanColumn(t *testing.T) {
 	id := addTestMember(t, db)
 	c, rec := pkg.NewTestGinContext("POST", "/withdraw", `{"refreshToken":"r"}`)
 	c.Set("memberId", id)
-	Withdraw(db, rdb)(c)
+	Withdraw(db, rdb, nil)(c)
 	assert.Equal(t, 200, rec.Code, rec.Body.String())
 	assert.Equal(t, 1, countRows(t, db, "member where member_id = $1 and deleted_at is not null", id))
 }
@@ -79,7 +79,7 @@ func TestWithdrawKeepsKonoRatingsAnonymously(t *testing.T) {
 		rate(t, db, m, k, map[string]any{"mic": mic}, "1 day")
 	}
 	for _, m := range []int64{a, b, sample} {
-		code, _ := callKeep(t, Withdraw(db, rdb), m, "POST", "/", `{"refreshToken":"x"}`)
+		code, _ := callKeep(t, Withdraw(db, rdb, nil), m, "POST", "/", `{"refreshToken":"x"}`)
 		require.Equal(t, http.StatusOK, code)
 	}
 

@@ -3,8 +3,11 @@ package handler
 import (
 	"SingSong-Server/internal/db/models"
 	"SingSong-Server/internal/pkg"
+	"context"
 	"database/sql"
 	"errors"
+	firebase "firebase.google.com/go/v4"
+	"firebase.google.com/go/v4/auth"
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/redis/go-redis/v9"
@@ -108,6 +111,29 @@ func UpdateNickname(db *sql.DB) gin.HandlerFunc {
 	}
 }
 
+// DeleteEmailUser removes the account that holds an email member's address and password.
+type DeleteEmailUser func(ctx context.Context, email string) error
+
+func FirebaseDeleteEmailUser(app *firebase.App) DeleteEmailUser {
+	return func(ctx context.Context, email string) error {
+		if app == nil {
+			return errors.New("firebase is not configured")
+		}
+		client, err := app.Auth(ctx)
+		if err != nil {
+			return err
+		}
+		user, err := client.GetUserByEmail(ctx, email)
+		if err == nil {
+			err = client.DeleteUser(ctx, user.UID)
+		}
+		if auth.IsUserNotFound(err) {
+			return nil
+		}
+		return err
+	}
+}
+
 type WithdrawRequest struct {
 	RefreshToken string `json:"refreshToken"`
 }
@@ -122,7 +148,7 @@ type WithdrawRequest struct {
 // @Success      200 {object} pkg.BaseResponseStruct{} "성공"
 // @Router       /v1/member/withdraw [post]
 // @Security BearerAuth
-func Withdraw(db *sql.DB, redis *redis.Client) gin.HandlerFunc {
+func Withdraw(db *sql.DB, redis *redis.Client, deleteEmailUser DeleteEmailUser) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		withdrawRequest := &WithdrawRequest{}
 		if err := c.ShouldBindJSON(&withdrawRequest); err != nil {
@@ -134,6 +160,18 @@ func Withdraw(db *sql.DB, redis *redis.Client) gin.HandlerFunc {
 		memberId, exists := c.Get("memberId")
 		if !exists {
 			pkg.BaseResponse(c, http.StatusBadRequest, "error - memberId not found", nil)
+			return
+		}
+
+		// 이메일 회원의 주소와 비밀번호는 Firebase에 있다. 못 지우면 탈퇴를 멈춘다
+		var email string
+		err := db.QueryRowContext(c.Request.Context(), `select email from member where member_id = $1 and provider = $2 and deleted_at is null`, memberId, EMAIL_PROVIDER).Scan(&email)
+		if err == nil {
+			err = deleteEmailUser(c.Request.Context(), email)
+		}
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			pkg.SendToSentryWithStack(c, err)
+			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
 			return
 		}
 		go InvalidateAllDeviceTokens(db, memberId.(int64))
@@ -171,7 +209,7 @@ func Withdraw(db *sql.DB, redis *redis.Client) gin.HandlerFunc {
 		}
 
 		// Delete member. email은 not null이라 빈 값으로 지운다
-		_, err := models.Members(qm.Where("member_id = ? AND deleted_at is null", memberId)).
+		_, err = models.Members(qm.Where("member_id = ? AND deleted_at is null", memberId)).
 			UpdateAll(c.Request.Context(), db, models.M{
 				"deleted_at": time.Now(),
 				"nickname":   "(알수없음)",

@@ -93,7 +93,7 @@ func TestReissue(t *testing.T) {
 	assert.Equal(t, int64(1), rdb.Exists(t.Context(), GOOGLE_PROVIDER).Val(), "logout only touches tokens")
 
 	_, refresh = issue(m)
-	code, _ := callKeep(t, Withdraw(db, rdb), m, "POST", "/", fmt.Sprintf(`{"refreshToken":%q}`, refresh))
+	code, _ := callKeep(t, Withdraw(db, rdb, nil), m, "POST", "/", fmt.Sprintf(`{"refreshToken":%q}`, refresh))
 	require.Equal(t, http.StatusOK, code)
 	refused(refresh, "withdrawn")
 	flush()

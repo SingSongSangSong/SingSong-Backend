@@ -394,7 +394,7 @@ func TestWithdrawHidesPublicLists(t *testing.T) {
 	ids, _ := browseIDs(t, db, b, "?sort=popular")
 	require.Contains(t, ids, pub, "precondition")
 	rdb := redis.NewClient(&redis.Options{Addr: "127.0.0.1:1"}) // unreachable: the redis step errors after the DB work
-	callKeep(t, Withdraw(db, rdb), a, "POST", "/v1/member/withdraw", `{"refreshToken":"x"}`)
+	callKeep(t, Withdraw(db, rdb, nil), a, "POST", "/v1/member/withdraw", `{"refreshToken":"x"}`)
 	ids, _ = browseIDs(t, db, b, "?sort=popular")
 	assert.NotContains(t, ids, pub)
 	assert.False(t, isPublic(t, db, pub))

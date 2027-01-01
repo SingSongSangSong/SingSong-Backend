@@ -82,7 +82,7 @@ func TestWithdrawDeletesMarketingConsent(t *testing.T) {
 
 	saveLastTag(rdb, gone, "band")
 
-	code, _ := callKeep(t, Withdraw(db, rdb), gone, "POST", "/", `{"refreshToken":"x"}`)
+	code, _ := callKeep(t, Withdraw(db, rdb, nil), gone, "POST", "/", `{"refreshToken":"x"}`)
 	require.Equal(t, http.StatusOK, code)
 
 	assert.Equal(t, "", lastTag(t.Context(), rdb, gone), "the genre opened last goes too")

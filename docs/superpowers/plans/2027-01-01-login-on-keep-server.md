@@ -1,6 +1,6 @@
 # 로그인 유지·이메일 로그인 서버 Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans. Steps use checkbox (`- [ ]`) syntax.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans. Steps use checkbox (`- [x]`) syntax.
 
 **Goal:** Redis가 재시작돼도 로그인이 남고, 인증된 이메일로 로그인할 수 있다.
 
@@ -31,15 +31,15 @@
 
 **Interfaces:** Produces `Reissue(rdb *redis.Client, db *sql.DB) gin.HandlerFunc`, `revokeRefreshToken(ctx context.Context, rdb *redis.Client, token string) error`.
 
-- [ ] 시험 `TestReissue`: 발급한 토큰으로 ① 정상 200 ② FlushDB 뒤 200이고 새 액세스 토큰의 memberId가 같음 ③ 닿지 않는 Redis로 200 ④ Logout 뒤 400 ⑤ FlushDB 뒤 로그아웃한 다음 400 ⑥ 탈퇴한 회원은 FlushDB 뒤 400 ⑦ 만료·다른 키 서명·액세스 토큰·빈 문자열은 400
-- [ ] 실패 확인 → 구현 → 통과 → 커밋
+- [x] 시험 `TestReissue`: 발급한 토큰으로 ① 정상 200 ② FlushDB 뒤 200이고 새 액세스 토큰의 memberId가 같음 ③ 닿지 않는 Redis로 200 ④ Logout 뒤 400 ⑤ FlushDB 뒤 로그아웃한 다음 400 ⑥ 탈퇴한 회원은 FlushDB 뒤 400 ⑦ 만료·다른 키 서명·액세스 토큰·빈 문자열은 400
+- [x] 실패 확인 → 구현 → 통과 → 커밋
 
 ### Task 2: 이메일 로그인
 
 **Files:** Modify `conf/config.go`, `internal/handler/login.go`. Test: `internal/handler/emailLogin_test.go`
 
-- [ ] 시험 `TestEmailLogin`: 인증됨+password는 200이고 첫 로그인은 isInfoRequired true, 두 번째는 false. 인증 안 됨, `"true"` 문자열, `google.com` provider, 다른 프로젝트 대상은 400. `FIREBASE_PROJECT_ID`가 비면 400. 애플 토큰의 `email_verified:"true"`는 `validateSignature`를 통과.
-- [ ] 실패 확인 → 구현 → 통과 → 커밋
+- [x] 시험 `TestEmailLogin`: 인증됨+password는 200이고 첫 로그인은 isInfoRequired true, 두 번째는 false. 인증 안 됨, `"true"` 문자열, `google.com` provider, 다른 프로젝트 대상은 400. `FIREBASE_PROJECT_ID`가 비면 400. 애플 토큰의 `email_verified:"true"`는 `validateSignature`를 통과.
+- [x] 실패 확인 → 구현 → 통과 → 커밋
 
 ### Task 3: 탈퇴 때 Firebase 계정 삭제
 
@@ -47,10 +47,10 @@
 
 **Interfaces:** Produces `type DeleteEmailUser func(ctx context.Context, email string) error`, `FirebaseDeleteEmailUser(app *firebase.App) DeleteEmailUser`, `Withdraw(db, rdb, deleteEmailUser)`.
 
-- [ ] 시험 `TestWithdrawEmailMember`: 이메일 회원은 삭제 함수가 그 이메일로 한 번 불린다. 함수가 실패하면 500이고 회원은 남는다. 카카오 회원은 부르지 않는다.
-- [ ] 실패 확인 → 구현(DB를 바꾸기 전에 부른다) → 통과 → 커밋
+- [x] 시험 `TestWithdrawEmailMember`: 이메일 회원은 삭제 함수가 그 이메일로 한 번 불린다. 함수가 실패하면 500이고 회원은 남는다. 카카오 회원은 부르지 않는다.
+- [x] 실패 확인 → 구현(DB를 바꾸기 전에 부른다) → 통과 → 커밋
 
 ### Task 4: 마무리
-- [ ] `go vet ./...`, `go test -p 1 ./...` 전부 통과
+- [x] `go vet ./...`, `go test -p 1 ./...` 전부 통과
 - [ ] my-k8s-platform `charts/singsong/values.yaml`에 `FIREBASE_PROJECT_ID: singsongsangsong-a6e03`
 - [ ] PR
