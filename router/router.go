@@ -172,9 +172,9 @@ func SetupRouter(db *sql.DB, rdb *redis.Client, firebaseApp *firebase.App) *gin.
 
 	member := r.Group("/api/v1/member")
 	{
-		member.POST("/reissue", handler.Reissue(rdb))
+		member.POST("/reissue", handler.Reissue(rdb, db))
 		member.GET("", middleware.AuthMiddleware(db), handler.GetMemberInfo(db))
-		member.POST("/withdraw", middleware.AuthMiddleware(db), handler.Withdraw(db, rdb))
+		member.POST("/withdraw", middleware.AuthMiddleware(db), handler.Withdraw(db, rdb, handler.FirebaseDeleteEmailUser(firebaseApp)))
 		member.POST("/logout", middleware.AuthMiddleware(db), handler.Logout(db, rdb))
 		member.PUT("/lang", middleware.AuthMiddleware(db), handler.PutMemberLang(db))
 		member.PATCH("/nickname", middleware.AuthMiddleware(db), handler.UpdateNickname(db))

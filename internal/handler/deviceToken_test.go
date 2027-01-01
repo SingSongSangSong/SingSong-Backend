@@ -3,8 +3,12 @@ package handler
 import (
 	"SingSong-Server/internal/pkg"
 	"database/sql"
+	"fmt"
+	"github.com/golang-jwt/jwt/v4"
 	"net/http"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -40,14 +44,18 @@ func TestLogoutTurnsOffDeviceToken(t *testing.T) {
 	ActivateDeviceToken(db, "t2", a, "")
 	ActivateDeviceToken(db, "t3", b, "")
 
+	refresh, err := jwt.NewWithClaims(jwt.SigningMethodHS512, Claims{StandardClaims: jwt.StandardClaims{
+		Id: fmt.Sprint(a), Subject: "RefreshToken", Issuer: JWT_ISSUER, ExpiresAt: time.Now().Add(time.Hour).Unix()}}).SignedString([]byte(SECRET_KEY))
+	require.NoError(t, err)
 	logout := func(body string) {
 		t.Helper()
-		require.NoError(t, rdb.Set(t.Context(), "r", "x", 0).Err())
+		body = strings.Replace(body, `"r"`, `"`+refresh+`"`, 1)
+		require.NoError(t, rdb.Set(t.Context(), refresh, "{}", 0).Err())
 		c, rec := pkg.NewTestGinContext("POST", "/v1/member/logout", body)
 		c.Set("memberId", a)
 		Logout(db, rdb)(c)
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-		assert.Zero(t, rdb.Exists(t.Context(), "r").Val())
+		assert.Equal(t, revokedToken, rdb.Get(t.Context(), refresh).Val())
 	}
 
 	logout(`{"refreshToken":"r"}`) // released apps send no deviceToken

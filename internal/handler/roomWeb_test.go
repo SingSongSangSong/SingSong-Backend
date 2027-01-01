@@ -477,7 +477,7 @@ func TestWithdrawDeletesRooms(t *testing.T) {
 	e := newRoomEnv(t, rdb)
 	other := insMember(t, e.db, "o@t.com", "KAKAO", "지은")
 	e.open(other, "지은")
-	code, _ := callKeep(t, Withdraw(e.db, rdb), e.host, "POST", "/", `{"refreshToken":"x"}`)
+	code, _ := callKeep(t, Withdraw(e.db, rdb, nil), e.host, "POST", "/", `{"refreshToken":"x"}`)
 	require.Equal(t, 200, code)
 	assert.Zero(t, countRows(t, e.db, "room where host_member_id = $1", e.host))
 	assert.Equal(t, 1, countRows(t, e.db, "room where host_member_id = $1", other))

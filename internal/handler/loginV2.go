@@ -284,9 +284,9 @@ func createAccessTokenAndRefreshTokenV2(c *gin.Context, redis *redis.Client, pay
 		return "", "", errors.Wrap(err, "최초 에러 발생 지점")
 	}
 
-	_, err = redis.Set(c, refreshTokenString, claims, time.Duration(jwtRefreshValidity)*time.Second).Result()
-	if err != nil {
-		return "", "", errors.Wrap(err, "최초 에러 발생 지점")
+	// Redis에 못 적어도 Reissue가 DB로 확인하므로 로그인은 된다
+	if err := redis.Set(c, refreshTokenString, claims, time.Duration(jwtRefreshValidity)*time.Second).Err(); err != nil {
+		log.Printf("refresh token not cached: %v", err)
 	}
 
 	return accessTokenString, refreshTokenString, nil

@@ -195,7 +195,7 @@ func TestKonoSongsGoAway(t *testing.T) {
 	float() // 탈퇴
 	_, err := db.Exec(`insert into kono_song_pick (owner_id, song_info_id, picker_id) values ($1, $3, $2), ($2, $3, $1)`, m, stays, s)
 	require.NoError(t, err)
-	code, _ := callKeep(t, Withdraw(db, rdb), m, "POST", "/", `{"refreshToken":"x"}`)
+	code, _ := callKeep(t, Withdraw(db, rdb, nil), m, "POST", "/", `{"refreshToken":"x"}`)
 	require.Equal(t, http.StatusOK, code)
 	assert.Equal(t, 0, mine())
 	assert.Equal(t, 0, countRows(t, db, "member_location_consent where member_id = $1", m))

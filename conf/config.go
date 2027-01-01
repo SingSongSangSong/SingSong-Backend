@@ -31,6 +31,7 @@ type AuthConfig struct {
 	APPLE_CLIENT_ID              string
 	APPLE_ISSUER                 string
 	GOOGLE_CLIENT_IDS            string
+	FIREBASE_PROJECT_ID          string // 이메일 로그인 토큰의 발급자·대상. 비어 있으면 이메일 로그인 거부
 	JWT_ISSUER                   string
 	JWT_ACCESS_VALIDITY_SECONDS  string
 	JWT_REFRESH_VALIDITY_SECONDS string
@@ -81,6 +82,7 @@ func init() {
 		APPLE_CLIENT_ID:              os.Getenv("APPLE_CLIENT_ID"),
 		APPLE_ISSUER:                 os.Getenv("APPLE_ISSUER"),
 		GOOGLE_CLIENT_IDS:            os.Getenv("GOOGLE_CLIENT_IDS"),
+		FIREBASE_PROJECT_ID:          os.Getenv("FIREBASE_PROJECT_ID"),
 		JWT_ISSUER:                   os.Getenv("JWT_ISSUER"),
 		JWT_ACCESS_VALIDITY_SECONDS:  os.Getenv("JWT_ACCESS_VALIDITY_SECONDS"),
 		JWT_REFRESH_VALIDITY_SECONDS: os.Getenv("JWT_REFRESH_VALIDITY_SECONDS"),

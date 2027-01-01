@@ -36,6 +36,9 @@ const (
 	//google
 	GOOGLE_PUBLIC_KEY_URL = "https://www.googleapis.com/oauth2/v3/certs"
 	GOOGLE_PROVIDER       = "GOOGLE_KEY"
+	//email (Firebase Authentication)
+	EMAIL_PUBLIC_KEY_URL = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com"
+	EMAIL_PROVIDER       = "EMAIL_KEY"
 )
 
 // 구글 ID 토큰의 발급자는 두 가지 표기로 온다
@@ -48,6 +51,7 @@ var (
 	APPLE_CLIENT_ID              = conf.AuthConfigInstance.APPLE_CLIENT_ID
 	APPLE_ISSUER                 = conf.AuthConfigInstance.APPLE_ISSUER
 	GOOGLE_CLIENT_IDS            = conf.AuthConfigInstance.GOOGLE_CLIENT_IDS // 쉼표 구분: 웹(안드로이드 토큰의 aud), iOS
+	FIREBASE_PROJECT_ID          = conf.AuthConfigInstance.FIREBASE_PROJECT_ID
 	JWT_ISSUER                   = conf.AuthConfigInstance.JWT_ISSUER
 	JWT_ACCESS_VALIDITY_SECONDS  = conf.AuthConfigInstance.JWT_ACCESS_VALIDITY_SECONDS
 	JWT_REFRESH_VALIDITY_SECONDS = conf.AuthConfigInstance.JWT_REFRESH_VALIDITY_SECONDS
@@ -77,6 +81,11 @@ type Claims struct {
 	BirthYear string `json:"birthYear"`
 	Picture   string `json:"picture"`
 	Provider  string `json:"provider"`
+	// 애플은 글자 "true"로도 보내므로 bool로 받지 않는다
+	EmailVerified any `json:"email_verified,omitempty"`
+	Firebase      *struct {
+		SignInProvider string `json:"sign_in_provider"`
+	} `json:"firebase,omitempty"`
 	jwt.StandardClaims
 }
 
@@ -133,6 +142,9 @@ func GetUserEmailFromIdToken(c *gin.Context, redis *redis.Client, idToken string
 				log.Printf("오류 발생 From validateSignature: %v", err)
 				return nil, errors2.Wrap(err, "최초 에러 발생 지점")
 			}
+			if provider == EMAIL_PROVIDER && (payload.EmailVerified != true || payload.Firebase == nil || payload.Firebase.SignInProvider != "password") {
+				return nil, errors2.Wrap(fmt.Errorf("인증되지 않은 이메일"), "최초 에러 발생 지점")
+			}
 
 			return payload, nil
 		}
@@ -157,6 +169,8 @@ func GetPublicKeys(c *gin.Context, provider string, redis *redis.Client) ([]Json
 			publicKeyUrl = APPLE_PUBLIC_KEY_URL
 		case GOOGLE_PROVIDER:
 			publicKeyUrl = GOOGLE_PUBLIC_KEY_URL
+		case EMAIL_PROVIDER:
+			publicKeyUrl = EMAIL_PUBLIC_KEY_URL
 		}
 
 		// 공개키 설정 함수 호출
@@ -226,7 +240,7 @@ func FetchPublicKeys(c *gin.Context, redis *redis.Client, publicKeyUrl string, p
 
 	// Redis에 저장
 	ttl := 24 * time.Hour
-	if provider == GOOGLE_PROVIDER {
+	if provider == GOOGLE_PROVIDER || provider == EMAIL_PROVIDER {
 		ttl = time.Hour // 구글은 키를 자주 돌린다: 오래 두면 새 kid를 못 찾는다
 	}
 	key := redis.Set(c, provider, jsonData, ttl)
@@ -316,6 +330,11 @@ func idTokenRule(provider string) (issuers, audiences []string, err error) {
 			return nil, nil, errors2.Wrap(fmt.Errorf("구글 로그인 설정 없음(GOOGLE_CLIENT_IDS)"), "최초 에러 발생 지점")
 		}
 		return GOOGLE_ISSUERS, audiences, nil
+	case EMAIL_PROVIDER:
+		if FIREBASE_PROJECT_ID == "" {
+			return nil, nil, errors2.Wrap(fmt.Errorf("이메일 로그인 설정 없음(FIREBASE_PROJECT_ID)"), "최초 에러 발생 지점")
+		}
+		return []string{"https://securetoken.google.com/" + FIREBASE_PROJECT_ID}, []string{FIREBASE_PROJECT_ID}, nil
 	}
 	return nil, nil, errors2.Wrap(fmt.Errorf("유효하지 않은 provider"), "최초 에러 발생 지점")
 }
