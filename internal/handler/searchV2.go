@@ -44,6 +44,8 @@ type SongSearchInfoV2Responses struct {
 	SongName   []SongSearchInfoV2Response `json:"songName"`
 	ArtistName []SongSearchInfoV2Response `json:"artistName"`
 	SongNumber []SongSearchInfoV2Response `json:"songNumber"`
+	// Near는 찾은 것이 없어 가장 비슷한 이름을 보낼 때만 있다. 옛 앱은 모든 칸을 목록으로 세므로 false를 보내면 안 된다.
+	Near bool `json:"near,omitempty"`
 }
 
 // SearchSongsV2 godoc
@@ -67,9 +69,6 @@ func SearchSongsV2(db *sql.DB) gin.HandlerFunc {
 		}
 
 		searchKeyword := strings.TrimSpace(c.Param("searchKeyword"))
-		if regexp.MustCompile(`[가-힣]`).MatchString(searchKeyword) {
-			searchKeyword = strings.ReplaceAll(searchKeyword, " ", "")
-		}
 
 		var (
 			songsWithName    models.SongInfoSlice
@@ -113,6 +112,14 @@ func SearchSongsV2(db *sql.DB) gin.HandlerFunc {
 			return
 		}
 
+		found := len(songsWithName) + len(songsWithArtist) + len(songsWithNumber)
+		if found == 0 {
+			var err error
+			if songsWithName, songsWithArtist, err = searchNear(c.Request.Context(), db, searchKeyword, 10); err != nil {
+				pkg.SendToSentryWithStack(c, err) // 원래 검색은 됐으니 결과 없음으로 답한다
+			}
+		}
+
 		keepSongMap, err := keptSongSet(c.Request.Context(), db, memberId.(int64))
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
@@ -124,6 +131,7 @@ func SearchSongsV2(db *sql.DB) gin.HandlerFunc {
 			SongName:   make([]SongSearchInfoV2Response, 0),
 			ArtistName: make([]SongSearchInfoV2Response, 0),
 			SongNumber: make([]SongSearchInfoV2Response, 0),
+			Near:       found == 0 && len(songsWithName)+len(songsWithArtist) > 0,
 		}
 
 		appendSongs := func(target *[]SongSearchInfoV2Response, songs models.SongInfoSlice) {
@@ -150,8 +158,12 @@ func SearchSongsV2(db *sql.DB) gin.HandlerFunc {
 		appendSongs(&response.ArtistName, songsWithArtist)
 		appendSongs(&response.SongNumber, songsWithNumber)
 
+		logged := searchKeyword
+		if hangul.MatchString(logged) { // 띄어쓰기만 다른 검색을 최근 검색어에서 하나로 센다
+			logged = noSpaces(logged)
+		}
 		go func() {
-			if err := logSearch(context.Background(), db, memberId.(int64), searchKeyword, len(songsWithName)+len(songsWithArtist)+len(songsWithNumber)); err != nil {
+			if err := logSearch(context.Background(), db, memberId.(int64), logged, found); err != nil {
 				log.Printf("Error inserting Search Log: %v", err)
 			}
 		}()
@@ -193,10 +205,6 @@ func SearchSongsByAristV2(db *sql.DB) gin.HandlerFunc {
 			return
 		}
 
-		if regexp.MustCompile(`[가-힣]`).MatchString(searchKeyword) {
-			searchKeyword = strings.ReplaceAll(searchKeyword, " ", "")
-		}
-
 		pageValue := c.DefaultQuery("page", defaultSearchPage)
 		sizeValue := c.DefaultQuery("size", defaultSearchSize)
 
@@ -213,6 +221,9 @@ func SearchSongsByAristV2(db *sql.DB) gin.HandlerFunc {
 
 		offset := (page - 1) * size
 		songsWithArtist, err := searchSongsByArtist(c.Request.Context(), db, searchKeyword, size, offset)
+		if err == nil && page == 1 && len(songsWithArtist) == 0 { // 비슷한 것을 보인 검색의 전체보기
+			_, songsWithArtist, err = searchNear(c.Request.Context(), db, searchKeyword, size)
+		}
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
@@ -261,10 +272,6 @@ func SearchSongsBySongNameV2(db *sql.DB) gin.HandlerFunc {
 			pkg.BaseResponse(c, http.StatusBadRequest, "error - cannot find keyword in query", nil)
 			return
 		}
-		if regexp.MustCompile(`[가-힣]`).MatchString(searchKeyword) {
-			searchKeyword = strings.ReplaceAll(searchKeyword, " ", "")
-		}
-
 		pageValue := c.DefaultQuery("page", defaultSearchPage)
 		sizeValue := c.DefaultQuery("size", defaultSearchSize)
 
@@ -282,6 +289,9 @@ func SearchSongsBySongNameV2(db *sql.DB) gin.HandlerFunc {
 		offset := (page - 1) * size
 
 		songsWithName, err := searchSongsByName(c.Request.Context(), db, searchKeyword, size, offset)
+		if err == nil && page == 1 && len(songsWithName) == 0 { // 비슷한 것을 보인 검색의 전체보기
+			songsWithName, _, err = searchNear(c.Request.Context(), db, searchKeyword, size)
+		}
 		if err != nil {
 			pkg.SendToSentryWithStack(c, err)
 			pkg.BaseResponse(c, http.StatusInternalServerError, "error - "+err.Error(), nil)
@@ -494,6 +504,9 @@ func searchSongsByName(ctx context.Context, db *sql.DB, keyword string, limit, o
 	if err != nil || len(songs) > 0 || len(words) < 2 {
 		return songs, err
 	}
+	if hangul.MatchString(keyword) && !slices.ContainsFunc(words, func(w string) bool { return utf8.RuneCountInString(w) > 1 }) {
+		return songs, nil // "더 크"처럼 쓰다 만 한 글자들은 아무 제목에나 맞는다
+	}
 	if offset > 0 { // 제목으로 나온 검색의 끝 쪽이면 다른 곡을 붙이지 않는다
 		if first, err := searchSongsByTitle(ctx, db, keyword, 1, 0); err != nil || len(first) > 0 {
 			return songs, err
@@ -558,7 +571,7 @@ const artistWordsMax = 8
 func searchSongsByArtist(ctx context.Context, db *sql.DB, keyword string, limit, offset int) (models.SongInfoSlice, error) {
 	songs, err := searchSongsByArtistName(ctx, db, keyword, limit, offset)
 	words := searchWords(keyword)
-	if err != nil || len(songs) > 0 || len(words) < 2 || len(words) > artistWordsMax || hangul.MatchString(keyword) {
+	if err != nil || len(songs) > 0 || len(words) < 2 || len(words) > artistWordsMax {
 		return songs, err
 	}
 	if offset > 0 { // 이름 그대로 나온 검색의 끝 쪽이면 다른 곡을 붙이지 않는다
