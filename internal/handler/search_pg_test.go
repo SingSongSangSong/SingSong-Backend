@@ -416,3 +416,26 @@ func TestSearchSongsKoreanTitle(t *testing.T) {
 	songs, err := searchSongsByArtist(ctx, db, "히게단", 20, 0)
 	assert.Equal(t, []int{68058}, searchNumbers(t, songs, err))
 }
+
+// 일본 가수를 한글 이름으로 찾는다. 가수는 운영에 적힌 이름 그대로다.
+func TestSearchSongsByJapaneseArtistInHangul(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	typed := map[string]string{"백넘버": "back number", "백 넘버": "back number", "요루시카": "ヨルシカ", "츠키": "tuki.", "시이나 링고": "椎名林檎", "호시노 겐": "星野源",
+		"나토리": "なとり", "크리피넛츠": "CreepyNuts", "크리피 너츠": "CreepyNuts", "우타다 히카루": "宇多田ヒカル"}
+	number := map[string]int{}
+	for _, artist := range typed {
+		if number[artist] == 0 {
+			number[artist] = len(number) + 1
+			addSearchSong(t, db, "노래", artist, number[artist], 10, false, false)
+		}
+	}
+	addSearchSong(t, db, "다른 표기", "Creepy Nuts", 100, 1, false, false)
+	for kw, artist := range typed {
+		want := []int{number[artist]}
+		if artist == "CreepyNuts" {
+			want = append(want, 100)
+		}
+		songs, err := searchSongsByArtist(context.Background(), db, kw, 20, 0)
+		assert.Equal(t, want, searchNumbers(t, songs, err), kw)
+	}
+}
