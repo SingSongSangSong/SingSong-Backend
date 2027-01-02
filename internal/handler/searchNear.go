@@ -88,7 +88,7 @@ func searchNear(ctx context.Context, db *sql.DB, keyword string, limit int) (byN
 	if most == 0 {
 		return nil, nil, nil
 	}
-	rows, err := db.QueryContext(ctx, `select s.song_info_id, s.song_name, s.artist_name, coalesce(f.name_en, ''), coalesce(f.name_roman, ''), coalesce(f.artist_en, '')
+	rows, err := db.QueryContext(ctx, `select s.song_info_id, s.song_name, s.artist_name, coalesce(f.name_en, ''), coalesce(f.name_roman, ''), coalesce(f.artist_en, ''), coalesce(f.name_ko, '')
 		from song_info s left join song_foreign_name f using (song_info_id)`)
 	if err != nil {
 		return nil, nil, err
@@ -110,11 +110,11 @@ func searchNear(ctx context.Context, db *sql.DB, keyword string, limit int) (byN
 	}
 	for rows.Next() {
 		var id int64
-		var name, artist, nameEn, nameRoman, artistEn string
-		if err := rows.Scan(&id, &name, &artist, &nameEn, &nameRoman, &artistEn); err != nil {
+		var name, artist, nameEn, nameRoman, artistEn, nameKo string
+		if err := rows.Scan(&id, &name, &artist, &nameEn, &nameRoman, &artistEn, &nameKo); err != nil {
 			return nil, nil, err
 		}
-		if closer(name, nameEn, nameRoman) {
+		if closer(name, nameEn, nameRoman, nameKo) {
 			names = append(names, id)
 		}
 		if closer(artist, artistEn) {

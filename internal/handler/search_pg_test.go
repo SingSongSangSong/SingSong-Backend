@@ -5,6 +5,7 @@ import (
 	"SingSong-Server/internal/pkg"
 	"context"
 	"database/sql"
+	"os"
 	"strings"
 	"testing"
 
@@ -367,4 +368,51 @@ func TestWebSongRowsExactTitleThenArtist(t *testing.T) {
 		}
 		assert.Equal(t, want, got, kw)
 	}
+}
+
+// 일본 노래를 한국에서 부르는 제목으로 찾는다. 한국 노래의 순서는 그대로이고, 일본 노래는 그 뒤에 붙는다.
+func TestSearchSongsKoreanTitle(t *testing.T) {
+	db := pkg.NewTestPG(t)
+	ctx := context.Background()
+	addSearchSong(t, db, "晩餐歌", "tuki.", 52788, 9000, false, false)
+	addSearchSong(t, db, "ヒロイン", "back number", 27762, 9000, false, false)
+	addSearchSong(t, db, "ベテルギウス(ドラマ'SUPER RICH' OST)", "優里", 68553, 9000, false, false)
+	addSearchSong(t, db, "怪獣の花唄", "Vaundy", 52988, 9000, false, false)
+	addSearchSong(t, db, "サムライハート (Some Like it Hot)(銀魂 ED)", "SPYAIR", 27527, 9000, false, false)
+	addSearchSong(t, db, "残酷な天使のテーゼ(新世紀エヴァンゲリオン OP)", "高橋洋子", 25246, 9000, false, false)
+	addSearchSong(t, db, "抜錨", "ナナホシ管弦楽団(Feat.巡音ルカ)", 90279, 9000, false, false)
+	addSearchSong(t, db, "번호만 같은 곡", "아무개", 68807, 9000, false, false) // 踊り子의 번호
+	addSearchSong(t, db, "만찬가", "태연", 70427, 10, false, false)
+	addSearchSong(t, db, "내 영혼의 히로인", "남진", 1939, nil, false, false)
+	addSearchSong(t, db, "히로인", "아무개", 1, 5, true, false)
+
+	byName := func(kw string, limit, offset int) []int {
+		songs, err := searchSongsByName(ctx, db, kw, limit, offset)
+		return searchNumbers(t, songs, err)
+	}
+	assert.Equal(t, []int{1, 1939}, byName("히로인", 20, 0))
+
+	_, err := db.Exec(`update song_info set song_name_chosung = null where song_number in (27762, 52788)`) // 초성이 null이어도 앞으로 오지 않는다
+	require.NoError(t, err)
+	fill, err := os.ReadFile("../../docs/sql/2027-01-02-korean-titles.sql")
+	require.NoError(t, err)
+	for range 2 { // 여러 번 돌려도 된다
+		_, err = db.Exec(string(fill))
+		require.NoError(t, err)
+	}
+
+	for kw, want := range map[string][]int{
+		"만찬가": {70427, 52788}, "히로인": {1, 1939, 27762}, "베텔기우스": {68553}, "괴수의 꽃노래": {52988}, "괴수의꽃": {52988},
+		"사무라이 하트": {27527}, "잔혹한 천사의 테제": {25246}, "발묘": {90279},
+		"만찬가 tuki": {52788}, "무희": {}, "ㅎㄹㅇ": {}, "%": {}, ",": {},
+	} {
+		assert.Equal(t, want, byName(kw, 20, 0), kw)
+	}
+	assert.Equal(t, []int{27762}, byName("히로인", 2, 2), "다음 쪽도 이어진다")
+	near, _, err := searchNear(ctx, db, "괴수의 꽃노레", 10)
+	assert.Equal(t, []int{52988}, searchNumbers(t, near, err))
+
+	addSearchSong(t, db, "Pretender", "Official髭男dism", 68058, 10, false, false)
+	songs, err := searchSongsByArtist(ctx, db, "히게단", 20, 0)
+	assert.Equal(t, []int{68058}, searchNumbers(t, songs, err))
 }

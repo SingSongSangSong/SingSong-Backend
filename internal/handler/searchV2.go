@@ -409,6 +409,7 @@ var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 
 // searchSongs: col과 closest는 코드 상수만 넘긴다(SQL에 직접 들어간다). kws 중 하나에라도 맞는 곡을 찾는다.
 // closest는 검색어(?)에 얼마나 맞는지이고, 똑같이 맞으면 원곡·인기곡이 먼저다. 공백만 있는 검색어는 DB를 조회하지 않는다.
+// 제목은 일본 노래를 한국에서 부르는 제목(name_ko)으로도 찾는다. 그렇게만 맞은 곡은 적힌 제목이 맞은 곡 뒤에 둔다.
 func searchSongs(ctx context.Context, db *sql.DB, col, closest string, closestTo any, kws []string, limit, offset int) (models.SongInfoSlice, error) {
 	if kws[0] == "" {
 		return models.SongInfoSlice{}, nil
@@ -418,10 +419,18 @@ func searchSongs(ctx context.Context, db *sql.DB, col, closest string, closestTo
 		esc := likeEscaper.Replace(kw)
 		contains, prefix = append(contains, "%"+esc+"%"), append(prefix, esc+"%")
 	}
+	written := `(replace(` + col + `, ' ', '') ILIKE ANY(?) OR ` + col + `_chosung ILIKE ANY(?))`
+	where, whereArgs := written, []any{contains, prefix}
+	order, orderArgs := written+` DESC, `+closest+` DESC,
+			(coalesce(is_mr, false) OR coalesce(is_live, false)), melon_likes DESC NULLS LAST, song_info_id`, []any{prefix, prefix, closestTo}
+	if col == "song_name" {
+		where, whereArgs = `(`+written+` OR song_info_id = any(array(select song_info_id from song_foreign_name
+			where name_ko <> '' and replace(name_ko, ' ', '') ILIKE ANY(?))))`, append(whereArgs, contains)
+		order, orderArgs = `coalesce(`+written+`, false) DESC, `+order, append([]any{contains, prefix}, orderArgs...)
+	}
 	return models.SongInfos(
-		qm.Where(`(replace(`+col+`, ' ', '') ILIKE ANY(?) OR `+col+`_chosung ILIKE ANY(?))`, contains, prefix),
-		qm.OrderBy(`(replace(`+col+`, ' ', '') ILIKE ANY(?) OR `+col+`_chosung ILIKE ANY(?)) DESC, `+closest+` DESC,
-			(coalesce(is_mr, false) OR coalesce(is_live, false)), melon_likes DESC NULLS LAST, song_info_id`, prefix, prefix, closestTo),
+		qm.Where(where, whereArgs...),
+		qm.OrderBy(order, orderArgs...),
 		qm.Limit(limit), qm.Offset(offset),
 	).All(ctx, db)
 }
@@ -550,7 +559,7 @@ func searchSongsByWords(ctx context.Context, db *sql.DB, words []string, limit, 
 	bare := func(text string) string {
 		return "regexp_replace(" + text + ", '" + asciiPunct.String() + "', '', 'g')"
 	}
-	const title = `concat_ws(' ', song_info.song_name, f.name_en, f.name_roman)`
+	const title = `concat_ws(' ', song_info.song_name, f.name_en, f.name_roman, f.name_ko)`
 	const all = title + ` || ' ' || concat_ws(' ', song_info.artist_name, f.artist_en)`
 	where, args := bare(all)+` ilike all(?::text[]) and `+bare(title)+` ilike any(?::text[])`, []any{patterns, patterns}
 	if !slices.Equal(patterns, folded) {
