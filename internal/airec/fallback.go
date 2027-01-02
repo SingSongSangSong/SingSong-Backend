@@ -135,7 +135,7 @@ var artistAlias = map[string]string{
 	"리한나": "Rihanna", "비틀즈": "Beatles", "아바": "ABBA", "웨스트라이프": "Westlife", "본조비": "Bon Jovi",
 	"휘트니휴스턴": "Whitney Houston", "셀린디온": "Celine Dion", "엘튼존": "Elton John", "에미넴": "Eminem",
 	"린킨파크": "Linkin Park", "스티비원더": "Stevie Wonder", "핏불": "Pitbull", "요네즈켄시": "米津玄師", "아이묭": "あいみょん",
-	"라르크앙시엘": "L'Arc~en~Ciel", "래드윔프스": "RADWIMPS", "유우리": "優里", "오피셜히게단디즘": "Official髭男dism",
+	"라르크앙시엘": "L'Arc~en~Ciel", "래드윔프스": "RADWIMPS", "유우리": "優里", "오피셜히게단디즘": "Official髭男dism", "히게단": "Official髭男dism",
 	"미세스그린애플": "Mrs. GREEN APPLE",
 	"bts":     "방탄소년단", "blackpink": "블랙핑크", "bigbang": "빅뱅", "day6": "데이식스", "redvelvet": "레드벨벳", "txt": "투모로우바이투게더",
 	"tomorrowxtogether": "투모로우바이투게더", "straykids": "스트레이 키즈", "seventeen": "세븐틴", "twice": "트와이스",

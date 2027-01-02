@@ -719,11 +719,13 @@ create table if not exists song_foreign_name (
     name_en text not null default '',     -- 확인된 공식 영어 제목만
     name_roman text not null default '',  -- 크롤러가 계산
     artist_en text not null default '',   -- 확인된 공식 영어 표기만
-    updated_at timestamptz not null default now()
+    updated_at timestamptz not null default now(),
+    name_ko text not null default ''      -- 일본 노래를 한국에서 부르는 제목. 근거가 있는 것만, 여럿이면 쉼표로 나눈다
 );
 create index if not exists idx_song_foreign_name_en on song_foreign_name using gin (replace(name_en, ' ', '') gin_trgm_ops);
 create index if not exists idx_song_foreign_name_roman on song_foreign_name using gin (replace(name_roman, ' ', '') gin_trgm_ops);
 create index if not exists idx_song_foreign_artist_en on song_foreign_name using gin (replace(artist_en, ' ', '') gin_trgm_ops);
+create index if not exists idx_song_foreign_name_ko on song_foreign_name (song_info_id) where name_ko <> '';
 
 -- 외국인용 웹 화면(/api/sing)의 하루 개수. IP·검색어·고른 곡은 담지 않는다.
 create table if not exists sing_web_count (
